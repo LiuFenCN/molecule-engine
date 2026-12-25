@@ -120,11 +120,12 @@ template = "blog"             # 预设模板：blank / blog / nav（决定前端
 
 ## 开源协议
 
-本项目采用 **GNU Affero General Public License v3.0（AGPL-3.0-only）**，全文见 [`LICENSE`](LICENSE)。
+本项目采用 **GNU Affero General Public License v3.0（AGPL-3.0-only）**，全文见 [`LICENSE`](LICENSE)，版权声明见 [`NOTICE`](NOTICE)。
 
 注意许可证第 13 条（网络条款）：即使只是通过网络向用户提供本程序的交互服务，也必须向这些用户提供对应的完整源码。
 
-## 开源准备中的事项
+## 第三方资源说明
 
-- 第三方静态资源与美术资产核查结论见 [`docs/ASSETS_AUDIT.md`](docs/ASSETS_AUDIT.md)：个人收款码、个人导航书签数据与来源未确认的角色模型已取消跟踪并加入 `.gitignore`；站点图标等品牌素材的取舍待确认
-- 发布前可用 `license-checker` 生成前端第三方依赖许可证清单
+- 资源核查记录见 [`docs/ASSETS_AUDIT.md`](docs/ASSETS_AUDIT.md)：个人收款码、个人导航书签数据与来源未确认的角色模型已取消跟踪并加入 `.gitignore`。
+- 导航资源目录中的站点图标与搜索引擎图标用于对应链接的展示，相关商标与图标版权归各自权利人所有。
+- 前端 npm 依赖的许可证以各包声明为准，可发布时通过 `license-checker` 生成第三方许可证清单。
