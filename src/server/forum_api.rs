@@ -1,0 +1,612 @@
+//! 论坛 API：只读浏览（P0）+ 账号 / 发帖 / 回复 / 编辑 / 管理（P1）。
+use super::*;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
+use axum::Json;
+use std::collections::HashMap;
+
+use crate::forum::{ForumUser, WriteError};
+
+fn host_of(headers: &HeaderMap) -> String {
+    headers
+        .get(axum::http::header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn json_error(status: StatusCode, message: &str) -> axum::response::Response {
+    (
+        status,
+        Json(serde_json::json!({ "ok": false, "error": message })),
+    )
+        .into_response()
+}
+
+fn cookie_of(headers: &HeaderMap, name: &str) -> Option<String> {
+    let cookies = headers.get(header::COOKIE)?.to_str().ok()?;
+    cookies
+        .split(';')
+        .map(str::trim)
+        .find(|s| s.starts_with(&format!("{name}=")))
+        .map(|s| s[name.len() + 1..].to_string())
+        .filter(|v| !v.is_empty())
+}
+
+fn csrf_ok(headers: &HeaderMap) -> bool {
+    let Some(cookie) = cookie_of(headers, "csrf_token") else {
+        return false;
+    };
+    let header_token = headers
+        .get("X-CSRF-Token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    !cookie.is_empty() && cookie == header_token
+}
+
+/// 给响应补一个可读的 csrf_token Cookie（已有则不覆盖），让登录页/发帖前
+/// 的双提交校验始终有值可用。
+fn append_csrf_cookie(response: &mut axum::response::Response, headers: &HeaderMap, force_https: bool) {
+    if cookie_of(headers, "csrf_token").is_some() {
+        return;
+    }
+    let token = auth::generate_session_token();
+    let mut cookie = format!("csrf_token={token}; Path=/; SameSite=Lax");
+    if force_https {
+        cookie.push_str("; Secure");
+    }
+    if let Ok(value) = header::HeaderValue::from_str(&cookie) {
+        response.headers_mut().append(header::SET_COOKIE, value);
+    }
+}
+
+fn role_label(role: &crate::user::UserRole) -> &'static str {
+    match role {
+        crate::user::UserRole::Admin => "admin",
+        crate::user::UserRole::Editor => "editor",
+        crate::user::UserRole::Author => "author",
+        crate::user::UserRole::Subscriber => "subscriber",
+    }
+}
+
+struct ForumActor {
+    auth_id: String,
+    username: String,
+    display_name: String,
+    avatar: String,
+    role: crate::user::UserRole,
+    forum_user: ForumUser,
+}
+
+async fn resolve_actor(state: &AppState, headers: &HeaderMap) -> Result<Option<ForumActor>, String> {
+    let Some(token) = cookie_of(headers, "site_admin_session") else {
+        return Ok(None);
+    };
+    let Some(stored) = auth::lookup_session(&state.sessions, &token).await else {
+        return Ok(None);
+    };
+    // 登录时可能填的是用户名，也可能是邮箱；两种都认。
+    let user = match state.user_store.get_user_by_username(&stored).await {
+        Some(u) => Some(u),
+        None => state.user_store.get_user_by_email(&stored).await,
+    };
+    let Some(user) = user else {
+        return Ok(None);
+    };
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    let store = state.forum_store(host);
+    let forum_user = store
+        .ensure_engine_user(
+            &user.id,
+            &user.username,
+            &user.display_name,
+            user.avatar.as_deref().unwrap_or(""),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(Some(ForumActor {
+        auth_id: user.id.clone(),
+        username: user.username.clone(),
+        display_name: user.display_name.clone(),
+        avatar: user.avatar.clone().unwrap_or_default(),
+        role: user.role.clone(),
+        forum_user,
+    }))
+}
+
+async fn require_actor(
+    state: &AppState,
+    headers: &HeaderMap,
+    need_csrf: bool,
+) -> Result<ForumActor, axum::response::Response> {
+    if need_csrf && !csrf_ok(headers) {
+        return Err(json_error(
+            StatusCode::FORBIDDEN,
+            "CSRF 校验失败，请刷新页面后重试",
+        ));
+    }
+    match resolve_actor(state, headers).await {
+        Ok(Some(actor)) => Ok(actor),
+        Ok(None) => Err(json_error(StatusCode::UNAUTHORIZED, "请先登录后再操作")),
+        Err(e) => Err(json_error(StatusCode::INTERNAL_SERVER_ERROR, &e)),
+    }
+}
+
+fn write_error(err: WriteError) -> axum::response::Response {
+    match err {
+        WriteError::NotFound(msg) => json_error(StatusCode::NOT_FOUND, &msg),
+        WriteError::Forbidden(msg) => json_error(StatusCode::FORBIDDEN, &msg),
+        WriteError::Locked => json_error(StatusCode::from_u16(423).unwrap(), &err.to_string()),
+        WriteError::BadRequest(msg) => json_error(StatusCode::BAD_REQUEST, &msg),
+        WriteError::Internal(msg) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &msg),
+    }
+}
+
+fn parse_tag_ids(body: &serde_json::Value) -> Vec<i64> {
+    body.get("tag_ids")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| {
+                    v.as_i64()
+                        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn body_str<'a>(body: &'a serde_json::Value, key: &str) -> &'a str {
+    body.get(key).and_then(|v| v.as_str()).unwrap_or("")
+}
+
+/* ---------------- 账号状态 / 注册 ---------------- */
+
+pub(super) async fn handle_forum_me(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    let force_https = state.config.server.force_https;
+    let mut response = match resolve_actor(&state, &headers).await {
+        Ok(Some(actor)) => {
+            let stats = store
+                .forum_user_stats(&actor.auth_id)
+                .await
+                .unwrap_or_default();
+            Json(serde_json::json!({
+                "ok": true,
+                "authenticated": true,
+                "user": {
+                    "username": actor.username,
+                    "display_name": actor.display_name,
+                    "avatar_url": actor.avatar,
+                    "role": role_label(&actor.role),
+                    "role_label": actor.role.display_name(),
+                    "can_moderate": actor.role.can_moderate(),
+                },
+                "forum_user": actor.forum_user,
+                "stats": stats,
+                "register_enabled": state.config.register.enabled,
+            }))
+            .into_response()
+        }
+        Ok(None) => Json(serde_json::json!({
+            "ok": true,
+            "authenticated": false,
+            "user": null,
+            "forum_user": null,
+            "stats": { "discussions": 0, "posts": 0 },
+            "register_enabled": state.config.register.enabled,
+        }))
+        .into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    };
+    append_csrf_cookie(&mut response, &headers, force_https);
+    response
+}
+
+pub(super) async fn handle_api_register(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    if !csrf_ok(&headers) {
+        return json_error(StatusCode::FORBIDDEN, "CSRF 校验失败，请刷新页面后重试");
+    }
+    if !state.config.register.enabled {
+        return json_error(StatusCode::FORBIDDEN, "站点当前未开放注册");
+    }
+    let username = body_str(&body, "username").trim().to_string();
+    let password = body_str(&body, "password").to_string();
+    let email = body_str(&body, "email").trim().to_string();
+    let display_name = body_str(&body, "display_name").trim().to_string();
+
+    if username.chars().count() < 2 || username.chars().count() > 24 {
+        return json_error(StatusCode::BAD_REQUEST, "用户名长度需为 2–24 个字符");
+    }
+    if username.chars().any(|c| c.is_control() || c.is_whitespace() || c == '/' || c == '\\') {
+        return json_error(StatusCode::BAD_REQUEST, "用户名不能包含空白或斜杠");
+    }
+    if password.chars().count() < 8 || password.chars().count() > 128 {
+        return json_error(StatusCode::BAD_REQUEST, "密码长度需为 8–128 位");
+    }
+    if email.is_empty() || !email.contains('@') || email.len() > 120 {
+        return json_error(StatusCode::BAD_REQUEST, "请填写有效的邮箱地址");
+    }
+    if state.user_store.get_user_by_username(&username).await.is_some() {
+        return json_error(StatusCode::CONFLICT, "用户名已被占用");
+    }
+    if state.user_store.get_user_by_email(&email).await.is_some() {
+        return json_error(StatusCode::CONFLICT, "邮箱已被注册");
+    }
+    let shown = if display_name.is_empty() {
+        username.clone()
+    } else {
+        display_name.chars().take(32).collect()
+    };
+    match state
+        .user_store
+        .add_user(&username, &shown, &password, &email, crate::user::UserRole::Subscriber)
+        .await
+    {
+        Ok(_) => {}
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    }
+
+    // 注册即登录，直接下发会话与 CSRF Cookie。
+    let token = auth::generate_session_token();
+    auth::insert_session(&state.sessions, &token, &username).await;
+    let force_https = state.config.server.force_https;
+    let mut resp = Json(serde_json::json!({
+        "ok": true,
+        "username": username,
+        "display_name": shown,
+    }))
+    .into_response();
+    if let Ok(value) = header::HeaderValue::from_str(&auth::session_cookie(&token, force_https)) {
+        resp.headers_mut().append(header::SET_COOKIE, value);
+    }
+    let csrf_token = auth::generate_session_token();
+    let mut csrf_cookie = format!("csrf_token={csrf_token}; Path=/; SameSite=Lax");
+    if force_https {
+        csrf_cookie.push_str("; Secure");
+    }
+    if let Ok(value) = header::HeaderValue::from_str(&csrf_cookie) {
+        resp.headers_mut().append(header::SET_COOKIE, value);
+    }
+    resp
+}
+
+/* ---------------- 只读浏览 ---------------- */
+
+pub(super) async fn handle_forum_overview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let host = host_of(&headers);
+    let site = state.resolve_site(&host).clone();
+    let store = state.forum_store(&host);
+    let stats = match store.stats().await {
+        Ok(s) => s,
+        Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    let tags = store.tag_tree().await.unwrap_or_default();
+    let popular_tags = store.popular_tags(10).await.unwrap_or_default();
+    let hot = store.hot_discussions(8).await.unwrap_or_default();
+    Json(serde_json::json!({
+        "ok": true,
+        "site": {
+            "id": site.id,
+            "title": site.title,
+            "description": site.description,
+            "author": site.author,
+        },
+        "stats": stats,
+        "tags": tags,
+        "popular_tags": popular_tags,
+        "hot": hot,
+    }))
+    .into_response()
+}
+
+pub(super) async fn handle_forum_tags(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store.tag_tree().await {
+        Ok(tags) => Json(serde_json::json!({ "ok": true, "tags": tags })).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+pub(super) async fn handle_forum_discussions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+
+    let tag_id = match params.get("tag").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        Some(raw) => {
+            if let Ok(id) = raw.parse::<i64>() {
+                Some(id)
+            } else {
+                // 支持标签 slug 过滤
+                let tags = store.tags().await.unwrap_or_default();
+                tags.into_iter()
+                    .find(|t| t.slug.eq_ignore_ascii_case(raw))
+                    .map(|t| t.id)
+            }
+        }
+        None => None,
+    };
+    let sort = params.get("sort").map(String::as_str).unwrap_or("latest");
+    let q = params.get("q").map(String::as_str);
+    let page = params
+        .get("page")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(1);
+    let limit = params
+        .get("limit")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(12);
+
+    match store.discussions(tag_id, sort, q, page, limit).await {
+        Ok((items, total)) => Json(serde_json::json!({
+            "ok": true,
+            "items": items,
+            "total": total,
+            "page": page.max(1),
+            "page_size": limit.clamp(1, 50),
+        }))
+        .into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+pub(super) async fn handle_forum_discussion(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> impl IntoResponse {
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    // Flarum 兼容：/d/267-title 前半段数字可解析；这里直接接受数字 id。
+    let id_part = raw_id.split(['-', '_']).next().unwrap_or(&raw_id);
+    let Ok(id) = id_part.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid discussion id");
+    };
+    match store.discussion(id).await {
+        Ok(Some(detail)) => Json(serde_json::json!({
+            "ok": true,
+            "discussion": detail.discussion,
+            "posts": detail.posts,
+        }))
+        .into_response(),
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "discussion not found"),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+/* ---------------- 写操作（P1） ---------------- */
+
+pub(super) async fn handle_forum_create_discussion(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    let tag_ids = parse_tag_ids(&body);
+    let content = body
+        .get("content")
+        .and_then(|v| v.as_str())
+        .or_else(|| body.get("content_md").and_then(|v| v.as_str()))
+        .unwrap_or("");
+    match store
+        .create_discussion(actor.forum_user.id, body_str(&body, "title"), content, &tag_ids)
+        .await
+    {
+        Ok(id) => Json(serde_json::json!({ "ok": true, "id": id, "discussion_id": id })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_reply(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(discussion_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid discussion id");
+    };
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    let content = body
+        .get("content")
+        .and_then(|v| v.as_str())
+        .or_else(|| body.get("content_md").and_then(|v| v.as_str()))
+        .unwrap_or("");
+    match store
+        .create_reply(
+            discussion_id,
+            actor.forum_user.id,
+            content,
+            actor.role.can_moderate(),
+        )
+        .await
+    {
+        Ok((post_id, number)) => Json(serde_json::json!({
+            "ok": true,
+            "post_id": post_id,
+            "number": number,
+            "discussion_id": discussion_id,
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_edit_post(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(post_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid post id");
+    };
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    let content = body
+        .get("content")
+        .and_then(|v| v.as_str())
+        .or_else(|| body.get("content_md").and_then(|v| v.as_str()))
+        .unwrap_or("");
+    match store
+        .edit_post(post_id, actor.forum_user.id, actor.role.can_moderate(), content)
+        .await
+    {
+        Ok(discussion_id) => Json(serde_json::json!({ "ok": true, "discussion_id": discussion_id })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_delete_post(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(post_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid post id");
+    };
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store
+        .delete_post(post_id, actor.forum_user.id, actor.role.can_moderate())
+        .await
+    {
+        Ok(discussion_id) => Json(serde_json::json!({ "ok": true, "discussion_id": discussion_id })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_edit_discussion(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(discussion_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid discussion id");
+    };
+    let title = body.get("title").and_then(|v| v.as_str());
+    let tag_ids = if body.get("tag_ids").is_some() {
+        Some(parse_tag_ids(&body))
+    } else {
+        None
+    };
+    if title.is_none() && tag_ids.is_none() {
+        return json_error(StatusCode::BAD_REQUEST, "没有需要更新的内容");
+    }
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store
+        .edit_discussion(
+            discussion_id,
+            actor.forum_user.id,
+            actor.role.can_moderate(),
+            title,
+            tag_ids.as_deref(),
+        )
+        .await
+    {
+        Ok(()) => Json(serde_json::json!({ "ok": true, "discussion_id": discussion_id })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_delete_discussion(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(discussion_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid discussion id");
+    };
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store
+        .delete_discussion(discussion_id, actor.forum_user.id, actor.role.can_moderate())
+        .await
+    {
+        Ok(()) => Json(serde_json::json!({ "ok": true, "discussion_id": discussion_id })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_moderate(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    if !actor.role.can_moderate() {
+        return json_error(StatusCode::FORBIDDEN, "该操作需要管理员或编辑权限");
+    }
+    let Ok(discussion_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid discussion id");
+    };
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store
+        .moderate_discussion(
+            discussion_id,
+            body.get("is_sticky").and_then(|v| v.as_bool()),
+            body.get("is_locked").and_then(|v| v.as_bool()),
+            body.get("has_best_answer").and_then(|v| v.as_bool()),
+        )
+        .await
+    {
+        Ok(()) => Json(serde_json::json!({ "ok": true, "discussion_id": discussion_id })).into_response(),
+        Err(e) => write_error(e),
+    }
+}

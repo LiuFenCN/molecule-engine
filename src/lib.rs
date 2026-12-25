@@ -8,6 +8,7 @@ pub mod db;
 pub mod diary;
 pub mod email;
 pub mod error;
+pub mod forum;
 pub mod fs_util;
 pub mod gallery;
 pub mod image_webp;

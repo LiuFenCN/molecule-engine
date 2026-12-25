@@ -7,7 +7,7 @@ use axum::{
     middleware::{self, Next},
     Json,
     response::{Html, IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, patch, post},
     Router,
 };
 use std::collections::HashMap;
@@ -93,6 +93,7 @@ mod nav;
 mod media;
 mod wallpaper;
 mod content;
+mod forum_api;
 mod auth_api;
 mod interactions;
 mod admin;
@@ -104,6 +105,7 @@ use media::*;
 use wallpaper::*;
 use content::*;
 use auth_api::*;
+use forum_api::*;
 use interactions::*;
 use admin::*;
 use setup::*;
@@ -119,6 +121,7 @@ pub struct Server {
     diary_stores: HashMap<String, Arc<crate::diary::DiaryStore>>,
     collection_stores: HashMap<String, HashMap<String, Arc<crate::collection::CollectionStore>>>,
     comment_stores: HashMap<String, Arc<crate::comment::CommentStore>>,
+    forum_stores: crate::forum::ForumStores,
     search_index: Arc<crate::search::SearchIndex>,
     stats_stores: HashMap<String, Arc<crate::stats::StatsStore>>,
     module_store: Arc<crate::module::ModuleStore>,
@@ -154,6 +157,7 @@ pub struct AppState {
     pub diary_stores: HashMap<String, Arc<crate::diary::DiaryStore>>,
     pub collection_stores: HashMap<String, HashMap<String, Arc<crate::collection::CollectionStore>>>,
     pub comment_stores: HashMap<String, Arc<crate::comment::CommentStore>>,
+    pub forum_stores: crate::forum::ForumStores,
     pub search_index: Arc<crate::search::SearchIndex>,
     pub stats_stores: HashMap<String, Arc<crate::stats::StatsStore>>,
     pub module_store: Arc<crate::module::ModuleStore>,
@@ -207,6 +211,7 @@ impl Server {
         let mut diary_stores: HashMap<String, Arc<crate::diary::DiaryStore>> = HashMap::new();
         let mut collection_stores: HashMap<String, HashMap<String, Arc<crate::collection::CollectionStore>>> = HashMap::new();
         let mut comment_stores: HashMap<String, Arc<crate::comment::CommentStore>> = HashMap::new();
+        let mut forum_stores: HashMap<String, Arc<crate::forum::ForumStore>> = HashMap::new();
         let mut stats_stores: HashMap<String, Arc<crate::stats::StatsStore>> = HashMap::new();
         for site in &sites {
             let sd = site_data_dir(site);
@@ -218,8 +223,10 @@ impl Server {
             }
             collection_stores.insert(site.id.clone(), cm);
             comment_stores.insert(site.id.clone(), Arc::new(crate::comment::CommentStore::new(&sd)));
+            forum_stores.insert(site.id.clone(), Arc::new(crate::forum::ForumStore::new(&sd)));
             stats_stores.insert(site.id.clone(), Arc::new(crate::stats::StatsStore::new(&sd)));
         }
+        let forum_stores = crate::forum::ForumStores::new(forum_stores);
 
         let rate_limiter = crate::middleware::security::RateLimiter::new(30, 60);
         let login_throttler = crate::middleware::security::LoginThrottler::new(5, 900);
@@ -238,6 +245,7 @@ impl Server {
             diary_stores,
             collection_stores,
             comment_stores,
+            forum_stores,
             search_index,
             stats_stores,
             module_store,
@@ -287,6 +295,7 @@ impl Server {
             diary_stores: self.diary_stores.clone(),
             collection_stores: self.collection_stores.clone(),
             comment_stores: self.comment_stores.clone(),
+            forum_stores: self.forum_stores.clone(),
             search_index: self.search_index.clone(),
             stats_stores: self.stats_stores.clone(),
             module_store: self.module_store.clone(),
@@ -448,6 +457,15 @@ impl Server {
             .route("/api/heatmap/github-user", get(handle_heatmap_github_user))
             .route("/api/comments/list", get(handle_comments_list))
             .route("/api/comments/add", post(handle_comments_add))
+            // 论坛：只读 + 可写 API
+            .route("/api/forum/me", get(handle_forum_me))
+            .route("/api/forum/overview", get(handle_forum_overview))
+            .route("/api/forum/tags", get(handle_forum_tags))
+            .route("/api/forum/discussions", get(handle_forum_discussions).post(handle_forum_create_discussion))
+            .route("/api/forum/discussions/{id}", get(handle_forum_discussion).patch(handle_forum_edit_discussion).delete(handle_forum_delete_discussion))
+            .route("/api/forum/discussions/{id}/replies", post(handle_forum_reply))
+            .route("/api/forum/discussions/{id}/moderation", patch(handle_forum_moderate))
+            .route("/api/forum/posts/{id}", patch(handle_forum_edit_post).delete(handle_forum_delete_post))
             .route("/api/search", get(handle_search_api))
             .route("/api/favicon", get(handle_favicon_proxy))
             // 图片→WebP（静态/WebP 动图统一转换；壁纸上传用）
@@ -459,6 +477,7 @@ impl Server {
             // 导航站点连通性批量检测（服务端探测，绕开浏览器 CORS 限制）
             .route("/api/nav/check-links", post(handle_nav_check_links))
             .route("/api/auth/login", post(handle_api_login))
+            .route("/api/auth/register", post(handle_api_register))
             .route("/api/auth/logout", post(handle_api_logout))
             .route("/api/auth/check", get(handle_api_auth_check))
             // 首次部署初始化向导（仅 setup_completed = false 时开放）
@@ -716,6 +735,12 @@ impl AppState {
             .get(&site.id)
             .cloned()
             .unwrap_or_else(|| self.comment_stores.values().next().cloned().unwrap())
+    }
+
+    /// 返回指定 Host 对应站点的论坛存储（forum.db，懒加载）。
+    pub fn forum_store(&self, host: &str) -> Arc<crate::forum::ForumStore> {
+        let site = self.resolve_site(host);
+        self.forum_stores.get(&site.id)
     }
 
     pub fn stats_store(&self, host: &str) -> Arc<crate::stats::StatsStore> {

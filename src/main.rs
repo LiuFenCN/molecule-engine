@@ -74,6 +74,25 @@ enum Commands {
         #[command(subcommand)]
         action: AdminCommands,
     },
+    /// 论坛维护（导入 Flarum 数据等）
+    Forum {
+        #[command(subcommand)]
+        action: ForumCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum ForumCommands {
+    /// 从 Flarum 公开 JSON:API 导入主题/帖子/标签/作者到指定站点的 forum.db
+    ImportFlarum {
+        /// Flarum 站点根地址，例如 https://bbs.cathi.cn
+        #[arg(long, value_name = "URL")]
+        url: String,
+
+        /// 目标站点 id（见 config.toml 的 [[sites]].id）
+        #[arg(long, value_name = "SITE_ID")]
+        site: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -226,6 +245,12 @@ async fn main() {
         Commands::Admin { action } => {
             if let Err(e) = handle_admin(action).await {
                 error!("Admin command failed: {}", e);
+                std::process::exit(1);
+            }
+        }
+        Commands::Forum { action } => {
+            if let Err(e) = handle_forum(cli.config, action).await {
+                error!("Forum command failed: {}", e);
                 std::process::exit(1);
             }
         }
@@ -421,6 +446,42 @@ async fn handle_theme(config_path: PathBuf, action: ThemeCommands) -> molecule_e
 
 /// 服务器上找回/创建管理员。必须在站点进程停止后执行：运行中的进程持有
 /// `users.json` 的内存副本，它下一次落盘就会覆盖掉这里的改动。
+async fn handle_forum(config_path: PathBuf, action: ForumCommands) -> molecule_engine::Result<()> {
+    let config = Config::from_file(&config_path)?;
+    let sites = config.effective_sites();
+    match action {
+        ForumCommands::ImportFlarum { url, site } => {
+            let entry = sites.iter().find(|s| s.id == site).ok_or_else(|| {
+                molecule_engine::Error::Config(format!(
+                    "站点不存在: {site}（可用站点: {}）",
+                    sites.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join(", ")
+                ))
+            })?;
+            let data_dir = if entry.default {
+                PathBuf::from("data")
+            } else {
+                PathBuf::from("data").join("sites").join(&entry.id)
+            };
+            println!(
+                "==> 从 {url} 导入 Flarum 数据到站点 {}（{}）",
+                entry.id,
+                data_dir.join("forum.db").display()
+            );
+            let store = molecule_engine::forum::ForumStore::new(&data_dir);
+            let summary = molecule_engine::forum::flarum::import_from_flarum(&url, &store).await?;
+            println!(
+                "导入完成：标签 {}、用户 {}、主题 {}、帖子 {}、主题-标签关联 {}",
+                summary.tags,
+                summary.users,
+                summary.discussions,
+                summary.posts,
+                summary.discussion_tags
+            );
+        }
+    }
+    Ok(())
+}
+
 async fn handle_admin(action: AdminCommands) -> molecule_engine::Result<()> {
     let AdminCommands::Reset { username, email } = action;
     let password = std::env::var("ADMIN_BOOTSTRAP_PASSWORD")

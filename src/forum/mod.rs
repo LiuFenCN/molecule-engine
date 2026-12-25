@@ -1,0 +1,1663 @@
+//! 论坛核心数据层（读模型 + Flarum 导入）。
+//!
+//! P0 阶段只提供只读浏览与导入：每个站点把论坛数据存放在自己的数据目录下：
+//! `data/forum.db`（默认站点）或 `data/sites/<id>/forum.db`（具名站点）。
+//! 数据表是通用的讨论/帖子/标签/用户结构，后续发帖、回复、投票等写接口直接复用。
+use once_cell::sync::Lazy;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+use sqlx::{Row, SqlitePool};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::OnceCell;
+
+pub mod flarum;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ForumTag {
+    pub id: i64,
+    pub name: String,
+    pub slug: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub parent_id: Option<i64>,
+    #[serde(default)]
+    pub position: i64,
+    #[serde(default)]
+    pub discussion_count: i64,
+    #[serde(default)]
+    pub children: Vec<ForumTag>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ForumUser {
+    pub id: i64,
+    pub username: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub avatar_url: String,
+    #[serde(default)]
+    pub bio: String,
+    #[serde(default)]
+    pub points: i64,
+    #[serde(default)]
+    pub level: i64,
+    #[serde(default)]
+    pub exp: i64,
+    #[serde(default)]
+    pub catcoins: i64,
+    #[serde(default)]
+    pub join_time: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct DiscussionCard {
+    pub id: i64,
+    pub title: String,
+    pub slug: String,
+    #[serde(default)]
+    pub excerpt: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub last_posted_at: String,
+    #[serde(default)]
+    pub comment_count: i64,
+    #[serde(default)]
+    pub reply_count: i64,
+    #[serde(default)]
+    pub votes: i64,
+    #[serde(default)]
+    pub views: i64,
+    #[serde(default)]
+    pub is_sticky: bool,
+    #[serde(default)]
+    pub is_locked: bool,
+    #[serde(default)]
+    pub has_best_answer: bool,
+    #[serde(default)]
+    pub user: ForumUser,
+    #[serde(default)]
+    pub last_user: Option<ForumUser>,
+    #[serde(default)]
+    pub tags: Vec<ForumTag>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ForumPost {
+    pub id: i64,
+    pub number: i64,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub content_html: String,
+    /// 用户自己写的 Markdown 原文（导入的历史帖子为空，编辑时回退到纯文本摘要）。
+    #[serde(default)]
+    pub content_source: String,
+    #[serde(default)]
+    pub votes: i64,
+    #[serde(default)]
+    pub is_first: bool,
+    #[serde(default)]
+    pub updated_at: String,
+    #[serde(default)]
+    pub user: ForumUser,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ForumUserStats {
+    pub discussions: i64,
+    pub posts: i64,
+}
+
+/// 论坛写操作错误：由 API 层映射为 HTTP 状态码与中文提示。
+#[derive(Debug)]
+pub enum WriteError {
+    NotFound(String),
+    Forbidden(String),
+    Locked,
+    BadRequest(String),
+    Internal(String),
+}
+
+impl std::fmt::Display for WriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WriteError::NotFound(s)
+            | WriteError::Forbidden(s)
+            | WriteError::BadRequest(s)
+            | WriteError::Internal(s) => f.write_str(s),
+            WriteError::Locked => f.write_str("话题已锁定，暂不能回复"),
+        }
+    }
+}
+
+impl From<sqlx::Error> for WriteError {
+    fn from(e: sqlx::Error) -> Self {
+        WriteError::Internal(e.to_string())
+    }
+}
+
+impl From<crate::Error> for WriteError {
+    fn from(e: crate::Error) -> Self {
+        WriteError::Internal(e.to_string())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct DiscussionDetail {
+    pub discussion: DiscussionCard,
+    pub posts: Vec<ForumPost>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ForumStats {
+    pub discussions: i64,
+    pub posts: i64,
+    pub users: i64,
+    pub leaf_tags: i64,
+    pub tags: i64,
+}
+
+/// 导入器写入的完整快照（导入是原子事务：要么整份替换成功，要么保持旧数据）。
+#[derive(Debug, Clone, Default)]
+pub struct ForumSnapshot {
+    pub tags: Vec<ForumTag>,
+    pub users: Vec<ForumUser>,
+    pub discussions: Vec<SnapshotDiscussion>,
+    pub posts: Vec<SnapshotPost>,
+    pub discussion_tags: Vec<(i64, i64)>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SnapshotDiscussion {
+    pub id: i64,
+    pub title: String,
+    pub slug: String,
+    pub excerpt: String,
+    pub user_id: i64,
+    pub created_at: String,
+    pub created_ts: i64,
+    pub last_posted_at: String,
+    pub last_posted_ts: i64,
+    pub last_posted_user_id: i64,
+    pub comment_count: i64,
+    pub votes: i64,
+    pub views: i64,
+    pub is_sticky: bool,
+    pub is_locked: bool,
+    pub has_best_answer: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SnapshotPost {
+    pub id: i64,
+    pub discussion_id: i64,
+    pub number: i64,
+    pub user_id: i64,
+    pub content_html: String,
+    pub content_text: String,
+    pub created_at: String,
+    pub created_ts: i64,
+    pub votes: i64,
+}
+
+pub struct ForumStore {
+    db_path: PathBuf,
+    pool: OnceCell<SqlitePool>,
+}
+
+impl ForumStore {
+    pub fn new(site_data_dir: &Path) -> Self {
+        Self {
+            db_path: site_data_dir.join("forum.db"),
+            pool: OnceCell::new(),
+        }
+    }
+
+    pub fn db_path(&self) -> &Path {
+        &self.db_path
+    }
+
+    async fn pool(&self) -> crate::Result<&SqlitePool> {
+        self.pool
+            .get_or_try_init(|| async {
+                if let Some(parent) = self.db_path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                let opts = SqliteConnectOptions::new()
+                    .filename(&self.db_path)
+                    .create_if_missing(true)
+                    .journal_mode(SqliteJournalMode::Wal)
+                    .busy_timeout(Duration::from_secs(5));
+                let pool = SqlitePoolOptions::new()
+                    .max_connections(4)
+                    .connect_with(opts)
+                    .await?;
+                init_schema(&pool).await?;
+                Ok(pool)
+            })
+            .await
+    }
+
+    pub async fn stats(&self) -> crate::Result<ForumStats> {
+        let pool = self.pool().await?;
+        let row = sqlx::query(
+            "SELECT
+               (SELECT COUNT(*) FROM forum_discussions WHERE is_deleted = 0) AS discussions,
+               (SELECT COUNT(*) FROM forum_posts p
+                  JOIN forum_discussions d ON d.id = p.discussion_id
+                 WHERE p.is_deleted = 0 AND d.is_deleted = 0) AS posts,
+               (SELECT COUNT(*) FROM forum_users) AS users,
+               (SELECT COUNT(*) FROM forum_tags) AS tags,
+               (SELECT COUNT(*) FROM forum_tags t
+                 WHERE NOT EXISTS (SELECT 1 FROM forum_tags c WHERE c.parent_id = t.id)) AS leaf_tags",
+        )
+        .fetch_one(pool)
+        .await?;
+        Ok(ForumStats {
+            discussions: row.try_get("discussions").unwrap_or(0),
+            posts: row.try_get("posts").unwrap_or(0),
+            users: row.try_get("users").unwrap_or(0),
+            leaf_tags: row.try_get("leaf_tags").unwrap_or(0),
+            tags: row.try_get("tags").unwrap_or(0),
+        })
+    }
+
+    pub async fn tags(&self) -> crate::Result<Vec<ForumTag>> {
+        let pool = self.pool().await?;
+        let rows = sqlx::query(
+            "SELECT id, name, slug, description, color, icon, parent_id, position, discussion_count
+             FROM forum_tags ORDER BY position ASC, id ASC",
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|row| ForumTag {
+                id: row.try_get("id").unwrap_or(0),
+                name: row.try_get("name").unwrap_or_default(),
+                slug: row.try_get("slug").unwrap_or_default(),
+                description: row.try_get("description").unwrap_or_default(),
+                color: row.try_get("color").unwrap_or_default(),
+                icon: row.try_get("icon").unwrap_or_default(),
+                parent_id: row.try_get("parent_id").ok().flatten(),
+                position: row.try_get("position").unwrap_or(0),
+                discussion_count: row.try_get("discussion_count").unwrap_or(0),
+                children: Vec::new(),
+            })
+            .collect())
+    }
+
+    /// 返回按父子关系组装的标签树。
+    ///
+    /// Flarum 返回的父标签 `discussionCount` 会重复累计子孙标签，直接相加会虚高；
+    /// 这里以本地 `forum_discussion_tags` 为准，用递归 CTE 统计每个标签子树下去重后的主题数。
+    pub async fn tag_tree(&self) -> crate::Result<Vec<ForumTag>> {
+        let pool = self.pool().await?;
+        let mut flat = self.tags().await?;
+        let rows = sqlx::query(
+            "WITH RECURSIVE tree(root_id, node_id) AS (
+                 SELECT id, id FROM forum_tags
+                 UNION ALL
+                 SELECT tree.root_id, f.id FROM forum_tags f
+                 JOIN tree ON f.parent_id = tree.node_id
+             )
+             SELECT tree.root_id AS tag_id,
+                    COUNT(DISTINCT CASE WHEN d.id IS NOT NULL THEN dt.discussion_id END) AS n
+             FROM tree
+             LEFT JOIN forum_discussion_tags dt ON dt.tag_id = tree.node_id
+             LEFT JOIN forum_discussions d ON d.id = dt.discussion_id AND d.is_deleted = 0
+             GROUP BY tree.root_id",
+        )
+        .fetch_all(pool)
+        .await?;
+        let counts: HashMap<i64, i64> = rows
+            .iter()
+            .map(|r| {
+                (
+                    r.try_get::<i64, _>("tag_id").unwrap_or_default(),
+                    r.try_get::<i64, _>("n").unwrap_or_default(),
+                )
+            })
+            .collect();
+        for tag in &mut flat {
+            if let Some(n) = counts.get(&tag.id) {
+                tag.discussion_count = *n;
+            }
+        }
+        Ok(build_tag_tree(flat))
+    }
+
+    /// 常逛标签：按主题数排序的叶子标签。
+    pub async fn popular_tags(&self, limit: i64) -> crate::Result<Vec<ForumTag>> {
+        let pool = self.pool().await?;
+        let rows = sqlx::query(
+            "WITH RECURSIVE tree(root_id, node_id) AS (
+                 SELECT id, id FROM forum_tags
+                 UNION ALL
+                 SELECT tree.root_id, f.id FROM forum_tags f
+                 JOIN tree ON f.parent_id = tree.node_id
+             ),
+             counts AS (
+                 SELECT tree.root_id AS tag_id, COUNT(DISTINCT dt.discussion_id) AS n
+                 FROM tree
+                 JOIN forum_discussion_tags dt ON dt.tag_id = tree.node_id
+                 JOIN forum_discussions d ON d.id = dt.discussion_id AND d.is_deleted = 0
+                 GROUP BY tree.root_id
+             )
+             SELECT t.id, t.name, t.slug, t.description, t.color, t.icon,
+                    t.parent_id, t.position, counts.n AS discussion_count
+             FROM forum_tags t
+             JOIN counts ON counts.tag_id = t.id
+             WHERE NOT EXISTS (SELECT 1 FROM forum_tags c WHERE c.parent_id = t.id)
+               AND counts.n > 0
+             ORDER BY counts.n DESC, t.id ASC
+             LIMIT ?",
+        )
+        .bind(limit.max(1))
+        .fetch_all(pool)
+        .await?;
+        Ok(rows.iter().map(row_to_tag).collect())
+    }
+
+    async fn tag_descendants(&self, tag_id: i64) -> crate::Result<Vec<i64>> {
+        let flat = self.tags().await?;
+        let mut children: HashMap<i64, Vec<i64>> = HashMap::new();
+        for t in &flat {
+            if let Some(p) = t.parent_id {
+                children.entry(p).or_default().push(t.id);
+            }
+        }
+        let mut out = Vec::new();
+        let mut stack = vec![tag_id];
+        while let Some(id) = stack.pop() {
+            if out.contains(&id) {
+                continue;
+            }
+            out.push(id);
+            if let Some(kids) = children.get(&id) {
+                stack.extend(kids.iter().copied());
+            }
+        }
+        Ok(out)
+    }
+
+    pub async fn discussions(
+        &self,
+        tag_id: Option<i64>,
+        sort: &str,
+        q: Option<&str>,
+        page: i64,
+        page_size: i64,
+    ) -> crate::Result<(Vec<DiscussionCard>, i64)> {
+        let pool = self.pool().await?;
+        let tag_ids = match tag_id {
+            Some(id) => self.tag_descendants(id).await?,
+            None => Vec::new(),
+        };
+        let keyword = q.map(str::trim).filter(|s| !s.is_empty());
+        let (mut where_sql, binds) = build_discussion_filter(&tag_ids, keyword);
+        where_sql = format!("d.is_deleted = 0 AND ({where_sql})");
+
+        let count_sql = format!("SELECT COUNT(*) AS n FROM forum_discussions d WHERE {where_sql}");
+        let mut count_query = sqlx::query(&count_sql);
+        for b in &binds {
+            count_query = match b {
+                Bind::Int(v) => count_query.bind(*v),
+                Bind::Text(v) => count_query.bind(v.clone()),
+            };
+        }
+        let total: i64 = count_query
+            .fetch_one(pool)
+            .await?
+            .try_get("n")
+            .unwrap_or(0);
+
+        let order_sql = match sort {
+            "newest" => "d.is_sticky DESC, d.created_at_ts DESC, d.id DESC",
+            "hot" => "(d.comment_count * 3 + d.votes * 5) DESC, d.last_posted_ts DESC, d.id DESC",
+            _ => "d.is_sticky DESC, d.last_posted_ts DESC, d.id DESC",
+        };
+        let page = page.max(1);
+        let limit = page_size.clamp(1, 50);
+        let offset = (page - 1) * limit;
+        let sql = format!(
+            "SELECT d.*, u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name,
+                    u.avatar_url AS u_avatar_url, u.bio AS u_bio, u.points AS u_points,
+                    u.level AS u_level, u.exp AS u_exp, u.catcoins AS u_catcoins,
+                    lu.id AS lu_id, lu.username AS lu_username, lu.display_name AS lu_display_name,
+                    lu.avatar_url AS lu_avatar_url, lu.bio AS lu_bio, lu.points AS lu_points,
+                    lu.level AS lu_level, lu.exp AS lu_exp, lu.catcoins AS lu_catcoins
+             FROM forum_discussions d
+             LEFT JOIN forum_users u ON u.id = d.user_id
+             LEFT JOIN forum_users lu ON lu.id = d.last_posted_user_id
+             WHERE {where_sql}
+             ORDER BY {order_sql}
+             LIMIT ? OFFSET ?"
+        );
+        let mut query = sqlx::query(&sql);
+        for b in &binds {
+            query = match b {
+                Bind::Int(v) => query.bind(*v),
+                Bind::Text(v) => query.bind(v.clone()),
+            };
+        }
+        let rows = query.bind(limit).bind(offset).fetch_all(pool).await?;
+        let mut cards = Vec::with_capacity(rows.len());
+        for row in &rows {
+            cards.push(self.row_to_card(row, true).await?);
+        }
+        Ok((cards, total))
+    }
+
+    pub async fn hot_discussions(&self, limit: i64) -> crate::Result<Vec<DiscussionCard>> {
+        let (cards, _) = self.discussions(None, "hot", None, 1, limit.clamp(1, 20)).await?;
+        Ok(cards)
+    }
+
+    pub async fn discussion(&self, id: i64) -> crate::Result<Option<DiscussionDetail>> {
+        let pool = self.pool().await?;
+        let sql = "SELECT d.*, u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name,
+                          u.avatar_url AS u_avatar_url, u.bio AS u_bio, u.points AS u_points,
+                          u.level AS u_level, u.exp AS u_exp, u.catcoins AS u_catcoins,
+                          lu.id AS lu_id, lu.username AS lu_username, lu.display_name AS lu_display_name,
+                          lu.avatar_url AS lu_avatar_url, lu.bio AS lu_bio, lu.points AS lu_points,
+                          lu.level AS lu_level, lu.exp AS lu_exp, lu.catcoins AS lu_catcoins
+                   FROM forum_discussions d
+                   LEFT JOIN forum_users u ON u.id = d.user_id
+                   LEFT JOIN forum_users lu ON lu.id = d.last_posted_user_id
+                   WHERE d.id = ? AND d.is_deleted = 0";
+        let row = sqlx::query(sql).bind(id).fetch_optional(pool).await?;
+        let Some(row) = row else { return Ok(None) };
+        let discussion = self.row_to_card(&row, true).await?;
+
+        let post_rows = sqlx::query(
+            "SELECT p.*, u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name,
+                    u.avatar_url AS u_avatar_url, u.bio AS u_bio, u.points AS u_points,
+                    u.level AS u_level, u.exp AS u_exp, u.catcoins AS u_catcoins
+             FROM forum_posts p
+             LEFT JOIN forum_users u ON u.id = p.user_id
+             WHERE p.discussion_id = ? AND p.is_deleted = 0
+             ORDER BY p.number ASC, p.id ASC",
+        )
+        .bind(id)
+        .fetch_all(pool)
+        .await?;
+        let posts = post_rows
+            .iter()
+            .map(|row| ForumPost {
+                id: row.try_get("id").unwrap_or(0),
+                number: row.try_get("number").unwrap_or(1),
+                created_at: row.try_get("created_at").unwrap_or_default(),
+                content_html: row.try_get("content_html").unwrap_or_default(),
+                content_source: row.try_get("content_source").unwrap_or_default(),
+                votes: row.try_get("votes").unwrap_or(0),
+                is_first: row.try_get::<i64, _>("is_first").unwrap_or(0) != 0,
+                updated_at: row.try_get("updated_at").unwrap_or_default(),
+                user: row_to_user(row, "u"),
+            })
+            .collect();
+        Ok(Some(DiscussionDetail { discussion, posts }))
+    }
+
+    async fn tags_for_discussion(&self, discussion_id: i64) -> crate::Result<Vec<ForumTag>> {
+        let pool = self.pool().await?;
+        let rows = sqlx::query(
+            "SELECT t.id, t.name, t.slug, t.description, t.color, t.icon,
+                    t.parent_id, t.position, t.discussion_count
+             FROM forum_tags t
+             JOIN forum_discussion_tags dt ON dt.tag_id = t.id
+             WHERE dt.discussion_id = ?
+             ORDER BY t.position ASC, t.id ASC",
+        )
+        .bind(discussion_id)
+        .fetch_all(pool)
+        .await?;
+        Ok(rows.iter().map(row_to_tag).collect())
+    }
+
+    async fn row_to_card(
+        &self,
+        row: &sqlx::sqlite::SqliteRow,
+        with_tags: bool,
+    ) -> crate::Result<DiscussionCard> {
+        let id: i64 = row.try_get("id").unwrap_or(0);
+        let comment_count: i64 = row.try_get("comment_count").unwrap_or(0);
+        let last_user = if row.try_get::<Option<i64>, _>("lu_id").ok().flatten().is_some() {
+            Some(row_to_user(row, "lu"))
+        } else {
+            None
+        };
+        Ok(DiscussionCard {
+            id,
+            title: row.try_get("title").unwrap_or_default(),
+            slug: row.try_get("slug").unwrap_or_default(),
+            excerpt: row.try_get("excerpt").unwrap_or_default(),
+            created_at: row.try_get("created_at").unwrap_or_default(),
+            last_posted_at: row.try_get("last_posted_at").unwrap_or_default(),
+            comment_count,
+            reply_count: (comment_count - 1).max(0),
+            votes: row.try_get("votes").unwrap_or(0),
+            views: row.try_get("views").unwrap_or(0),
+            is_sticky: row.try_get::<i64, _>("is_sticky").unwrap_or(0) != 0,
+            is_locked: row.try_get::<i64, _>("is_locked").unwrap_or(0) != 0,
+            has_best_answer: row.try_get::<i64, _>("has_best_answer").unwrap_or(0) != 0,
+            user: row_to_user(row, "u"),
+            last_user,
+            tags: if with_tags {
+                self.tags_for_discussion(id).await?
+            } else {
+                Vec::new()
+            },
+        })
+    }
+
+    /// 把引擎登录账号映射为论坛身份。只按 `auth_user_id` 关联，绝不按用户名
+    /// 认领导入的 Flarum 作者，避免新注册用户冒用历史作者身份。
+    pub async fn ensure_engine_user(
+        &self,
+        auth_user_id: &str,
+        username: &str,
+        display_name: &str,
+        avatar_url: &str,
+    ) -> Result<ForumUser, WriteError> {
+        let pool = self.pool().await?;
+        if let Some(row) = sqlx::query(
+            "SELECT id, username, display_name, avatar_url, bio, points, level, exp, catcoins, join_time
+             FROM forum_users WHERE auth_user_id = ?",
+        )
+        .bind(auth_user_id)
+        .fetch_optional(pool)
+        .await?
+        {
+            return Ok(plain_user_from_row(&row));
+        }
+
+        let base_raw: String = username
+            .chars()
+            .filter(|c| !c.is_control() && !c.is_whitespace())
+            .collect();
+        let base = if base_raw.is_empty() {
+            "user".to_string()
+        } else {
+            base_raw.chars().take(32).collect()
+        };
+        let mut candidate = base.clone();
+        let suffix: String = auth_user_id
+            .chars()
+            .rev()
+            .take(4)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        for attempt in 0..30 {
+            let n: i64 = sqlx::query("SELECT COUNT(*) AS n FROM forum_users WHERE username = ?")
+                .bind(&candidate)
+                .fetch_one(pool)
+                .await?
+                .try_get("n")
+                .unwrap_or(0);
+            if n == 0 {
+                break;
+            }
+            candidate = if attempt == 0 {
+                format!("{}_{}", base, if suffix.is_empty() { "u" } else { suffix.as_str() })
+            } else {
+                format!("{}_{}{}", base, if suffix.is_empty() { "u" } else { suffix.as_str() }, attempt + 1)
+            };
+        }
+        let shown = display_name.trim();
+        let shown = if shown.is_empty() { base.as_str() } else { shown };
+        let now = now_iso();
+        let res = sqlx::query(
+            "INSERT INTO forum_users
+             (username, display_name, avatar_url, bio, points, level, exp, catcoins, join_time, auth_user_id)
+             VALUES (?, ?, ?, '', 0, 0, 0, 0, ?, ?)",
+        )
+        .bind(&candidate)
+        .bind(shown)
+        .bind(avatar_url.trim())
+        .bind(&now)
+        .bind(auth_user_id)
+        .execute(pool)
+        .await?;
+        let id = res.last_insert_rowid();
+        let row = sqlx::query(
+            "SELECT id, username, display_name, avatar_url, bio, points, level, exp, catcoins, join_time
+             FROM forum_users WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await?;
+        Ok(plain_user_from_row(&row))
+    }
+
+    pub async fn forum_user_stats(&self, auth_user_id: &str) -> Result<ForumUserStats, WriteError> {
+        let pool = self.pool().await?;
+        let row = sqlx::query(
+            "SELECT
+               (SELECT COUNT(*) FROM forum_discussions d
+                  JOIN forum_users u ON u.id = d.user_id
+                 WHERE u.auth_user_id = ? AND d.is_deleted = 0) AS discussions,
+               (SELECT COUNT(*) FROM forum_posts p
+                  JOIN forum_discussions d ON d.id = p.discussion_id
+                  JOIN forum_users u ON u.id = p.user_id
+                 WHERE u.auth_user_id = ? AND p.is_deleted = 0 AND d.is_deleted = 0) AS posts",
+        )
+        .bind(auth_user_id)
+        .bind(auth_user_id)
+        .fetch_one(pool)
+        .await?;
+        Ok(ForumUserStats {
+            discussions: row.try_get("discussions").unwrap_or(0),
+            posts: row.try_get("posts").unwrap_or(0),
+        })
+    }
+
+    pub async fn bump_views(&self, discussion_id: i64) -> Result<(), WriteError> {
+        let pool = self.pool().await?;
+        sqlx::query("UPDATE forum_discussions SET views = views + 1 WHERE id = ? AND is_deleted = 0")
+            .bind(discussion_id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn create_discussion(
+        &self,
+        user_id: i64,
+        title: &str,
+        content: &str,
+        tag_ids: &[i64],
+    ) -> Result<i64, WriteError> {
+        let pool = self.pool().await?;
+        let title = validate_title(title)?;
+        let content = validate_content(content)?;
+        let tags = validate_leaf_tags(pool, tag_ids).await?;
+        let (html, text) = markdown_to_safe_html(&content);
+        let now = chrono::Utc::now();
+        let iso = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let ts = now.timestamp();
+
+        let mut tx = pool.begin().await?;
+        let res = sqlx::query(
+            "INSERT INTO forum_discussions
+             (title, slug, excerpt, user_id, created_at, created_at_ts, last_posted_at,
+              last_posted_ts, last_posted_user_id, comment_count, votes, views, is_sticky,
+              is_locked, has_best_answer, is_deleted)
+             VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, 0, 0, 0, 0)",
+        )
+        .bind(&title)
+        .bind(excerpt_from_text(&text))
+        .bind(user_id)
+        .bind(&iso)
+        .bind(ts)
+        .bind(&iso)
+        .bind(ts)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+        let id = res.last_insert_rowid();
+        sqlx::query("UPDATE forum_discussions SET slug = ? WHERE id = ?")
+            .bind(id.to_string())
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO forum_posts
+             (discussion_id, number, user_id, content_html, content_text, content_source, created_at,
+              created_at_ts, votes, is_first, updated_at, is_deleted)
+             VALUES (?, 1, ?, ?, ?, ?, ?, ?, 0, 1, '', 0)",
+        )
+        .bind(id)
+        .bind(user_id)
+        .bind(&html)
+        .bind(&text)
+        .bind(&content)
+        .bind(&iso)
+        .bind(ts)
+        .execute(&mut *tx)
+        .await?;
+        for tag_id in &tags {
+            sqlx::query("INSERT OR IGNORE INTO forum_discussion_tags (discussion_id, tag_id) VALUES (?, ?)")
+                .bind(id)
+                .bind(*tag_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    pub async fn create_reply(
+        &self,
+        discussion_id: i64,
+        user_id: i64,
+        content: &str,
+        can_bypass_lock: bool,
+    ) -> Result<(i64, i64), WriteError> {
+        let pool = self.pool().await?;
+        let row = sqlx::query("SELECT is_locked, is_deleted FROM forum_discussions WHERE id = ?")
+            .bind(discussion_id)
+            .fetch_optional(pool)
+            .await?;
+        let Some(row) = row else {
+            return Err(WriteError::NotFound("话题不存在".into()));
+        };
+        if row.try_get::<i64, _>("is_deleted").unwrap_or(0) != 0 {
+            return Err(WriteError::NotFound("话题不存在".into()));
+        }
+        if row.try_get::<i64, _>("is_locked").unwrap_or(0) != 0 && !can_bypass_lock {
+            return Err(WriteError::Locked);
+        }
+        let content = validate_content(content)?;
+        let (html, text) = markdown_to_safe_html(&content);
+        let now = chrono::Utc::now();
+        let iso = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let ts = now.timestamp();
+
+        let mut tx = pool.begin().await?;
+        let max_number: i64 = sqlx::query(
+            "SELECT COALESCE(MAX(number), 0) AS n FROM forum_posts WHERE discussion_id = ?",
+        )
+        .bind(discussion_id)
+        .fetch_one(&mut *tx)
+        .await?
+        .try_get("n")
+        .unwrap_or(0);
+        let number = max_number + 1;
+        let res = sqlx::query(
+            "INSERT INTO forum_posts
+             (discussion_id, number, user_id, content_html, content_text, content_source, created_at,
+              created_at_ts, votes, is_first, updated_at, is_deleted)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, '', 0)",
+        )
+        .bind(discussion_id)
+        .bind(number)
+        .bind(user_id)
+        .bind(&html)
+        .bind(&text)
+        .bind(&content)
+        .bind(&iso)
+        .bind(ts)
+        .execute(&mut *tx)
+        .await?;
+        let post_id = res.last_insert_rowid();
+        sqlx::query(
+            "UPDATE forum_discussions
+                SET comment_count = (SELECT COUNT(*) FROM forum_posts
+                                      WHERE discussion_id = ? AND is_deleted = 0),
+                    last_posted_at = ?, last_posted_ts = ?, last_posted_user_id = ?
+              WHERE id = ?",
+        )
+        .bind(discussion_id)
+        .bind(&iso)
+        .bind(ts)
+        .bind(user_id)
+        .bind(discussion_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok((post_id, number))
+    }
+
+    /// 编辑帖子；返回所属话题 id。
+    pub async fn edit_post(
+        &self,
+        post_id: i64,
+        actor_user_id: i64,
+        can_moderate: bool,
+        content: &str,
+    ) -> Result<i64, WriteError> {
+        let pool = self.pool().await?;
+        let content = validate_content(content)?;
+        let row = sqlx::query(
+            "SELECT p.user_id, p.is_first, p.discussion_id, d.is_deleted, d.is_locked
+             FROM forum_posts p JOIN forum_discussions d ON d.id = p.discussion_id
+             WHERE p.id = ? AND p.is_deleted = 0",
+        )
+        .bind(post_id)
+        .fetch_optional(pool)
+        .await?;
+        let Some(row) = row else {
+            return Err(WriteError::NotFound("帖子不存在".into()));
+        };
+        if row.try_get::<i64, _>("is_deleted").unwrap_or(0) != 0 {
+            return Err(WriteError::NotFound("帖子不存在".into()));
+        }
+        let owner: i64 = row.try_get("user_id").unwrap_or(0);
+        if owner != actor_user_id && !can_moderate {
+            return Err(WriteError::Forbidden("只能编辑自己的帖子".into()));
+        }
+        if row.try_get::<i64, _>("is_locked").unwrap_or(0) != 0 && !can_moderate {
+            return Err(WriteError::Forbidden("话题已锁定，暂不能编辑".into()));
+        }
+        let is_first = row.try_get::<i64, _>("is_first").unwrap_or(0) != 0;
+        let discussion_id: i64 = row.try_get("discussion_id").unwrap_or(0);
+        let (html, text) = markdown_to_safe_html(&content);
+        let iso = now_iso();
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "UPDATE forum_posts SET content_html = ?, content_text = ?, content_source = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(&html)
+        .bind(&text)
+        .bind(&content)
+        .bind(&iso)
+        .bind(post_id)
+        .execute(&mut *tx)
+        .await?;
+        if is_first {
+            sqlx::query("UPDATE forum_discussions SET excerpt = ? WHERE id = ?")
+                .bind(excerpt_from_text(&text))
+                .bind(discussion_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(discussion_id)
+    }
+
+    pub async fn edit_discussion(
+        &self,
+        discussion_id: i64,
+        actor_user_id: i64,
+        can_moderate: bool,
+        title: Option<&str>,
+        tag_ids: Option<&[i64]>,
+    ) -> Result<(), WriteError> {
+        let pool = self.pool().await?;
+        let row = sqlx::query(
+            "SELECT user_id, is_deleted, is_locked FROM forum_discussions WHERE id = ?",
+        )
+        .bind(discussion_id)
+        .fetch_optional(pool)
+        .await?;
+        let Some(row) = row else {
+            return Err(WriteError::NotFound("话题不存在".into()));
+        };
+        if row.try_get::<i64, _>("is_deleted").unwrap_or(0) != 0 {
+            return Err(WriteError::NotFound("话题不存在".into()));
+        }
+        let owner: i64 = row.try_get("user_id").unwrap_or(0);
+        if owner != actor_user_id && !can_moderate {
+            return Err(WriteError::Forbidden("只能编辑自己的话题".into()));
+        }
+        if row.try_get::<i64, _>("is_locked").unwrap_or(0) != 0 && !can_moderate {
+            return Err(WriteError::Forbidden("话题已锁定，暂不能编辑".into()));
+        }
+        let new_title = match title {
+            Some(t) => Some(validate_title(t)?),
+            None => None,
+        };
+        let new_tags = match tag_ids {
+            Some(ids) => Some(validate_leaf_tags(pool, ids).await?),
+            None => None,
+        };
+        let mut tx = pool.begin().await?;
+        if let Some(t) = new_title {
+            sqlx::query("UPDATE forum_discussions SET title = ? WHERE id = ?")
+                .bind(t)
+                .bind(discussion_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        if let Some(tags) = new_tags {
+            sqlx::query("DELETE FROM forum_discussion_tags WHERE discussion_id = ?")
+                .bind(discussion_id)
+                .execute(&mut *tx)
+                .await?;
+            for tag_id in tags {
+                sqlx::query("INSERT OR IGNORE INTO forum_discussion_tags (discussion_id, tag_id) VALUES (?, ?)")
+                    .bind(discussion_id)
+                    .bind(tag_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// 删除回复（软删除）；返回所属话题 id。
+    pub async fn delete_post(
+        &self,
+        post_id: i64,
+        actor_user_id: i64,
+        can_moderate: bool,
+    ) -> Result<i64, WriteError> {
+        let pool = self.pool().await?;
+        let row = sqlx::query(
+            "SELECT p.user_id, p.is_first, p.discussion_id, d.is_deleted, d.is_locked
+             FROM forum_posts p JOIN forum_discussions d ON d.id = p.discussion_id
+             WHERE p.id = ? AND p.is_deleted = 0",
+        )
+        .bind(post_id)
+        .fetch_optional(pool)
+        .await?;
+        let Some(row) = row else {
+            return Err(WriteError::NotFound("帖子不存在".into()));
+        };
+        if row.try_get::<i64, _>("is_deleted").unwrap_or(0) != 0 {
+            return Err(WriteError::NotFound("帖子不存在".into()));
+        }
+        let owner: i64 = row.try_get("user_id").unwrap_or(0);
+        if owner != actor_user_id && !can_moderate {
+            return Err(WriteError::Forbidden("只能删除自己的回复".into()));
+        }
+        if row.try_get::<i64, _>("is_first").unwrap_or(0) != 0 {
+            return Err(WriteError::BadRequest("首楼是主题正文，请删除整个主题".into()));
+        }
+        if row.try_get::<i64, _>("is_locked").unwrap_or(0) != 0 && !can_moderate {
+            return Err(WriteError::Forbidden("话题已锁定，暂不能删除回复".into()));
+        }
+        let discussion_id: i64 = row.try_get("discussion_id").unwrap_or(0);
+        let mut tx = pool.begin().await?;
+        sqlx::query("UPDATE forum_posts SET is_deleted = 1 WHERE id = ?")
+            .bind(post_id)
+            .execute(&mut *tx)
+            .await?;
+        recompute_discussion_reply_state(&mut tx, discussion_id).await?;
+        tx.commit().await?;
+        Ok(discussion_id)
+    }
+
+    pub async fn delete_discussion(
+        &self,
+        discussion_id: i64,
+        actor_user_id: i64,
+        can_moderate: bool,
+    ) -> Result<(), WriteError> {
+        let pool = self.pool().await?;
+        let row = sqlx::query("SELECT user_id, is_deleted FROM forum_discussions WHERE id = ?")
+            .bind(discussion_id)
+            .fetch_optional(pool)
+            .await?;
+        let Some(row) = row else {
+            return Err(WriteError::NotFound("话题不存在".into()));
+        };
+        if row.try_get::<i64, _>("is_deleted").unwrap_or(0) != 0 {
+            return Err(WriteError::NotFound("话题不存在".into()));
+        }
+        let owner: i64 = row.try_get("user_id").unwrap_or(0);
+        if owner != actor_user_id && !can_moderate {
+            return Err(WriteError::Forbidden("只能删除自己的话题".into()));
+        }
+        let mut tx = pool.begin().await?;
+        sqlx::query("UPDATE forum_discussions SET is_deleted = 1 WHERE id = ?")
+            .bind(discussion_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE forum_posts SET is_deleted = 1 WHERE discussion_id = ?")
+            .bind(discussion_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn moderate_discussion(
+        &self,
+        discussion_id: i64,
+        is_sticky: Option<bool>,
+        is_locked: Option<bool>,
+        has_best_answer: Option<bool>,
+    ) -> Result<(), WriteError> {
+        let pool = self.pool().await?;
+        let row = sqlx::query(
+            "SELECT is_sticky, is_locked, has_best_answer FROM forum_discussions
+             WHERE id = ? AND is_deleted = 0",
+        )
+        .bind(discussion_id)
+        .fetch_optional(pool)
+        .await?;
+        let Some(row) = row else {
+            return Err(WriteError::NotFound("话题不存在".into()));
+        };
+        let sticky = is_sticky.unwrap_or(row.try_get::<i64, _>("is_sticky").unwrap_or(0) != 0);
+        let locked = is_locked.unwrap_or(row.try_get::<i64, _>("is_locked").unwrap_or(0) != 0);
+        let best = has_best_answer
+            .unwrap_or(row.try_get::<i64, _>("has_best_answer").unwrap_or(0) != 0);
+        sqlx::query(
+            "UPDATE forum_discussions SET is_sticky = ?, is_locked = ?, has_best_answer = ? WHERE id = ?",
+        )
+        .bind(sticky as i64)
+        .bind(locked as i64)
+        .bind(best as i64)
+        .bind(discussion_id)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    /// 用一轮导入的完整快照替换当前站点的论坛库（单事务）。
+    pub async fn replace_snapshot(&self, snapshot: &ForumSnapshot) -> crate::Result<()> {
+        let pool = self.pool().await?;
+        let mut tx = pool.begin().await?;
+        for table in [
+            "forum_discussion_tags",
+            "forum_posts",
+            "forum_discussions",
+            "forum_tags",
+            "forum_users",
+        ] {
+            sqlx::query(&format!("DELETE FROM {table}"))
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        for tag in &snapshot.tags {
+            sqlx::query(
+                "INSERT INTO forum_tags
+                 (id, name, slug, description, color, icon, parent_id, position, discussion_count)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(tag.id)
+            .bind(&tag.name)
+            .bind(&tag.slug)
+            .bind(&tag.description)
+            .bind(&tag.color)
+            .bind(&tag.icon)
+            .bind(tag.parent_id)
+            .bind(tag.position)
+            .bind(tag.discussion_count)
+            .execute(&mut *tx)
+            .await?;
+        }
+        for user in &snapshot.users {
+            sqlx::query(
+                "INSERT INTO forum_users
+                 (id, username, display_name, avatar_url, bio, points, level, exp, catcoins, join_time)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(user.id)
+            .bind(&user.username)
+            .bind(&user.display_name)
+            .bind(&user.avatar_url)
+            .bind(&user.bio)
+            .bind(user.points)
+            .bind(user.level)
+            .bind(user.exp)
+            .bind(user.catcoins)
+            .bind(&user.join_time)
+            .execute(&mut *tx)
+            .await?;
+        }
+        for d in &snapshot.discussions {
+            sqlx::query(
+                "INSERT INTO forum_discussions
+                 (id, title, slug, excerpt, user_id, created_at, created_at_ts, last_posted_at,
+                  last_posted_ts, last_posted_user_id, comment_count, votes, views, is_sticky,
+                  is_locked, has_best_answer)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(d.id)
+            .bind(&d.title)
+            .bind(&d.slug)
+            .bind(&d.excerpt)
+            .bind(d.user_id)
+            .bind(&d.created_at)
+            .bind(d.created_ts)
+            .bind(&d.last_posted_at)
+            .bind(d.last_posted_ts)
+            .bind(d.last_posted_user_id)
+            .bind(d.comment_count)
+            .bind(d.votes)
+            .bind(d.views)
+            .bind(d.is_sticky as i64)
+            .bind(d.is_locked as i64)
+            .bind(d.has_best_answer as i64)
+            .execute(&mut *tx)
+            .await?;
+        }
+        for p in &snapshot.posts {
+            sqlx::query(
+                "INSERT INTO forum_posts
+                 (id, discussion_id, number, user_id, content_html, content_text, created_at,
+                  created_at_ts, votes, is_first)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(p.id)
+            .bind(p.discussion_id)
+            .bind(p.number)
+            .bind(p.user_id)
+            .bind(&p.content_html)
+            .bind(&p.content_text)
+            .bind(&p.created_at)
+            .bind(p.created_ts)
+            .bind(p.votes)
+            .bind((p.number == 1) as i64)
+            .execute(&mut *tx)
+            .await?;
+        }
+        for (discussion_id, tag_id) in &snapshot.discussion_tags {
+            sqlx::query(
+                "INSERT OR IGNORE INTO forum_discussion_tags (discussion_id, tag_id) VALUES (?, ?)",
+            )
+            .bind(discussion_id)
+            .bind(tag_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+async fn init_schema(pool: &SqlitePool) -> crate::Result<()> {
+    let statements = [
+        "CREATE TABLE IF NOT EXISTS forum_tags (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            slug TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            color TEXT NOT NULL DEFAULT '',
+            icon TEXT NOT NULL DEFAULT '',
+            parent_id INTEGER,
+            position INTEGER NOT NULL DEFAULT 0,
+            discussion_count INTEGER NOT NULL DEFAULT 0
+        )",
+        "CREATE TABLE IF NOT EXISTS forum_users (
+            id INTEGER PRIMARY KEY,
+            username TEXT NOT NULL,
+            display_name TEXT NOT NULL DEFAULT '',
+            avatar_url TEXT NOT NULL DEFAULT '',
+            bio TEXT NOT NULL DEFAULT '',
+            points INTEGER NOT NULL DEFAULT 0,
+            level INTEGER NOT NULL DEFAULT 0,
+            exp INTEGER NOT NULL DEFAULT 0,
+            catcoins INTEGER NOT NULL DEFAULT 0,
+            join_time TEXT NOT NULL DEFAULT '',
+            auth_user_id TEXT
+        )",
+        "CREATE TABLE IF NOT EXISTS forum_discussions (
+            id INTEGER PRIMARY KEY,
+            title TEXT NOT NULL,
+            slug TEXT NOT NULL DEFAULT '',
+            excerpt TEXT NOT NULL DEFAULT '',
+            user_id INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT '',
+            created_at_ts INTEGER NOT NULL DEFAULT 0,
+            last_posted_at TEXT NOT NULL DEFAULT '',
+            last_posted_ts INTEGER NOT NULL DEFAULT 0,
+            last_posted_user_id INTEGER NOT NULL DEFAULT 0,
+            comment_count INTEGER NOT NULL DEFAULT 0,
+            votes INTEGER NOT NULL DEFAULT 0,
+            views INTEGER NOT NULL DEFAULT 0,
+            is_sticky INTEGER NOT NULL DEFAULT 0,
+            is_locked INTEGER NOT NULL DEFAULT 0,
+            has_best_answer INTEGER NOT NULL DEFAULT 0,
+            is_deleted INTEGER NOT NULL DEFAULT 0
+        )",
+        "CREATE TABLE IF NOT EXISTS forum_posts (
+            id INTEGER PRIMARY KEY,
+            discussion_id INTEGER NOT NULL,
+            number INTEGER NOT NULL DEFAULT 1,
+            user_id INTEGER NOT NULL DEFAULT 0,
+            content_html TEXT NOT NULL DEFAULT '',
+            content_text TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT '',
+            created_at_ts INTEGER NOT NULL DEFAULT 0,
+            votes INTEGER NOT NULL DEFAULT 0,
+            is_first INTEGER NOT NULL DEFAULT 0,
+            content_source TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT '',
+            is_deleted INTEGER NOT NULL DEFAULT 0
+        )",
+        "CREATE TABLE IF NOT EXISTS forum_discussion_tags (
+            discussion_id INTEGER NOT NULL,
+            tag_id INTEGER NOT NULL,
+            PRIMARY KEY (discussion_id, tag_id)
+        )",
+        "CREATE INDEX IF NOT EXISTS idx_forum_discussions_last_posted ON forum_discussions(last_posted_ts DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_forum_discussions_created ON forum_discussions(created_at_ts DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_forum_posts_discussion ON forum_posts(discussion_id, number)",
+        "CREATE INDEX IF NOT EXISTS idx_forum_discussion_tags_tag ON forum_discussion_tags(tag_id, discussion_id)",
+    ];
+    for sql in statements {
+        sqlx::query(sql).execute(pool).await?;
+    }
+    // 旧库（P0 只读版）平滑升级：只加列，不丢已有导入数据。
+    ensure_column(pool, "forum_users", "auth_user_id", "TEXT").await?;
+    ensure_column(pool, "forum_discussions", "is_deleted", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column(pool, "forum_posts", "content_source", "TEXT NOT NULL DEFAULT ''").await?;
+    ensure_column(pool, "forum_posts", "updated_at", "TEXT NOT NULL DEFAULT ''").await?;
+    ensure_column(pool, "forum_posts", "is_deleted", "INTEGER NOT NULL DEFAULT 0").await?;
+    sqlx::query(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_forum_users_auth
+         ON forum_users(auth_user_id) WHERE auth_user_id IS NOT NULL",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+async fn ensure_column(pool: &SqlitePool, table: &str, column: &str, ddl: &str) -> crate::Result<()> {
+    let rows = sqlx::query(&format!("PRAGMA table_info({table})"))
+        .fetch_all(pool)
+        .await?;
+    let exists = rows
+        .iter()
+        .any(|r| r.try_get::<String, _>("name").map(|n| n == column).unwrap_or(false));
+    if !exists {
+        sqlx::query(&format!("ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
+async fn recompute_discussion_reply_state(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    discussion_id: i64,
+) -> Result<(), sqlx::Error> {
+    let count: i64 = sqlx::query(
+        "SELECT COUNT(*) AS n FROM forum_posts WHERE discussion_id = ? AND is_deleted = 0",
+    )
+    .bind(discussion_id)
+    .fetch_one(&mut **tx)
+    .await?
+    .try_get("n")
+    .unwrap_or(0);
+    let last = sqlx::query(
+        "SELECT user_id, created_at, created_at_ts FROM forum_posts
+         WHERE discussion_id = ? AND is_deleted = 0
+         ORDER BY number DESC, id DESC LIMIT 1",
+    )
+    .bind(discussion_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some(row) = last {
+        let last_user: i64 = row.try_get("user_id").unwrap_or(0);
+        let last_at: String = row.try_get("created_at").unwrap_or_default();
+        let last_ts: i64 = row.try_get("created_at_ts").unwrap_or(0);
+        sqlx::query(
+            "UPDATE forum_discussions
+                SET comment_count = ?, last_posted_at = ?, last_posted_ts = ?, last_posted_user_id = ?
+              WHERE id = ?",
+        )
+        .bind(count)
+        .bind(last_at)
+        .bind(last_ts)
+        .bind(last_user)
+        .bind(discussion_id)
+        .execute(&mut **tx)
+        .await?;
+    } else {
+        sqlx::query("UPDATE forum_discussions SET comment_count = 0 WHERE id = ?")
+            .bind(discussion_id)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
+fn now_iso() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+fn validate_title(title: &str) -> Result<String, WriteError> {
+    let t = title.trim();
+    let n = t.chars().count();
+    if n < 2 {
+        return Err(WriteError::BadRequest("标题至少需要 2 个字".into()));
+    }
+    if n > 100 {
+        return Err(WriteError::BadRequest("标题不能超过 100 个字".into()));
+    }
+    if t.chars().any(|c| c.is_control()) {
+        return Err(WriteError::BadRequest("标题包含不可用字符".into()));
+    }
+    Ok(t.to_string())
+}
+
+fn validate_content(content: &str) -> Result<String, WriteError> {
+    let c = content.trim();
+    if c.is_empty() {
+        return Err(WriteError::BadRequest("正文不能为空".into()));
+    }
+    if c.chars().count() > 30000 {
+        return Err(WriteError::BadRequest("正文过长（最多 30000 字）".into()));
+    }
+    Ok(c.to_string())
+}
+
+async fn validate_leaf_tags(pool: &SqlitePool, tag_ids: &[i64]) -> Result<Vec<i64>, WriteError> {
+    let mut out: Vec<i64> = Vec::new();
+    for id in tag_ids {
+        if !out.contains(id) {
+            out.push(*id);
+        }
+    }
+    if out.is_empty() {
+        return Err(WriteError::BadRequest("请至少选择一个版块".into()));
+    }
+    if out.len() > 5 {
+        return Err(WriteError::BadRequest("最多选择 5 个版块".into()));
+    }
+    for id in &out {
+        let n: i64 = sqlx::query(
+            "SELECT COUNT(*) AS n FROM forum_tags t
+              WHERE t.id = ?
+                AND NOT EXISTS (SELECT 1 FROM forum_tags c WHERE c.parent_id = t.id)",
+        )
+        .bind(*id)
+        .fetch_one(pool)
+        .await?
+        .try_get("n")
+        .unwrap_or(0);
+        if n == 0 {
+            return Err(WriteError::BadRequest("所选版块不存在或不是具体版块".into()));
+        }
+    }
+    Ok(out)
+}
+
+fn excerpt_from_text(text: &str) -> String {
+    let clean = text.trim();
+    if clean.chars().count() <= 160 {
+        return clean.to_string();
+    }
+    let mut out: String = clean.chars().take(160).collect();
+    out.push('…');
+    out
+}
+
+static BAD_HREF_RE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r#"(?i)href="\s*(?:javascript|data|vbscript):[^"]*""#).unwrap());
+static BAD_SRC_RE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r#"(?i)src="\s*(?:javascript|data|vbscript):[^"]*""#).unwrap());
+
+/// 安全的 Markdown 渲染：先转义原始 HTML（关闭内嵌 HTML 执行），再渲染，
+/// 最后过滤危险链接协议。返回 (safe_html, plain_text)。
+pub fn markdown_to_safe_html(input: &str) -> (String, String) {
+    use pulldown_cmark::{html, Options, Parser};
+    // 先按 HTML 文本转义，保证原文里的 <script> 等只会被当作普通文字显示。
+    let escaped = input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let mut options = Options::empty();
+    options.insert(Options::ENABLE_TABLES);
+    options.insert(Options::ENABLE_STRIKETHROUGH);
+    options.insert(Options::ENABLE_TASKLISTS);
+    let parser = Parser::new_ext(&escaped, options);
+    let mut rendered = String::new();
+    html::push_html(&mut rendered, parser);
+    // pulldown-cmark 对链接/图片协议不做白名单过滤，这里兜底拦截 JS/Data 协议。
+    let safe = BAD_HREF_RE.replace_all(&rendered, "href=\"#\"").to_string();
+    let safe = BAD_SRC_RE.replace_all(&safe, "src=\"\"").to_string();
+    let text = flarum::html_to_text(&safe);
+    (safe, text)
+}
+
+enum Bind {
+    Int(i64),
+    Text(String),
+}
+
+fn build_discussion_filter(tag_ids: &[i64], keyword: Option<&str>) -> (String, Vec<Bind>) {
+    let mut clauses: Vec<String> = vec!["1=1".to_string()];
+    let mut binds = Vec::new();
+    if !tag_ids.is_empty() {
+        let placeholders = vec!["?"; tag_ids.len()].join(",");
+        clauses.push(format!(
+            "EXISTS (SELECT 1 FROM forum_discussion_tags dt
+                     WHERE dt.discussion_id = d.id AND dt.tag_id IN ({placeholders}))"
+        ));
+        for id in tag_ids {
+            binds.push(Bind::Int(*id));
+        }
+    }
+    if let Some(q) = keyword {
+        let like = format!("%{}%", q.replace('%', "\\%").replace('_', "\\_"));
+        clauses.push(
+            "(d.title LIKE ? ESCAPE '\\' OR d.excerpt LIKE ? ESCAPE '\\'
+              OR EXISTS (SELECT 1 FROM forum_posts p
+                         WHERE p.discussion_id = d.id AND p.content_text LIKE ? ESCAPE '\\'))"
+                .to_string(),
+        );
+        binds.push(Bind::Text(like.clone()));
+        binds.push(Bind::Text(like.clone()));
+        binds.push(Bind::Text(like));
+    }
+    (clauses.join(" AND "), binds)
+}
+
+fn row_to_tag(row: &sqlx::sqlite::SqliteRow) -> ForumTag {
+    ForumTag {
+        id: row.try_get("id").unwrap_or(0),
+        name: row.try_get("name").unwrap_or_default(),
+        slug: row.try_get("slug").unwrap_or_default(),
+        description: row.try_get("description").unwrap_or_default(),
+        color: row.try_get("color").unwrap_or_default(),
+        icon: row.try_get("icon").unwrap_or_default(),
+        parent_id: row.try_get("parent_id").ok().flatten(),
+        position: row.try_get("position").unwrap_or(0),
+        discussion_count: row.try_get("discussion_count").unwrap_or(0),
+        children: Vec::new(),
+    }
+}
+
+fn plain_user_from_row(row: &sqlx::sqlite::SqliteRow) -> ForumUser {
+    ForumUser {
+        id: row.try_get("id").unwrap_or(0),
+        username: row.try_get("username").unwrap_or_default(),
+        display_name: row.try_get("display_name").unwrap_or_default(),
+        avatar_url: row.try_get("avatar_url").unwrap_or_default(),
+        bio: row.try_get("bio").unwrap_or_default(),
+        points: row.try_get("points").unwrap_or(0),
+        level: row.try_get("level").unwrap_or(0),
+        exp: row.try_get("exp").unwrap_or(0),
+        catcoins: row.try_get("catcoins").unwrap_or(0),
+        join_time: row.try_get("join_time").unwrap_or_default(),
+    }
+}
+
+fn row_to_user(row: &sqlx::sqlite::SqliteRow, prefix: &str) -> ForumUser {
+    let get_str = |name: &str| -> String {
+        row.try_get(format!("{prefix}_{name}").as_str())
+            .unwrap_or_default()
+    };
+    let get_i64 = |name: &str| -> i64 {
+        row.try_get(format!("{prefix}_{name}").as_str())
+            .unwrap_or(0)
+    };
+    let id = row
+        .try_get::<Option<i64>, _>(format!("{prefix}_id").as_str())
+        .ok()
+        .flatten()
+        .unwrap_or(0);
+    let username = get_str("username");
+    let display_name = {
+        let n = get_str("display_name");
+        if n.trim().is_empty() { username.clone() } else { n }
+    };
+    ForumUser {
+        id,
+        username: if username.trim().is_empty() {
+            "unknown".to_string()
+        } else {
+            username
+        },
+        display_name: if display_name.trim().is_empty() {
+            "未知用户".to_string()
+        } else {
+            display_name
+        },
+        avatar_url: get_str("avatar_url"),
+        bio: get_str("bio"),
+        points: get_i64("points"),
+        level: get_i64("level"),
+        exp: get_i64("exp"),
+        catcoins: get_i64("catcoins"),
+        join_time: String::new(),
+    }
+}
+
+fn build_tag_tree(flat: Vec<ForumTag>) -> Vec<ForumTag> {
+    let mut by_parent: HashMap<Option<i64>, Vec<ForumTag>> = HashMap::new();
+    for tag in flat {
+        by_parent.entry(tag.parent_id).or_default().push(tag);
+    }
+    fn attach(id: Option<i64>, by_parent: &mut HashMap<Option<i64>, Vec<ForumTag>>) -> Vec<ForumTag> {
+        let mut list = by_parent.remove(&id).unwrap_or_default();
+        list.sort_by_key(|t| (t.position, t.id));
+        for tag in &mut list {
+            tag.children = attach(Some(tag.id), by_parent);
+        }
+        list
+    }
+    attach(None, &mut by_parent)
+}
+
+/// 站点级论坛存储（按 Host 解析站点，懒加载 SQLite）。
+#[derive(Clone)]
+pub struct ForumStores {
+    stores: HashMap<String, Arc<ForumStore>>,
+    fallback: Arc<ForumStore>,
+}
+
+impl ForumStores {
+    pub fn new(stores: HashMap<String, Arc<ForumStore>>) -> Self {
+        let fallback = stores
+            .values()
+            .next()
+            .cloned()
+            .unwrap_or_else(|| Arc::new(ForumStore::new(Path::new("data"))));
+        Self { stores, fallback }
+    }
+
+    pub fn get(&self, site_id: &str) -> Arc<ForumStore> {
+        self.stores.get(site_id).cloned().unwrap_or_else(|| self.fallback.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_tag_tree_and_escapes_like() {
+        let tags = vec![
+            ForumTag { id: 1, name: "AI".into(), parent_id: None, ..Default::default() },
+            ForumTag { id: 2, name: "Maya".into(), parent_id: Some(1), ..Default::default() },
+        ];
+        let tree = build_tag_tree(tags);
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].children.len(), 1);
+        assert_eq!(tree[0].children[0].name, "Maya");
+
+        let (sql, binds) = build_discussion_filter(&[1, 2], Some("50%_x"));
+        assert!(sql.contains("IN (?,?)"));
+        assert_eq!(binds.len(), 5);
+        match &binds[2] {
+            Bind::Text(t) => assert_eq!(t, "%50\\%\\_x%"),
+            _ => panic!("expected text bind"),
+        }
+    }
+
+    #[test]
+    fn markdown_renderer_blocks_raw_html_and_js_links() {
+        let (html, text) = markdown_to_safe_html(
+            "**你好**\n\n<script>alert(1)</script>\n\n[点我](javascript:alert(1))\n\n![x](data:image/svg+xml,<svg onload=alert(1)>)\n\n![y](data:image/png;base64,AAAA)",
+        );
+        assert!(html.contains("<strong>你好</strong>"), "{html}");
+        assert!(!html.to_lowercase().contains("<script"), "{html}");
+        assert!(!html.to_lowercase().contains("javascript:"), "{html}");
+        assert!(!html.to_lowercase().contains("src=\"data:"), "dangerous image src should be dropped: {html}");
+        assert!(!html.to_lowercase().contains("src=\"javascript:"), "{html}");
+        assert!(text.contains("你好"));
+    }
+
+    #[tokio::test]
+    async fn forum_write_lifecycle_and_moderation() {
+        let dir = std::env::temp_dir().join(format!(
+            "molecule-forum-p1-{}-{}",
+            std::process::id(),
+            rand::random::<u32>()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = ForumStore::new(&dir);
+        let pool = store.pool().await.unwrap();
+        sqlx::query("INSERT INTO forum_tags (id, name, slug, parent_id, position) VALUES (99, '分类', 'cat', NULL, 1)")
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO forum_tags (id, name, slug, parent_id, position) VALUES (100, '测试版块', 'test', 99, 1)")
+            .execute(pool)
+            .await
+            .unwrap();
+
+        let alice = store
+            .ensure_engine_user("u1", "alice", "Alice", "")
+            .await
+            .unwrap();
+        let bob = store
+            .ensure_engine_user("u2", "bob", "Bob", "")
+            .await
+            .unwrap();
+        // 同一账号重复解析必须复用同一论坛身份
+        let alice_again = store
+            .ensure_engine_user("u1", "alice", "Alice", "")
+            .await
+            .unwrap();
+        assert_eq!(alice.id, alice_again.id);
+
+        // 父分类不是具体版块，不能拿来发帖
+        assert!(store.create_discussion(alice.id, "测试主题", "正文", &[99]).await.is_err());
+        let id = store
+            .create_discussion(
+                alice.id,
+                "测试主题",
+                "**你好** <script>alert(1)</script> [x](javascript:alert(1))",
+                &[100],
+            )
+            .await
+            .unwrap();
+        let detail = store.discussion(id).await.unwrap().unwrap();
+        assert_eq!(detail.discussion.comment_count, 1);
+        assert!(detail.discussion.tags.iter().any(|t| t.id == 100));
+        assert!(!detail.posts[0].content_html.contains("<script"));
+        assert!(!detail.posts[0].content_html.contains("javascript:"));
+
+        let (post_id, number) = store.create_reply(id, bob.id, "第一条回复", false).await.unwrap();
+        assert_eq!(number, 2);
+        assert!(store.delete_post(post_id, alice.id, false).await.is_err());
+        assert!(store.edit_post(post_id, alice.id, false, "越权编辑").await.is_err());
+        assert_eq!(store.edit_post(post_id, bob.id, false, "改过的回复").await.unwrap(), id);
+        store.delete_post(post_id, bob.id, false).await.unwrap();
+        let d2 = store.discussion(id).await.unwrap().unwrap();
+        assert_eq!(d2.discussion.comment_count, 1);
+        assert_eq!(d2.posts.len(), 1);
+
+        store.moderate_discussion(id, Some(true), Some(true), Some(true)).await.unwrap();
+        assert!(matches!(
+            store.create_reply(id, alice.id, "锁定后回复", false).await,
+            Err(WriteError::Locked)
+        ));
+        // 版主可绕过锁定
+        let (mod_post, _) = store.create_reply(id, alice.id, "版主回复", true).await.unwrap();
+        assert!(mod_post > 0);
+        store.edit_discussion(id, alice.id, false, Some("锁定后改标题"), None).await.unwrap_err();
+
+        store.delete_discussion(id, alice.id, false).await.unwrap();
+        assert!(store.discussion(id).await.unwrap().is_none());
+        let stats = store.stats().await.unwrap();
+        assert_eq!(stats.discussions, 0);
+        assert_eq!(stats.posts, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

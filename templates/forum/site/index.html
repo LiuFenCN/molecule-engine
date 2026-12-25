@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d1310" />
+  <title>社区论坛</title>
+  <link rel="stylesheet" href="/assets/template-forum.css" />
+  <script src="/site-boot.js" defer></script>
+  <script src="/assets/template-forum.js" defer></script>
+</head>
+<body>
+  <div class="topbar">
+    <div class="wrap topbar-inner">
+      <span class="topbar-brand" id="topbar-brand">同好社区</span>
+      <span class="topbar-mid">聊作品 · 串门子 · 求同好</span>
+      <span class="topbar-right">社区已开放 · 欢迎发帖交流</span>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="返回论坛首页">
+        <span class="brand-mark" id="brand-mark">猫</span>
+        <span class="brand-text">
+          <strong id="brand-name">同好社区</strong>
+          <span id="brand-sub">COMMUNITY</span>
+        </span>
+      </a>
+      <form class="search" id="search-form" role="search">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input id="search-input" type="search" placeholder="搜索帖子 / 版块…" autocomplete="off" spellcheck="false" aria-label="搜索帖子" />
+      </form>
+      <nav class="header-actions" aria-label="站点导航">
+        <a class="pill pill-active" href="/">论坛</a>
+        <button class="pill pill-accent" type="button" data-action="new-topic" hidden>＋ 发帖</button>
+        <button class="pill pill-muted" type="button" data-action="login">登录</button>
+        <button class="pill pill-muted" type="button" data-action="register">注册</button>
+        <span class="pill pill-user" data-action="me" hidden></span>
+        <button class="pill pill-muted" type="button" data-action="logout" hidden>退出</button>
+      </nav>
+    </div>
+  </header>
+
+  <div class="mobile-auth wrap" id="mobile-auth">
+    <button class="btn btn-primary btn-sm" type="button" data-action="new-topic" hidden>＋ 发帖</button>
+    <button class="btn btn-ghost btn-sm" type="button" data-action="login">登录</button>
+    <button class="btn btn-ghost btn-sm" type="button" data-action="register">注册</button>
+    <span class="mobile-me" data-action="me" hidden></span>
+    <button class="btn btn-ghost btn-sm" type="button" data-action="logout" hidden>退出</button>
+  </div>
+
+  <div class="ticker">
+    <div class="wrap ticker-inner">
+      <span class="ticker-tag">社区动态</span>
+      <span id="ticker-text">正在同步话题…</span>
+    </div>
+  </div>
+
+  <main class="wrap" id="app">
+    <!-- 首页 -->
+    <section id="home-view" aria-live="polite">
+      <section class="hero">
+        <div class="hero-copy">
+          <span class="hero-eyebrow" id="hero-eyebrow">COMMUNITY · OPEN</span>
+          <h1 id="hero-title">同好社区</h1>
+          <p id="hero-desc">聊作品、串门子、求同好。所有发帖都在这儿，不用跳走。</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#feed">浏览全部话题</a>
+            <button class="btn btn-ghost" id="hero-hot" type="button">看看热门讨论</button>
+          </div>
+        </div>
+        <div class="hero-stats" id="stat-strip">
+          <div class="stat"><strong id="stat-discussions">—</strong><span>全站动态</span></div>
+          <div class="stat"><strong id="stat-tags">—</strong><span>兴趣版块</span></div>
+          <div class="stat"><strong id="stat-users">—</strong><span>社区同好</span></div>
+        </div>
+      </section>
+
+      <section class="popular-bar" aria-label="常逛话题">
+        <span class="popular-label">🔥 常逛话题</span>
+        <div class="popular-tags" id="popular-tags"></div>
+      </section>
+
+      <div class="layout">
+        <aside class="left-col card">
+          <div class="side-head">
+            <span class="side-mark">#</span>
+            <span>兴趣版块</span>
+          </div>
+          <button class="side-home is-active" id="all-tags-btn" type="button">全部话题</button>
+          <div class="tag-tree" id="tag-tree">
+            <div class="state small">正在加载版块…</div>
+          </div>
+        </aside>
+
+        <section class="feed-col" id="feed">
+          <div class="feed-toolbar">
+            <div class="feed-heading">
+              <span class="hash-mark">#</span>
+              <span id="feed-heading">全部话题</span>
+              <span class="muted small" id="feed-count"></span>
+            </div>
+            <div class="sort-tabs" id="sort-tabs" role="tablist" aria-label="排序">
+              <button class="sort-tab is-active" data-sort="latest" type="button">最新回复</button>
+              <button class="sort-tab" data-sort="newest" type="button">最新发布</button>
+              <button class="sort-tab" data-sort="hot" type="button">最热</button>
+            </div>
+          </div>
+          <div class="feed-cta">
+            <button class="btn btn-primary btn-sm" type="button" data-action="new-topic">＋ 写新帖子</button>
+            <span class="muted small">分享作品、提问或串门子，登录后即可发帖</span>
+          </div>
+          <div class="feed-list" id="feed-list">
+            <div class="state">正在加载话题…</div>
+          </div>
+          <div class="pager" id="pager"></div>
+        </section>
+
+        <aside class="right-col">
+          <section class="card user-card">
+            <div class="user-main">
+              <div class="avatar avatar-lg" id="me-avatar">访</div>
+              <div class="user-meta">
+                <div class="me-name" id="me-name">游客</div>
+                <div class="muted small" id="me-sub">登录后发帖、回复与互动</div>
+              </div>
+              <span class="level-pill" id="me-level">游客</span>
+            </div>
+            <div class="me-stats">
+              <div><strong id="me-discussions">—</strong><span>话题</span></div>
+              <div><strong id="me-posts">—</strong><span>回复</span></div>
+              <div><strong id="me-users">—</strong><span>同好</span></div>
+            </div>
+            <div class="user-actions" id="me-actions">
+              <button class="btn btn-primary btn-sm" type="button" data-action="login">登录</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-action="register">注册</button>
+            </div>
+          </section>
+
+          <section class="card hot-card">
+            <div class="card-title">
+              <span>🔥 热门帖子</span>
+              <span class="card-title-en">HOT POSTS</span>
+            </div>
+            <div class="hot-list" id="hot-list">
+              <div class="state small">正在加载…</div>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 帖子详情 -->
+    <section id="detail-view" hidden aria-live="polite">
+      <a class="back-link" href="/">← 返回话题列表</a>
+      <div class="detail-layout">
+        <div class="detail-main">
+          <article class="card topic-card" id="topic-card">
+            <div class="state">正在加载帖子…</div>
+          </article>
+          <div class="post-list" id="post-list"></div>
+          <div id="reply-box"></div>
+        </div>
+        <aside class="detail-side">
+          <section class="card info-card" id="topic-info">
+            <div class="card-title"><span>话题信息</span></div>
+            <div class="state small">正在加载…</div>
+          </section>
+          <section class="card info-card" id="topic-actions" hidden></section>
+          <section class="card hot-card">
+            <div class="card-title">
+              <span>🔥 热门帖子</span>
+              <span class="card-title-en">HOT POSTS</span>
+            </div>
+            <div class="hot-list" id="detail-hot-list">
+              <div class="state small">正在加载…</div>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </section>
+
+    <section id="not-found" class="card not-found" hidden>
+      <div class="not-found-mark">404</div>
+      <h2>没有找到这个话题</h2>
+      <p class="muted">它可能还没有导入，或者已被删除。</p>
+      <a class="btn btn-primary" href="/">回到论坛首页</a>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <span>Powered by Molecule Engine · 社区论坛模板</span>
+      <span id="footer-state">开放社区</span>
+    </div>
+  </footer>
+
+  <div class="modal-backdrop" id="modal-root" hidden>
+    <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <h2 id="modal-title">操作</h2>
+        <button class="modal-close" id="modal-close" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
