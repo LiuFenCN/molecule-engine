@@ -34,6 +34,8 @@
       <nav class="header-actions" aria-label="站点导航">
         <a class="pill pill-active" href="/">论坛</a>
         <button class="pill pill-accent" type="button" data-action="new-topic" hidden>＋ 发帖</button>
+        <button class="pill pill-muted notif-btn" type="button" data-action="notifications" hidden>🔔 通知<span class="notif-badge" data-notif-badge hidden>0</span></button>
+        <button class="pill pill-muted" type="button" data-action="reports" hidden>举报队列</button>
         <button class="pill pill-muted" type="button" data-action="login">登录</button>
         <button class="pill pill-muted" type="button" data-action="register">注册</button>
         <span class="pill pill-user" data-action="me" hidden></span>
@@ -44,6 +46,8 @@
 
   <div class="mobile-auth wrap" id="mobile-auth">
     <button class="btn btn-primary btn-sm" type="button" data-action="new-topic" hidden>＋ 发帖</button>
+    <button class="btn btn-ghost btn-sm notif-btn" type="button" data-action="notifications" hidden>🔔<span class="notif-badge" data-notif-badge hidden>0</span></button>
+    <button class="btn btn-ghost btn-sm" type="button" data-action="reports" hidden>举报</button>
     <button class="btn btn-ghost btn-sm" type="button" data-action="login">登录</button>
     <button class="btn btn-ghost btn-sm" type="button" data-action="register">注册</button>
     <span class="mobile-me" data-action="me" hidden></span>

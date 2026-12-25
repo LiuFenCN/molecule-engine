@@ -8,7 +8,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -84,6 +84,9 @@ pub struct DiscussionCard {
     pub is_locked: bool,
     #[serde(default)]
     pub has_best_answer: bool,
+    /// 当前查看者是否已给这个话题点赞（匿名/未登录为 false）。
+    #[serde(default)]
+    pub voted: bool,
     #[serde(default)]
     pub user: ForumUser,
     #[serde(default)]
@@ -109,8 +112,39 @@ pub struct ForumPost {
     pub is_first: bool,
     #[serde(default)]
     pub updated_at: String,
+    /// 当前查看者是否已给这层楼点赞。
+    #[serde(default)]
+    pub voted: bool,
     #[serde(default)]
     pub user: ForumUser,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ForumNotification {
+    pub id: i64,
+    pub kind: String,
+    pub discussion_id: Option<i64>,
+    pub post_id: Option<i64>,
+    pub message: String,
+    pub is_read: bool,
+    pub created_at: String,
+    pub discussion_title: String,
+    pub actor: ForumUser,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ForumReport {
+    pub id: i64,
+    pub target_type: String,
+    pub target_id: i64,
+    pub discussion_id: Option<i64>,
+    pub reason: String,
+    pub detail: String,
+    pub status: String,
+    pub created_at: String,
+    pub target_title: String,
+    pub target_excerpt: String,
+    pub reporter: ForumUser,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -126,6 +160,7 @@ pub enum WriteError {
     Forbidden(String),
     Locked,
     BadRequest(String),
+    Conflict(String),
     Internal(String),
 }
 
@@ -135,6 +170,7 @@ impl std::fmt::Display for WriteError {
             WriteError::NotFound(s)
             | WriteError::Forbidden(s)
             | WriteError::BadRequest(s)
+            | WriteError::Conflict(s)
             | WriteError::Internal(s) => f.write_str(s),
             WriteError::Locked => f.write_str("话题已锁定，暂不能回复"),
         }
@@ -466,6 +502,15 @@ impl ForumStore {
     }
 
     pub async fn discussion(&self, id: i64) -> crate::Result<Option<DiscussionDetail>> {
+        self.discussion_for(id, None).await
+    }
+
+    /// 读取话题详情，并按查看者（引擎账号 id）填充 `voted` 状态。
+    pub async fn discussion_for(
+        &self,
+        id: i64,
+        viewer_auth_id: Option<&str>,
+    ) -> crate::Result<Option<DiscussionDetail>> {
         let pool = self.pool().await?;
         let sql = "SELECT d.*, u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name,
                           u.avatar_url AS u_avatar_url, u.bio AS u_bio, u.points AS u_points,
@@ -479,7 +524,35 @@ impl ForumStore {
                    WHERE d.id = ? AND d.is_deleted = 0";
         let row = sqlx::query(sql).bind(id).fetch_optional(pool).await?;
         let Some(row) = row else { return Ok(None) };
-        let discussion = self.row_to_card(&row, true).await?;
+        let mut discussion = self.row_to_card(&row, true).await?;
+
+        let mut disc_voted = false;
+        let mut post_voted: HashSet<i64> = HashSet::new();
+        if let Some(auth_id) = viewer_auth_id {
+            disc_voted = sqlx::query(
+                "SELECT 1 FROM forum_discussion_votes WHERE discussion_id = ? AND auth_user_id = ?",
+            )
+            .bind(id)
+            .bind(auth_id)
+            .fetch_optional(pool)
+            .await?
+            .is_some();
+            let voted_rows = sqlx::query(
+                "SELECT pv.post_id FROM forum_post_votes pv
+                 JOIN forum_posts p ON p.id = pv.post_id
+                 WHERE p.discussion_id = ? AND pv.auth_user_id = ?",
+            )
+            .bind(id)
+            .bind(auth_id)
+            .fetch_all(pool)
+            .await?;
+            for r in &voted_rows {
+                if let Ok(pid) = r.try_get::<i64, _>("post_id") {
+                    post_voted.insert(pid);
+                }
+            }
+        }
+        discussion.voted = disc_voted;
 
         let post_rows = sqlx::query(
             "SELECT p.*, u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name,
@@ -495,16 +568,20 @@ impl ForumStore {
         .await?;
         let posts = post_rows
             .iter()
-            .map(|row| ForumPost {
-                id: row.try_get("id").unwrap_or(0),
-                number: row.try_get("number").unwrap_or(1),
-                created_at: row.try_get("created_at").unwrap_or_default(),
-                content_html: row.try_get("content_html").unwrap_or_default(),
-                content_source: row.try_get("content_source").unwrap_or_default(),
-                votes: row.try_get("votes").unwrap_or(0),
-                is_first: row.try_get::<i64, _>("is_first").unwrap_or(0) != 0,
-                updated_at: row.try_get("updated_at").unwrap_or_default(),
-                user: row_to_user(row, "u"),
+            .map(|row| {
+                let pid: i64 = row.try_get("id").unwrap_or(0);
+                ForumPost {
+                    id: pid,
+                    number: row.try_get("number").unwrap_or(1),
+                    created_at: row.try_get("created_at").unwrap_or_default(),
+                    content_html: row.try_get("content_html").unwrap_or_default(),
+                    content_source: row.try_get("content_source").unwrap_or_default(),
+                    votes: row.try_get("votes").unwrap_or(0),
+                    voted: post_voted.contains(&pid),
+                    is_first: row.try_get::<i64, _>("is_first").unwrap_or(0) != 0,
+                    updated_at: row.try_get("updated_at").unwrap_or_default(),
+                    user: row_to_user(row, "u"),
+                }
             })
             .collect();
         Ok(Some(DiscussionDetail { discussion, posts }))
@@ -548,6 +625,7 @@ impl ForumStore {
             comment_count,
             reply_count: (comment_count - 1).max(0),
             votes: row.try_get("votes").unwrap_or(0),
+            voted: false,
             views: row.try_get("views").unwrap_or(0),
             is_sticky: row.try_get::<i64, _>("is_sticky").unwrap_or(0) != 0,
             is_locked: row.try_get::<i64, _>("is_locked").unwrap_or(0) != 0,
@@ -714,7 +792,7 @@ impl ForumStore {
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query(
+        let post_res = sqlx::query(
             "INSERT INTO forum_posts
              (discussion_id, number, user_id, content_html, content_text, content_source, created_at,
               created_at_ts, votes, is_first, updated_at, is_deleted)
@@ -729,6 +807,7 @@ impl ForumStore {
         .bind(ts)
         .execute(&mut *tx)
         .await?;
+        let first_post_id = post_res.last_insert_rowid();
         for tag_id in &tags {
             sqlx::query("INSERT OR IGNORE INTO forum_discussion_tags (discussion_id, tag_id) VALUES (?, ?)")
                 .bind(id)
@@ -736,6 +815,18 @@ impl ForumStore {
                 .execute(&mut *tx)
                 .await?;
         }
+        create_post_notifications(
+            &mut tx,
+            user_id,
+            id,
+            first_post_id,
+            &title,
+            &content,
+            None,
+            &iso,
+            ts,
+        )
+        .await?;
         tx.commit().await?;
         Ok(id)
     }
@@ -748,10 +839,12 @@ impl ForumStore {
         can_bypass_lock: bool,
     ) -> Result<(i64, i64), WriteError> {
         let pool = self.pool().await?;
-        let row = sqlx::query("SELECT is_locked, is_deleted FROM forum_discussions WHERE id = ?")
-            .bind(discussion_id)
-            .fetch_optional(pool)
-            .await?;
+        let row = sqlx::query(
+            "SELECT is_locked, is_deleted, title, user_id FROM forum_discussions WHERE id = ?",
+        )
+        .bind(discussion_id)
+        .fetch_optional(pool)
+        .await?;
         let Some(row) = row else {
             return Err(WriteError::NotFound("话题不存在".into()));
         };
@@ -761,6 +854,8 @@ impl ForumStore {
         if row.try_get::<i64, _>("is_locked").unwrap_or(0) != 0 && !can_bypass_lock {
             return Err(WriteError::Locked);
         }
+        let topic_title: String = row.try_get("title").unwrap_or_default();
+        let topic_author_id: i64 = row.try_get("user_id").unwrap_or(0);
         let content = validate_content(content)?;
         let (html, text) = markdown_to_safe_html(&content);
         let now = chrono::Utc::now();
@@ -807,6 +902,18 @@ impl ForumStore {
         .bind(user_id)
         .bind(discussion_id)
         .execute(&mut *tx)
+        .await?;
+        create_post_notifications(
+            &mut tx,
+            user_id,
+            discussion_id,
+            post_id,
+            &topic_title,
+            &content,
+            Some(topic_author_id),
+            &iso,
+            ts,
+        )
         .await?;
         tx.commit().await?;
         Ok((post_id, number))
@@ -1041,12 +1148,463 @@ impl ForumStore {
         Ok(())
     }
 
+    /* ---------------- 点赞（P2） ---------------- */
+
+    pub async fn toggle_discussion_vote(
+        &self,
+        discussion_id: i64,
+        auth_user_id: &str,
+    ) -> Result<(bool, i64), WriteError> {
+        let pool = self.pool().await?;
+        let mut tx = pool.begin().await?;
+        let row = sqlx::query("SELECT is_deleted FROM forum_discussions WHERE id = ?")
+            .bind(discussion_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let Some(row) = row else {
+            return Err(WriteError::NotFound("话题不存在".into()));
+        };
+        if row.try_get::<i64, _>("is_deleted").unwrap_or(0) != 0 {
+            return Err(WriteError::NotFound("话题不存在".into()));
+        }
+        let existed = sqlx::query(
+            "SELECT 1 FROM forum_discussion_votes WHERE discussion_id = ? AND auth_user_id = ?",
+        )
+        .bind(discussion_id)
+        .bind(auth_user_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_some();
+        if existed {
+            sqlx::query(
+                "DELETE FROM forum_discussion_votes WHERE discussion_id = ? AND auth_user_id = ?",
+            )
+            .bind(discussion_id)
+            .bind(auth_user_id)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "UPDATE forum_discussions SET votes = CASE WHEN votes > 0 THEN votes - 1 ELSE 0 END WHERE id = ?",
+            )
+            .bind(discussion_id)
+            .execute(&mut *tx)
+            .await?;
+        } else {
+            sqlx::query(
+                "INSERT OR IGNORE INTO forum_discussion_votes (discussion_id, auth_user_id, created_at)
+                 VALUES (?, ?, ?)",
+            )
+            .bind(discussion_id)
+            .bind(auth_user_id)
+            .bind(now_iso())
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("UPDATE forum_discussions SET votes = votes + 1 WHERE id = ?")
+                .bind(discussion_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        let votes: i64 = sqlx::query("SELECT votes FROM forum_discussions WHERE id = ?")
+            .bind(discussion_id)
+            .fetch_one(&mut *tx)
+            .await?
+            .try_get("votes")
+            .unwrap_or(0);
+        tx.commit().await?;
+        Ok((!existed, votes))
+    }
+
+    pub async fn toggle_post_vote(
+        &self,
+        post_id: i64,
+        auth_user_id: &str,
+    ) -> Result<(bool, i64), WriteError> {
+        let pool = self.pool().await?;
+        let mut tx = pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT p.is_deleted, d.is_deleted AS d_deleted
+             FROM forum_posts p JOIN forum_discussions d ON d.id = p.discussion_id
+             WHERE p.id = ?",
+        )
+        .bind(post_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(row) = row else {
+            return Err(WriteError::NotFound("帖子不存在".into()));
+        };
+        if row.try_get::<i64, _>("is_deleted").unwrap_or(0) != 0
+            || row.try_get::<i64, _>("d_deleted").unwrap_or(0) != 0
+        {
+            return Err(WriteError::NotFound("帖子不存在".into()));
+        }
+        let existed =
+            sqlx::query("SELECT 1 FROM forum_post_votes WHERE post_id = ? AND auth_user_id = ?")
+                .bind(post_id)
+                .bind(auth_user_id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .is_some();
+        if existed {
+            sqlx::query("DELETE FROM forum_post_votes WHERE post_id = ? AND auth_user_id = ?")
+                .bind(post_id)
+                .bind(auth_user_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "UPDATE forum_posts SET votes = CASE WHEN votes > 0 THEN votes - 1 ELSE 0 END WHERE id = ?",
+            )
+            .bind(post_id)
+            .execute(&mut *tx)
+            .await?;
+        } else {
+            sqlx::query(
+                "INSERT OR IGNORE INTO forum_post_votes (post_id, auth_user_id, created_at)
+                 VALUES (?, ?, ?)",
+            )
+            .bind(post_id)
+            .bind(auth_user_id)
+            .bind(now_iso())
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("UPDATE forum_posts SET votes = votes + 1 WHERE id = ?")
+                .bind(post_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        let votes: i64 = sqlx::query("SELECT votes FROM forum_posts WHERE id = ?")
+            .bind(post_id)
+            .fetch_one(&mut *tx)
+            .await?
+            .try_get("votes")
+            .unwrap_or(0);
+        tx.commit().await?;
+        Ok((!existed, votes))
+    }
+
+    /* ---------------- 通知（P2） ---------------- */
+
+    pub async fn notifications(
+        &self,
+        auth_user_id: &str,
+        limit: i64,
+    ) -> Result<(Vec<ForumNotification>, i64), WriteError> {
+        let pool = self.pool().await?;
+        let rid: Option<i64> = sqlx::query("SELECT id FROM forum_users WHERE auth_user_id = ? LIMIT 1")
+            .bind(auth_user_id)
+            .fetch_optional(pool)
+            .await?
+            .and_then(|r| r.try_get::<i64, _>("id").ok());
+        let Some(recipient_id) = rid else {
+            return Ok((Vec::new(), 0));
+        };
+        let unread: i64 = sqlx::query(
+            "SELECT COUNT(*) AS n FROM forum_notifications WHERE user_id = ? AND is_read = 0",
+        )
+        .bind(recipient_id)
+        .fetch_one(pool)
+        .await?
+        .try_get("n")
+        .unwrap_or(0);
+        let rows = sqlx::query(
+            "SELECT n.id, n.kind, n.discussion_id, n.post_id, n.message, n.is_read, n.created_at,
+                    COALESCE(d.title, '') AS discussion_title,
+                    a.id AS a_id, a.username AS a_username, a.display_name AS a_display_name,
+                    a.avatar_url AS a_avatar_url, a.bio AS a_bio, a.points AS a_points,
+                    a.level AS a_level, a.exp AS a_exp, a.catcoins AS a_catcoins
+             FROM forum_notifications n
+             LEFT JOIN forum_discussions d ON d.id = n.discussion_id
+             LEFT JOIN forum_users a ON a.id = n.actor_user_id
+             WHERE n.user_id = ?
+             ORDER BY n.created_at_ts DESC, n.id DESC
+             LIMIT ?",
+        )
+        .bind(recipient_id)
+        .bind(limit.clamp(1, 50))
+        .fetch_all(pool)
+        .await?;
+        let items = rows
+            .iter()
+            .map(|row| ForumNotification {
+                id: row.try_get("id").unwrap_or(0),
+                kind: row.try_get("kind").unwrap_or_default(),
+                discussion_id: row.try_get("discussion_id").ok().flatten(),
+                post_id: row.try_get("post_id").ok().flatten(),
+                message: row.try_get("message").unwrap_or_default(),
+                is_read: row.try_get::<i64, _>("is_read").unwrap_or(0) != 0,
+                created_at: row.try_get("created_at").unwrap_or_default(),
+                discussion_title: row.try_get("discussion_title").unwrap_or_default(),
+                actor: row_to_user(row, "a"),
+            })
+            .collect();
+        Ok((items, unread))
+    }
+
+    pub async fn mark_notification_read(
+        &self,
+        auth_user_id: &str,
+        notification_id: i64,
+    ) -> Result<(), WriteError> {
+        let pool = self.pool().await?;
+        let rid: Option<i64> = sqlx::query("SELECT id FROM forum_users WHERE auth_user_id = ? LIMIT 1")
+            .bind(auth_user_id)
+            .fetch_optional(pool)
+            .await?
+            .and_then(|r| r.try_get::<i64, _>("id").ok());
+        let Some(recipient_id) = rid else {
+            return Err(WriteError::NotFound("通知不存在".into()));
+        };
+        let res = sqlx::query(
+            "UPDATE forum_notifications SET is_read = 1 WHERE id = ? AND user_id = ?",
+        )
+        .bind(notification_id)
+        .bind(recipient_id)
+        .execute(pool)
+        .await?;
+        if res.rows_affected() == 0 {
+            return Err(WriteError::NotFound("通知不存在".into()));
+        }
+        Ok(())
+    }
+
+    pub async fn mark_all_notifications_read(&self, auth_user_id: &str) -> Result<(), WriteError> {
+        let pool = self.pool().await?;
+        sqlx::query(
+            "UPDATE forum_notifications SET is_read = 1
+             WHERE user_id = (SELECT id FROM forum_users WHERE auth_user_id = ? LIMIT 1)",
+        )
+        .bind(auth_user_id)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    /* ---------------- 举报 / 审核队列（P2） ---------------- */
+
+    pub async fn create_report(
+        &self,
+        reporter_user_id: i64,
+        target_type: &str,
+        target_id: i64,
+        reason: &str,
+        detail: &str,
+    ) -> Result<i64, WriteError> {
+        if target_type != "discussion" && target_type != "post" {
+            return Err(WriteError::BadRequest("举报对象类型不正确".into()));
+        }
+        let reason = reason.trim();
+        if reason.is_empty() {
+            return Err(WriteError::BadRequest("请选择举报原因".into()));
+        }
+        if reason.chars().count() > 40 {
+            return Err(WriteError::BadRequest("举报原因过长".into()));
+        }
+        let detail = detail.trim();
+        if detail.chars().count() > 500 {
+            return Err(WriteError::BadRequest("补充说明最多 500 字".into()));
+        }
+        let pool = self.pool().await?;
+        let exists = if target_type == "discussion" {
+            sqlx::query("SELECT 1 FROM forum_discussions WHERE id = ? AND is_deleted = 0")
+                .bind(target_id)
+                .fetch_optional(pool)
+                .await?
+                .is_some()
+        } else {
+            sqlx::query(
+                "SELECT 1 FROM forum_posts p JOIN forum_discussions d ON d.id = p.discussion_id
+                 WHERE p.id = ? AND p.is_deleted = 0 AND d.is_deleted = 0",
+            )
+            .bind(target_id)
+            .fetch_optional(pool)
+            .await?
+            .is_some()
+        };
+        if !exists {
+            return Err(WriteError::NotFound("被举报内容不存在".into()));
+        }
+        let dup = sqlx::query(
+            "SELECT 1 FROM forum_reports
+             WHERE reporter_user_id = ? AND target_type = ? AND target_id = ? AND status = 'open'",
+        )
+        .bind(reporter_user_id)
+        .bind(target_type)
+        .bind(target_id)
+        .fetch_optional(pool)
+        .await?
+        .is_some();
+        if dup {
+            return Err(WriteError::Conflict("你已举报过该内容，正在等待处理".into()));
+        }
+        let now = chrono::Utc::now();
+        let res = sqlx::query(
+            "INSERT INTO forum_reports
+             (target_type, target_id, reporter_user_id, reason, detail, status, created_at, created_at_ts)
+             VALUES (?, ?, ?, ?, ?, 'open', ?, ?)",
+        )
+        .bind(target_type)
+        .bind(target_id)
+        .bind(reporter_user_id)
+        .bind(reason)
+        .bind(detail)
+        .bind(now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        .bind(now.timestamp())
+        .execute(pool)
+        .await?;
+        Ok(res.last_insert_rowid())
+    }
+
+    pub async fn reports(&self, limit: i64) -> Result<Vec<ForumReport>, WriteError> {
+        let pool = self.pool().await?;
+        let rows = sqlx::query(
+            "SELECT r.id, r.target_type, r.target_id, r.reason, r.detail, r.status, r.created_at,
+                    CASE WHEN r.target_type = 'discussion' THEN r.target_id
+                         ELSE (SELECT p.discussion_id FROM forum_posts p WHERE p.id = r.target_id)
+                    END AS discussion_id,
+                    CASE WHEN r.target_type = 'discussion'
+                         THEN COALESCE((SELECT d.title FROM forum_discussions d WHERE d.id = r.target_id), '')
+                         ELSE COALESCE((SELECT d.title FROM forum_posts p JOIN forum_discussions d ON d.id = p.discussion_id WHERE p.id = r.target_id), '')
+                    END AS target_title,
+                    CASE WHEN r.target_type = 'discussion'
+                         THEN COALESCE((SELECT d.excerpt FROM forum_discussions d WHERE d.id = r.target_id), '')
+                         ELSE COALESCE((SELECT p.content_text FROM forum_posts p WHERE p.id = r.target_id), '')
+                    END AS target_excerpt,
+                    u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name,
+                    u.avatar_url AS u_avatar_url, u.bio AS u_bio, u.points AS u_points,
+                    u.level AS u_level, u.exp AS u_exp, u.catcoins AS u_catcoins
+             FROM forum_reports r
+             LEFT JOIN forum_users u ON u.id = r.reporter_user_id
+             WHERE r.status = 'open'
+             ORDER BY r.created_at_ts DESC, r.id DESC
+             LIMIT ?",
+        )
+        .bind(limit.clamp(1, 200))
+        .fetch_all(pool)
+        .await?;
+        let items = rows
+            .iter()
+            .map(|row| {
+                let excerpt: String = row.try_get("target_excerpt").unwrap_or_default();
+                ForumReport {
+                    id: row.try_get("id").unwrap_or(0),
+                    target_type: row.try_get("target_type").unwrap_or_default(),
+                    target_id: row.try_get("target_id").unwrap_or(0),
+                    discussion_id: row.try_get("discussion_id").ok().flatten(),
+                    reason: row.try_get("reason").unwrap_or_default(),
+                    detail: row.try_get("detail").unwrap_or_default(),
+                    status: row.try_get("status").unwrap_or_default(),
+                    created_at: row.try_get("created_at").unwrap_or_default(),
+                    target_title: row.try_get("target_title").unwrap_or_default(),
+                    target_excerpt: truncate_for_summary(&excerpt, 120),
+                    reporter: row_to_user(row, "u"),
+                }
+            })
+            .collect();
+        Ok(items)
+    }
+
+    pub async fn resolve_report(
+        &self,
+        report_id: i64,
+        moderator_user_id: i64,
+        action: &str,
+        delete_target: bool,
+    ) -> Result<(), WriteError> {
+        if action != "resolved" && action != "dismissed" {
+            return Err(WriteError::BadRequest("处理动作不正确".into()));
+        }
+        let pool = self.pool().await?;
+        let mut tx = pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT target_type, target_id, status FROM forum_reports WHERE id = ?",
+        )
+        .bind(report_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(row) = row else {
+            return Err(WriteError::NotFound("举报记录不存在".into()));
+        };
+        if row.try_get::<String, _>("status").unwrap_or_default() != "open" {
+            return Err(WriteError::BadRequest("该举报已处理".into()));
+        }
+        let target_type: String = row.try_get("target_type").unwrap_or_default();
+        let target_id: i64 = row.try_get("target_id").unwrap_or(0);
+        let iso = now_iso();
+        if delete_target {
+            if target_type == "discussion" {
+                sqlx::query("UPDATE forum_discussions SET is_deleted = 1 WHERE id = ?")
+                    .bind(target_id)
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("UPDATE forum_posts SET is_deleted = 1 WHERE discussion_id = ?")
+                    .bind(target_id)
+                    .execute(&mut *tx)
+                    .await?;
+            } else {
+                let target = sqlx::query(
+                    "SELECT is_first, discussion_id FROM forum_posts WHERE id = ? AND is_deleted = 0",
+                )
+                .bind(target_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+                if let Some(t) = target {
+                    let is_first = t.try_get::<i64, _>("is_first").unwrap_or(0) != 0;
+                    let discussion_id: i64 = t.try_get("discussion_id").unwrap_or(0);
+                    if is_first {
+                        sqlx::query("UPDATE forum_discussions SET is_deleted = 1 WHERE id = ?")
+                            .bind(discussion_id)
+                            .execute(&mut *tx)
+                            .await?;
+                        sqlx::query("UPDATE forum_posts SET is_deleted = 1 WHERE discussion_id = ?")
+                            .bind(discussion_id)
+                            .execute(&mut *tx)
+                            .await?;
+                    } else {
+                        sqlx::query("UPDATE forum_posts SET is_deleted = 1 WHERE id = ?")
+                            .bind(target_id)
+                            .execute(&mut *tx)
+                            .await?;
+                        recompute_discussion_reply_state(&mut tx, discussion_id).await?;
+                    }
+                }
+            }
+            sqlx::query(
+                "UPDATE forum_reports
+                    SET status = 'resolved', resolved_by_user_id = ?, resolved_at = ?
+                  WHERE target_type = ? AND target_id = ? AND status = 'open'",
+            )
+            .bind(moderator_user_id)
+            .bind(&iso)
+            .bind(&target_type)
+            .bind(target_id)
+            .execute(&mut *tx)
+            .await?;
+        } else {
+            sqlx::query(
+                "UPDATE forum_reports
+                    SET status = ?, resolved_by_user_id = ?, resolved_at = ?
+                  WHERE id = ?",
+            )
+            .bind(action)
+            .bind(moderator_user_id)
+            .bind(&iso)
+            .bind(report_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// 用一轮导入的完整快照替换当前站点的论坛库（单事务）。
     pub async fn replace_snapshot(&self, snapshot: &ForumSnapshot) -> crate::Result<()> {
         let pool = self.pool().await?;
         let mut tx = pool.begin().await?;
         for table in [
             "forum_discussion_tags",
+            "forum_discussion_votes",
+            "forum_post_votes",
+            "forum_notifications",
+            "forum_reports",
             "forum_posts",
             "forum_discussions",
             "forum_tags",
@@ -1224,6 +1782,46 @@ async fn init_schema(pool: &SqlitePool) -> crate::Result<()> {
         "CREATE INDEX IF NOT EXISTS idx_forum_discussions_created ON forum_discussions(created_at_ts DESC)",
         "CREATE INDEX IF NOT EXISTS idx_forum_posts_discussion ON forum_posts(discussion_id, number)",
         "CREATE INDEX IF NOT EXISTS idx_forum_discussion_tags_tag ON forum_discussion_tags(tag_id, discussion_id)",
+        "CREATE TABLE IF NOT EXISTS forum_discussion_votes (
+            discussion_id INTEGER NOT NULL,
+            auth_user_id TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (discussion_id, auth_user_id)
+        )",
+        "CREATE TABLE IF NOT EXISTS forum_post_votes (
+            post_id INTEGER NOT NULL,
+            auth_user_id TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (post_id, auth_user_id)
+        )",
+        "CREATE TABLE IF NOT EXISTS forum_notifications (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            actor_user_id INTEGER NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'mention',
+            discussion_id INTEGER,
+            post_id INTEGER,
+            message TEXT NOT NULL DEFAULT '',
+            is_read INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT '',
+            created_at_ts INTEGER NOT NULL DEFAULT 0
+        )",
+        "CREATE INDEX IF NOT EXISTS idx_forum_notifications_user ON forum_notifications(user_id, is_read, created_at_ts DESC)",
+        "CREATE TABLE IF NOT EXISTS forum_reports (
+            id INTEGER PRIMARY KEY,
+            target_type TEXT NOT NULL,
+            target_id INTEGER NOT NULL,
+            reporter_user_id INTEGER NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            detail TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL DEFAULT '',
+            created_at_ts INTEGER NOT NULL DEFAULT 0,
+            resolved_by_user_id INTEGER,
+            resolved_at TEXT NOT NULL DEFAULT ''
+        )",
+        "CREATE INDEX IF NOT EXISTS idx_forum_reports_status ON forum_reports(status, created_at_ts DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_forum_reports_target ON forum_reports(target_type, target_id, status)",
     ];
     for sql in statements {
         sqlx::query(sql).execute(pool).await?;
@@ -1372,6 +1970,127 @@ fn excerpt_from_text(text: &str) -> String {
     let mut out: String = clean.chars().take(160).collect();
     out.push('…');
     out
+}
+
+fn truncate_for_summary(text: &str, max_chars: usize) -> String {
+    let clean = text.trim().replace(char::is_whitespace, " ");
+    if clean.chars().count() <= max_chars {
+        return clean;
+    }
+    let mut out: String = clean.chars().take(max_chars).collect();
+    out.push('…');
+    out
+}
+
+static MENTION_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"@([A-Za-z0-9_\-\p{Han}]+)").unwrap());
+
+/// 从 Markdown 原文中解析 @提及 的用户名（去重、不区分大小写）。
+fn extract_mentions(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for cap in MENTION_RE.captures_iter(text) {
+        let name = cap[1].trim_matches('-').trim();
+        if name.is_empty() {
+            continue;
+        }
+        if !out.iter().any(|x| x.eq_ignore_ascii_case(name)) {
+            out.push(name.to_string());
+        }
+    }
+    out
+}
+
+/// 发帖/回复成功后写入通知：@提及优先，回复话题时再补一条给话题作者（已被 @ 则不重复）。
+#[allow(clippy::too_many_arguments)]
+async fn create_post_notifications(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    actor_user_id: i64,
+    discussion_id: i64,
+    post_id: i64,
+    discussion_title: &str,
+    content: &str,
+    topic_author_id: Option<i64>,
+    iso: &str,
+    ts: i64,
+) -> Result<(), sqlx::Error> {
+    let mut recipients: Vec<i64> = Vec::new();
+    for name in extract_mentions(content) {
+        let row = sqlx::query(
+            "SELECT id FROM forum_users
+              WHERE auth_user_id IS NOT NULL AND TRIM(auth_user_id) <> '' AND id <> ?
+                AND (username = ? COLLATE NOCASE OR display_name = ? COLLATE NOCASE)
+              ORDER BY CASE WHEN username = ? COLLATE NOCASE THEN 0 ELSE 1 END, id ASC
+              LIMIT 1",
+        )
+        .bind(actor_user_id)
+        .bind(&name)
+        .bind(&name)
+        .bind(&name)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some(r) = row {
+            if let Ok(uid) = r.try_get::<i64, _>("id") {
+                if !recipients.contains(&uid) {
+                    recipients.push(uid);
+                }
+            }
+        }
+    }
+    let short = truncate_for_summary(discussion_title, 40);
+    for uid in &recipients {
+        let message = format!("在《{short}》中提到了你");
+        insert_notification(tx, *uid, actor_user_id, "mention", discussion_id, post_id, &message, iso, ts)
+            .await?;
+    }
+    if let Some(owner) = topic_author_id {
+        if owner != actor_user_id && !recipients.contains(&owner) {
+            let linked: bool = sqlx::query(
+                "SELECT CASE WHEN auth_user_id IS NOT NULL AND TRIM(auth_user_id) <> '' THEN 1 ELSE 0 END AS linked
+                   FROM forum_users WHERE id = ?",
+            )
+            .bind(owner)
+            .fetch_optional(&mut **tx)
+            .await?
+            .and_then(|r| r.try_get::<i64, _>("linked").ok())
+            .unwrap_or(0)
+                != 0;
+            if linked {
+                let message = format!("回复了你的话题《{short}》");
+                insert_notification(tx, owner, actor_user_id, "reply", discussion_id, post_id, &message, iso, ts)
+                    .await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn insert_notification(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    user_id: i64,
+    actor_user_id: i64,
+    kind: &str,
+    discussion_id: i64,
+    post_id: i64,
+    message: &str,
+    iso: &str,
+    ts: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO forum_notifications
+         (user_id, actor_user_id, kind, discussion_id, post_id, message, is_read, created_at, created_at_ts)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)",
+    )
+    .bind(user_id)
+    .bind(actor_user_id)
+    .bind(kind)
+    .bind(discussion_id)
+    .bind(post_id)
+    .bind(message)
+    .bind(iso)
+    .bind(ts)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 static BAD_HREF_RE: Lazy<Regex> =
@@ -1658,6 +2377,135 @@ mod tests {
         let stats = store.stats().await.unwrap();
         assert_eq!(stats.discussions, 0);
         assert_eq!(stats.posts, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn forum_p2_votes_notifications_reports() {
+        let dir = std::env::temp_dir().join(format!(
+            "molecule-forum-p2-{}-{}",
+            std::process::id(),
+            rand::random::<u32>()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = ForumStore::new(&dir);
+        let pool = store.pool().await.unwrap();
+        sqlx::query("INSERT INTO forum_tags (id, name, slug, parent_id, position) VALUES (99, '分类', 'cat', NULL, 1)")
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO forum_tags (id, name, slug, parent_id, position) VALUES (100, '测试版块', 'test', 99, 1)")
+            .execute(pool)
+            .await
+            .unwrap();
+        let alice = store
+            .ensure_engine_user("u1", "alice", "Alice", "")
+            .await
+            .unwrap();
+        let bob = store
+            .ensure_engine_user("u2", "bob", "Bob", "")
+            .await
+            .unwrap();
+
+        // 发帖 @bob -> bob 收到提及通知
+        let did = store
+            .create_discussion(alice.id, "通知测试", "hello @bob 看这里", &[100])
+            .await
+            .unwrap();
+        let first_post_id = store.discussion(did).await.unwrap().unwrap().posts[0].id;
+        let (bob_items, bob_unread) = store.notifications("u2", 20).await.unwrap();
+        assert_eq!(bob_unread, 1);
+        assert_eq!(bob_items[0].kind, "mention");
+        assert_eq!(bob_items[0].discussion_id, Some(did));
+        assert!(bob_items[0].message.contains("提到了你"));
+        store
+            .mark_notification_read("u2", bob_items[0].id)
+            .await
+            .unwrap();
+        assert_eq!(store.notifications("u2", 20).await.unwrap().1, 0);
+        // 不能标记别人的通知
+        assert!(store.mark_notification_read("u2", 999_999).await.is_err());
+
+        // 回复里 @alice：只发提及通知，不重复发“回复了你的话题”
+        let (reply_id, _) = store
+            .create_reply(did, bob.id, "@alice 收到啦", false)
+            .await
+            .unwrap();
+        assert!(reply_id > 0);
+        let (alice_items, alice_unread) = store.notifications("u1", 20).await.unwrap();
+        assert_eq!(alice_unread, 1);
+        assert_eq!(alice_items[0].kind, "mention");
+        assert!(alice_items[0].message.contains("提到了你"));
+
+        // 不带 @ 的回复：通知话题作者
+        let (reply2_id, _) = store
+            .create_reply(did, bob.id, "再回一条", false)
+            .await
+            .unwrap();
+        let (alice_items2, alice_unread2) = store.notifications("u1", 20).await.unwrap();
+        assert_eq!(alice_unread2, 2);
+        assert_eq!(alice_items2[0].kind, "reply");
+        assert!(alice_items2[0].message.contains("回复了你的话题"));
+        // 自己回复自己的话题不通知
+        store.create_reply(did, alice.id, "自己补充一句", false).await.unwrap();
+        assert_eq!(store.notifications("u1", 20).await.unwrap().1, 2);
+        store.mark_all_notifications_read("u1").await.unwrap();
+        assert_eq!(store.notifications("u1", 20).await.unwrap().1, 0);
+
+        // 主题与楼层点赞 toggle，详情按查看者回填 voted
+        assert_eq!(store.toggle_discussion_vote(did, "u1").await.unwrap(), (true, 1));
+        assert_eq!(store.toggle_discussion_vote(did, "u1").await.unwrap(), (false, 0));
+        assert_eq!(store.toggle_discussion_vote(did, "u2").await.unwrap(), (true, 1));
+        let bob_view = store.discussion_for(did, Some("u2")).await.unwrap().unwrap();
+        assert!(bob_view.discussion.voted);
+        let guest_view = store.discussion(did).await.unwrap().unwrap();
+        assert!(!guest_view.discussion.voted);
+
+        assert_eq!(store.toggle_post_vote(first_post_id, "u1").await.unwrap(), (true, 1));
+        let alice_view = store.discussion_for(did, Some("u1")).await.unwrap().unwrap();
+        assert!(alice_view.posts[0].voted);
+        assert_eq!(store.toggle_post_vote(first_post_id, "u1").await.unwrap(), (false, 0));
+        assert_eq!(store.toggle_post_vote(first_post_id, "u2").await.unwrap(), (true, 1));
+        assert_eq!(store.toggle_post_vote(first_post_id, "u2").await.unwrap(), (false, 0));
+        assert!(!store.discussion_for(did, Some("u2")).await.unwrap().unwrap().posts[0].voted);
+
+        // 举报去重 + 版主删除被举报楼层
+        let rid = store
+            .create_report(bob.id, "post", reply2_id, "垃圾广告", "看起来像广告")
+            .await
+            .unwrap();
+        assert!(matches!(
+            store
+                .create_report(bob.id, "post", reply2_id, "垃圾广告", "")
+                .await,
+            Err(WriteError::Conflict(_))
+        ));
+        assert!(store.create_report(bob.id, "post", 999_999, "其他", "").await.is_err());
+        assert_eq!(store.reports(50).await.unwrap().len(), 1);
+        store
+            .resolve_report(rid, alice.id, "resolved", true)
+            .await
+            .unwrap();
+        assert_eq!(store.reports(50).await.unwrap().len(), 0);
+        let after = store.discussion_for(did, Some("u1")).await.unwrap().unwrap();
+        assert!(after.posts.iter().all(|p| p.id != reply2_id));
+        assert_eq!(after.discussion.comment_count, after.posts.len() as i64);
+
+        // 被举报的是首楼时删除整个话题
+        let did2 = store
+            .create_discussion(alice.id, "被举报的话题", "正文", &[100])
+            .await
+            .unwrap();
+        let rid2 = store
+            .create_report(bob.id, "discussion", did2, "侵权抄袭", "")
+            .await
+            .unwrap();
+        store
+            .resolve_report(rid2, alice.id, "resolved", true)
+            .await
+            .unwrap();
+        assert!(store.discussion(did2).await.unwrap().is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

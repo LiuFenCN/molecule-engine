@@ -80,8 +80,18 @@ molecule-engine --config config.toml site new demo --domain demo.example.com --t
 | `PATCH /api/forum/discussions/:id/moderation` | 管理员/编辑置顶、锁定、最佳答案标记 |
 | `PATCH /api/forum/posts/:id` | 作者或版主编辑帖子（保存 Markdown 原文用于再次编辑） |
 | `DELETE /api/forum/posts/:id` | 作者或版主软删除回复（首楼需删除整个话题） |
+| `POST /api/forum/discussions/:id/vote` | 主题点赞 / 取消点赞（toggle，防重复），返回 `{voted, votes}` |
+| `POST /api/forum/posts/:id/vote` | 楼层点赞 / 取消点赞（toggle，防重复），返回 `{voted, votes}` |
+| `GET /api/forum/notifications?limit=` | 当前用户的通知列表与未读数 |
+| `POST /api/forum/notifications/:id/read` | 标记单条通知已读 |
+| `POST /api/forum/notifications/read-all` | 全部标为已读 |
+| `POST /api/forum/reports` | 举报话题或楼层（`target_type`: `discussion` / `post`；同目标未处理时重复举报返回 409） |
+| `GET /api/forum/reports` | 版主查看待处理举报队列（管理员/编辑） |
+| `POST /api/forum/reports/:id/resolve` | 版主处理举报：`action=resolved\|dismissed`，`delete_target=true` 时软删除目标并合并处理同目标举报 |
 
-写接口均要求同源会话 Cookie 与 `X-CSRF-Token` 请求头（双提交校验）；论坛账号复用引擎 `users.json` 账号（Argon2 密码哈希，新注册为 `subscriber` 角色），再通过 `forum_users.auth_user_id` 关联到独立论坛身份。**不会按用户名认领导入的历史作者**，避免新注册用户冒用 Flarum 原作者身份。`admin` / `editor` 角色拥有版主权限（置顶、锁定、最佳答案、删除/编辑他人内容）。
+写接口均要求同源会话 Cookie 与 `X-CSRF-Token` 请求头（双提交校验）；论坛账号复用引擎 `users.json` 账号（Argon2 密码哈希，新注册为 `subscriber` 角色），再通过 `forum_users.auth_user_id` 关联到独立论坛身份。**不会按用户名认领导入的历史作者**，避免新注册用户冒用 Flarum 原作者身份。`admin` / `editor` 角色拥有版主权限（置顶、锁定、最佳答案、删除/编辑他人内容、处理举报队列）。
+
+P2 互动说明：点赞状态按引擎账号记录，详情接口会按当前登录者回填主题与楼层的 `voted`；通知只发给已绑定引擎账号的论坛用户，发帖/回复解析正文中的 `@用户名` 或 `@昵称` 写入提及通知，回复话题时另通知话题作者（已被 @ 不重复通知，编辑不发新通知）；举报队列在被举报内容删除后自动结案，首楼被删则整帖隐藏。
 
 数据通过 CLI 从 Flarum 公开 JSON:API 导入（不修改原 Flarum 站点，不依赖其数据库）：
 

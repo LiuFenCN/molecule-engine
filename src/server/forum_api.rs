@@ -142,6 +142,7 @@ fn write_error(err: WriteError) -> axum::response::Response {
         WriteError::Forbidden(msg) => json_error(StatusCode::FORBIDDEN, &msg),
         WriteError::Locked => json_error(StatusCode::from_u16(423).unwrap(), &err.to_string()),
         WriteError::BadRequest(msg) => json_error(StatusCode::BAD_REQUEST, &msg),
+        WriteError::Conflict(msg) => json_error(StatusCode::CONFLICT, &msg),
         WriteError::Internal(msg) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &msg),
     }
 }
@@ -385,7 +386,12 @@ pub(super) async fn handle_forum_discussion(
     let Ok(id) = id_part.parse::<i64>() else {
         return json_error(StatusCode::BAD_REQUEST, "invalid discussion id");
     };
-    match store.discussion(id).await {
+    let viewer = resolve_actor(&state, &headers)
+        .await
+        .ok()
+        .flatten()
+        .map(|a| a.auth_id);
+    match store.discussion_for(id, viewer.as_deref()).await {
         Ok(Some(detail)) => Json(serde_json::json!({
             "ok": true,
             "discussion": detail.discussion,
@@ -607,6 +613,203 @@ pub(super) async fn handle_forum_moderate(
         .await
     {
         Ok(()) => Json(serde_json::json!({ "ok": true, "discussion_id": discussion_id })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+/* ---------------- 点赞 / 通知 / 举报（P2） ---------------- */
+
+pub(super) async fn handle_forum_vote_discussion(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(discussion_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid discussion id");
+    };
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store.toggle_discussion_vote(discussion_id, &actor.auth_id).await {
+        Ok((voted, votes)) => {
+            Json(serde_json::json!({ "ok": true, "voted": voted, "votes": votes })).into_response()
+        }
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_vote_post(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(post_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid post id");
+    };
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store.toggle_post_vote(post_id, &actor.auth_id).await {
+        Ok((voted, votes)) => {
+            Json(serde_json::json!({ "ok": true, "voted": voted, "votes": votes })).into_response()
+        }
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_notifications(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, false).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let limit = params
+        .get("limit")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(20);
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store.notifications(&actor.auth_id, limit).await {
+        Ok((items, unread_count)) => Json(serde_json::json!({
+            "ok": true,
+            "items": items,
+            "unread_count": unread_count,
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_notification_read(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(notification_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid notification id");
+    };
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store.mark_notification_read(&actor.auth_id, notification_id).await {
+        Ok(()) => Json(serde_json::json!({ "ok": true })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_notifications_read_all(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store.mark_all_notifications_read(&actor.auth_id).await {
+        Ok(()) => Json(serde_json::json!({ "ok": true })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_create_report(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let target_type = body_str(&body, "target_type").trim();
+    let Some(target_id) = body.get("target_id").and_then(|v| v.as_i64()) else {
+        return json_error(StatusCode::BAD_REQUEST, "缺少举报对象");
+    };
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store
+        .create_report(
+            actor.forum_user.id,
+            target_type,
+            target_id,
+            body_str(&body, "reason"),
+            body_str(&body, "detail"),
+        )
+        .await
+    {
+        Ok(id) => Json(serde_json::json!({ "ok": true, "id": id })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_reports(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, false).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    if !actor.role.can_moderate() {
+        return json_error(StatusCode::FORBIDDEN, "该操作需要管理员或编辑权限");
+    }
+    let limit = params
+        .get("limit")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(50);
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store.reports(limit).await {
+        Ok(items) => {
+            let total = items.len();
+            Json(serde_json::json!({ "ok": true, "items": items, "total": total })).into_response()
+        }
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_resolve_report(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    if !actor.role.can_moderate() {
+        return json_error(StatusCode::FORBIDDEN, "该操作需要管理员或编辑权限");
+    }
+    let Ok(report_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid report id");
+    };
+    let action = body_str(&body, "action").trim();
+    let delete_target = body
+        .get("delete_target")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store
+        .resolve_report(report_id, actor.forum_user.id, action, delete_target)
+        .await
+    {
+        Ok(()) => Json(serde_json::json!({ "ok": true, "id": report_id })).into_response(),
         Err(e) => write_error(e),
     }
 }

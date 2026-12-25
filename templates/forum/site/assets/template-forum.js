@@ -44,6 +44,9 @@
     me: null,
     currentDetail: null,
     currentDetailId: null,
+    unreadCount: 0,
+    notifications: [],
+    reports: [],
   };
 
   /* ---------------- 基础工具 ---------------- */
@@ -237,6 +240,18 @@
         node.textContent = (state.me.forum_user && (state.me.forum_user.display_name || state.me.forum_user.username)) || state.me.user.display_name || state.me.user.username;
       }
     });
+    document.querySelectorAll('[data-action="notifications"]').forEach(function (node) {
+      node.hidden = !authed;
+    });
+    const modUser = !!(authed && state.me.user && state.me.user.can_moderate);
+    document.querySelectorAll('[data-action="reports"]').forEach(function (node) {
+      node.hidden = !modUser;
+    });
+    if (authed) {
+      refreshUnread();
+    } else {
+      updateNotifBadge(0);
+    }
 
     const meAvatar = document.getElementById('me-avatar');
     const meName = document.getElementById('me-name');
@@ -293,6 +308,270 @@
       pEl.textContent = compactNumber(community.posts || 0);
     }
     uEl.textContent = compactNumber(community.users || 0);
+  }
+
+  /* ---------------- 点赞 / 通知 / 举报（P2） ---------------- */
+  function updateNotifBadge(count) {
+    state.unreadCount = Math.max(0, Number(count) || 0);
+    const text = state.unreadCount > 99 ? '99+' : String(state.unreadCount);
+    document.querySelectorAll('[data-notif-badge]').forEach(function (badge) {
+      badge.textContent = text;
+      badge.hidden = !state.unreadCount;
+    });
+  }
+
+  async function refreshUnread() {
+    if (!isAuthed()) {
+      updateNotifBadge(0);
+      return;
+    }
+    try {
+      const data = await api('/api/forum/notifications?limit=1');
+      updateNotifBadge(data.unread_count || 0);
+    } catch (e) { /* 通知拉取失败不影响主流程 */ }
+  }
+
+  function renderNotifications(box) {
+    clear(box);
+    const items = state.notifications || [];
+    const head = el('div', 'notif-head');
+    head.appendChild(el('span', 'muted small', items.length ? ('共 ' + items.length + ' 条通知') : ''));
+    if (items.length) {
+      const readAll = el('button', 'btn btn-ghost btn-sm', '全部标为已读');
+      readAll.type = 'button';
+      readAll.id = 'notif-read-all';
+      readAll.addEventListener('click', async function () {
+        readAll.disabled = true;
+        try {
+          await apiRequest('POST', '/api/forum/notifications/read-all', {});
+          state.notifications.forEach(function (n) { n.is_read = true; });
+          updateNotifBadge(0);
+          renderNotifications(box);
+          showToast('已全部标为已读');
+        } catch (e) {
+          readAll.disabled = false;
+          showToast(e.message || '操作失败', true);
+        }
+      });
+      head.appendChild(readAll);
+    }
+    box.appendChild(head);
+    if (!items.length) {
+      box.appendChild(el('div', 'state small', '暂时还没有通知。有人 @ 你或回复你的话题时会出现在这里。'));
+      return;
+    }
+    const list = el('div', 'notif-list');
+    items.forEach(function (n) {
+      const row = el('button', 'notif-item' + (n.is_read ? '' : ' is-unread'));
+      row.type = 'button';
+      const actorName = (n.actor && (n.actor.display_name || n.actor.username)) || '有人';
+      const msg = el('div', 'notif-msg');
+      msg.appendChild(el('strong', '', actorName));
+      msg.appendChild(document.createTextNode(' ' + (n.message || '')));
+      row.appendChild(msg);
+      const kindText = n.kind === 'mention' ? '@ 提及' : (n.kind === 'reply' ? '回复通知' : '通知');
+      row.appendChild(el('div', 'notif-meta', kindText + ' · ' + formatRelative(n.created_at)));
+      row.addEventListener('click', async function () {
+        try {
+          if (!n.is_read) {
+            await apiRequest('POST', '/api/forum/notifications/' + n.id + '/read', {});
+            n.is_read = true;
+            updateNotifBadge(state.unreadCount - 1);
+          }
+        } catch (e) { /* 已读失败不阻塞跳转 */ }
+        closeModal();
+        if (n.discussion_id) location.href = '/d/' + n.discussion_id;
+      });
+      list.appendChild(row);
+    });
+    box.appendChild(list);
+  }
+
+  async function openNotificationsModal() {
+    const box = el('div', 'notif-panel');
+    box.appendChild(el('div', 'state small', '正在加载通知…'));
+    openModal('通知中心', box);
+    try {
+      const data = await api('/api/forum/notifications?limit=30');
+      state.notifications = data.items || [];
+      updateNotifBadge(data.unread_count || 0);
+    } catch (e) {
+      clear(box);
+      box.appendChild(el('p', 'form-error', e.message || '通知加载失败'));
+      return;
+    }
+    renderNotifications(box);
+  }
+
+  function openReportModal(targetType, targetId, label) {
+    if (!isAuthed()) {
+      openAuthModal('login', '登录后才能举报内容');
+      return;
+    }
+    const form = el('form', 'modal-form');
+    const err = el('div', 'form-error');
+    err.hidden = true;
+    form.appendChild(err);
+    const select = el('select', 'form-input');
+    select.name = 'reason';
+    ['垃圾广告', '人身攻击 / 引战', '色情低俗', '侵权抄袭', '其他'].forEach(function (reason) {
+      const opt = document.createElement('option');
+      opt.value = reason;
+      opt.textContent = reason;
+      select.appendChild(opt);
+    });
+    form.appendChild(makeField('举报原因', select, '举报对象：' + (label || ('#' + targetId))));
+    const detail = makeTextarea('detail', '补充说明（可选）', '', 3);
+    detail.maxLength = 500;
+    form.appendChild(makeField('补充说明（可选）', detail));
+    const submit = modalFormButtons(form, '提交举报');
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      formError(form, '');
+      submit.disabled = true;
+      submit.textContent = '提交中…';
+      try {
+        await apiRequest('POST', '/api/forum/reports', {
+          target_type: targetType,
+          target_id: Number(targetId),
+          reason: select.value,
+          detail: detail.value.trim(),
+        });
+        closeModal();
+        showToast('举报已提交，等待版主处理');
+      } catch (e2) {
+        formError(form, e2.message || '提交失败');
+        submit.disabled = false;
+        submit.textContent = '提交举报';
+      }
+    });
+    openModal('举报内容', form);
+  }
+
+  function renderReports(box) {
+    clear(box);
+    const items = state.reports || [];
+    box.appendChild(el('div', 'muted small report-summary', items.length ? ('待处理 ' + items.length + ' 条举报') : ''));
+    if (!items.length) {
+      box.appendChild(el('div', 'state small', '当前没有待处理的举报。'));
+      return;
+    }
+    const list = el('div', 'report-list');
+    items.forEach(function (r) {
+      const card = el('div', 'report-item');
+      const head = el('div', 'report-head');
+      head.appendChild(el('strong', '', r.target_type === 'discussion' ? '话题举报' : '回复举报'));
+      head.appendChild(el('span', 'badge badge-lock', r.reason || '未说明'));
+      card.appendChild(head);
+      const link = el('a', 'report-target', r.target_title || ('#' + r.target_id));
+      link.href = '/d/' + (r.discussion_id || r.target_id);
+      link.target = '_blank';
+      link.rel = 'noopener';
+      card.appendChild(link);
+      if (r.target_excerpt) card.appendChild(el('p', 'report-excerpt', r.target_excerpt));
+      if (r.detail) card.appendChild(el('p', 'report-detail', '补充说明：' + r.detail));
+      const reporter = (r.reporter && (r.reporter.display_name || r.reporter.username)) || '匿名';
+      card.appendChild(el('div', 'report-meta', '举报人：' + reporter + ' · ' + formatRelative(r.created_at)));
+      const actions = el('div', 'report-actions');
+      const del = el('button', 'btn btn-danger btn-sm', '删除内容并处理');
+      del.type = 'button';
+      del.addEventListener('click', async function () {
+        del.disabled = true;
+        try {
+          await apiRequest('POST', '/api/forum/reports/' + r.id + '/resolve', { action: 'resolved', delete_target: true });
+          state.reports = state.reports.filter(function (x) { return x.id !== r.id; });
+          showToast('内容已删除，举报已处理');
+          renderReports(box);
+          if (state.currentDetailId && String(r.discussion_id || '') === String(state.currentDetailId)) {
+            await loadDetail(state.currentDetailId);
+          }
+        } catch (e) {
+          del.disabled = false;
+          showToast(e.message || '操作失败', true);
+        }
+      });
+      const ignore = el('button', 'btn btn-ghost btn-sm', '忽略举报');
+      ignore.type = 'button';
+      ignore.addEventListener('click', async function () {
+        ignore.disabled = true;
+        try {
+          await apiRequest('POST', '/api/forum/reports/' + r.id + '/resolve', { action: 'dismissed', delete_target: false });
+          state.reports = state.reports.filter(function (x) { return x.id !== r.id; });
+          showToast('已忽略该举报');
+          renderReports(box);
+        } catch (e) {
+          ignore.disabled = false;
+          showToast(e.message || '操作失败', true);
+        }
+      });
+      actions.appendChild(del);
+      actions.appendChild(ignore);
+      card.appendChild(actions);
+      list.appendChild(card);
+    });
+    box.appendChild(list);
+  }
+
+  async function openReportsModal() {
+    if (!canModerate()) {
+      showToast('需要版主权限', true);
+      return;
+    }
+    const box = el('div', 'report-panel');
+    box.appendChild(el('div', 'state small', '正在加载举报队列…'));
+    openModal('举报处理队列', box);
+    try {
+      const data = await api('/api/forum/reports?limit=50');
+      state.reports = data.items || [];
+    } catch (e) {
+      clear(box);
+      box.appendChild(el('p', 'form-error', e.message || '举报队列加载失败'));
+      return;
+    }
+    renderReports(box);
+  }
+
+  async function toggleDiscussionVote(id, btn) {
+    if (!isAuthed()) {
+      openAuthModal('login', '登录后即可点赞');
+      return;
+    }
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const res = await apiRequest('POST', '/api/forum/discussions/' + id + '/vote', {});
+      if (state.currentDetail && state.currentDetail.discussion) {
+        state.currentDetail.discussion.voted = !!res.voted;
+        state.currentDetail.discussion.votes = Number(res.votes) || 0;
+        renderTopicInfo(state.currentDetail.discussion);
+      }
+      btn.classList.toggle('is-voted', !!res.voted);
+      btn.textContent = (res.voted ? '♥ 已赞 ' : '♡ 赞 ') + (Number(res.votes) || 0);
+      btn.setAttribute('aria-pressed', res.voted ? 'true' : 'false');
+    } catch (e) {
+      showToast(e.message || '操作失败', true);
+    }
+    btn.disabled = false;
+  }
+
+  async function togglePostVote(post, btn) {
+    if (!isAuthed()) {
+      openAuthModal('login', '登录后即可点赞');
+      return;
+    }
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const res = await apiRequest('POST', '/api/forum/posts/' + post.id + '/vote', {});
+      post.voted = !!res.voted;
+      post.votes = Number(res.votes) || 0;
+      btn.classList.toggle('is-voted', !!res.voted);
+      btn.textContent = (res.voted ? '♥ 已赞 ' : '♡ 赞 ') + (Number(res.votes) || 0);
+      btn.setAttribute('aria-pressed', res.voted ? 'true' : 'false');
+    } catch (e) {
+      showToast(e.message || '操作失败', true);
+    }
+    btn.disabled = false;
   }
 
   /* ---------------- 弹窗 ---------------- */
@@ -998,7 +1277,11 @@
 
     const foot = el('div', 'post-foot');
     const meta = el('div', 'post-foot-meta');
-    meta.appendChild(el('span', '', '♥ ' + (Number(p.votes) || 0) + ' 赞'));
+    const postVoteBtn = el('button', 'vote-btn vote-btn-sm' + (p.voted ? ' is-voted' : ''), (p.voted ? '♥ 已赞 ' : '♡ 赞 ') + (Number(p.votes) || 0));
+    postVoteBtn.type = 'button';
+    postVoteBtn.setAttribute('aria-pressed', p.voted ? 'true' : 'false');
+    postVoteBtn.addEventListener('click', function () { togglePostVote(p, postVoteBtn); });
+    meta.appendChild(postVoteBtn);
     const exact = el('span', '', formatFull(p.created_at));
     if (exact.textContent) meta.appendChild(exact);
     if (p.updated_at) meta.appendChild(el('span', 'edited-mark', '已编辑'));
@@ -1010,7 +1293,8 @@
     const locked = !!d.is_locked;
     const canEdit = owner && (!locked || mod);
     const canDelete = !p.is_first && (owner || mod) && (!locked || mod);
-    if (canEdit || canDelete) {
+    const showReport = isAuthed() && !owner;
+    if (canEdit || canDelete || showReport) {
       const actions = el('div', 'post-actions');
       if (canEdit) {
         const editBtn = el('button', 'btn-mini', '编辑');
@@ -1030,6 +1314,14 @@
           });
         });
         actions.appendChild(delBtn);
+      }
+      if (showReport) {
+        const reportBtn = el('button', 'btn-mini btn-mini-muted', '举报');
+        reportBtn.type = 'button';
+        reportBtn.addEventListener('click', function () {
+          openReportModal('post', p.id, '#' + (p.number || index + 1) + ' 楼回复');
+        });
+        actions.appendChild(reportBtn);
       }
       foot.appendChild(actions);
     }
@@ -1069,14 +1361,15 @@
     const meId = currentForumUserId();
     const mod = canModerate();
     const owner = !!(meId && d.user && d.user.id === meId);
-    if (!owner && !mod) {
+    const canReport = isAuthed() && !owner;
+    if (!owner && !mod && !canReport) {
       topicActionsEl.hidden = true;
       return;
     }
     topicActionsEl.hidden = false;
     const title = el('div', 'card-title');
-    title.appendChild(el('span', '', mod ? '管理操作' : '话题操作'));
-    title.appendChild(el('span', 'card-title-en', mod ? 'MOD' : 'OWNER'));
+    title.appendChild(el('span', '', mod || owner ? (mod ? '管理操作' : '话题操作') : '话题反馈'));
+    title.appendChild(el('span', 'card-title-en', mod ? 'MOD' : (owner ? 'OWNER' : 'REPORT')));
     topicActionsEl.appendChild(title);
 
     const box = el('div', 'topic-action-list');
@@ -1112,6 +1405,9 @@
           location.href = '/';
         });
       });
+    }
+    if (canReport) {
+      addBtn('举报话题', '', function () { openReportModal('discussion', d.id, d.title || ('#' + d.id)); });
     }
     topicActionsEl.appendChild(box);
   }
@@ -1238,7 +1534,11 @@
       meta.appendChild(el('span', 'author', (d.user && (d.user.display_name || d.user.username)) || '匿名同好'));
       meta.appendChild(timeEl(d.created_at, '发布于 '));
       if (d.comment_count) meta.appendChild(el('span', '', '· ' + d.comment_count + ' 条回复'));
-      if (d.votes) meta.appendChild(el('span', '', '· ' + d.votes + ' 赞'));
+      const topicVoteBtn = el('button', 'vote-btn' + (d.voted ? ' is-voted' : ''), (d.voted ? '♥ 已赞 ' : '♡ 赞 ') + (Number(d.votes) || 0));
+      topicVoteBtn.type = 'button';
+      topicVoteBtn.setAttribute('aria-pressed', d.voted ? 'true' : 'false');
+      topicVoteBtn.addEventListener('click', function () { toggleDiscussionVote(d.id, topicVoteBtn); });
+      meta.appendChild(topicVoteBtn);
       topicCardEl.appendChild(meta);
 
       if (d.excerpt) topicCardEl.appendChild(el('p', 'topic-excerpt', d.excerpt));
@@ -1304,6 +1604,16 @@
         const pre = state.activeTag !== null && findIsLeaf(state.activeTag) ? state.activeTag : 0;
         openComposerModal(pre);
       }
+    } else if (action === 'notifications') {
+      ev.preventDefault();
+      if (!isAuthed()) {
+        openAuthModal('login', '登录后查看通知');
+      } else {
+        openNotificationsModal();
+      }
+    } else if (action === 'reports') {
+      ev.preventDefault();
+      openReportsModal();
     }
   });
 
