@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { width:100%; height:100%; overflow:hidden; background:transparent; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; }
+.card { width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.4); padding:10px; }
+</style>
+</head>
+<body>
+<div class="card">
+
+  <div style="width:100%;height:100%;padding:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+    <label style="font-size:13px;cursor:pointer;background:rgba(255,255,255,.2);padding:6px 12px;border-radius:4px;">
+      选择图片
+      <input type="file" id="img-input" accept="image/*" style="display:none;">
+    </label>
+    <div id="img-info" style="font-size:12px;margin-top:8px;opacity:.85;text-align:center;"></div>
+    <a id="img-download" style="display:none;font-size:12px;margin-top:6px;color:#fff;text-decoration:underline;">下载 WebP</a>
+  </div>
+  <script>
+    const input = document.getElementById('img-input');
+    const info = document.getElementById('img-info');
+    const download = document.getElementById('img-download');
+    input.onchange = ()=>{
+      const file = input.files[0];
+      if(!file) return;
+      const img = new Image();
+      img.onload = ()=>{
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width; canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img,0,0);
+        canvas.toBlob(blob=>{
+          const url = URL.createObjectURL(blob);
+          download.href = url;
+          download.download = 'converted.webp';
+          download.style.display = 'inline';
+          info.textContent = file.name + ' -> WebP';
+        }, 'image/webp', 0.85);
+      };
+      const reader = new FileReader();
+      reader.onload = e=> img.src = e.target.result;
+      reader.readAsDataURL(file);
+    };
+  </script>
+
+</div>
+</body>
+</html>

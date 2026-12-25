@@ -1,0 +1,196 @@
+# ---- Rust 构建产物 ----
+/target
+**/*.rs.bk
+
+# ---- Node / 前端 ----
+node_modules/
+frontend/dist/
+frontend/.next/
+.next/
+.vite/
+*.tsbuildinfo
+# Vite 临时配置快照（构建时生成，非源码）
+frontend/vite.config.ts.timestamp-*.mjs
+
+# ---- 构建产物 ----
+/dist/
+/build/
+/out/
+# 历史 Vite 构建产物堆积（44 个 index-*.js，约 36MB），由 npm run build 重新生成
+/public/assets/
+# 例外：第三方导航页静态资源是运行时依赖，不是构建产物
+!/public/navcathi/dist/
+
+# ---- 运行时数据（含用户信息与密码哈希，体积可达数十 GB）----
+/data/
+/exports/
+*.db
+*.sqlite
+*.sqlite3
+
+# ---- 敏感凭据 ----
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+secrets.toml
+
+# ---- 备份与临时文件 ----
+*.bak
+*.bak[0-9]
+*.bak[0-9][0-9]
+# 时间戳备份（all.json.bak-pre-settingsfix-20260903-195448 之类）
+*.bak-*
+*.bak.*
+*.orig
+*.tmp
+
+# ---- 一次性调试脚本及其产物 ----
+_tmp_*
+fix_*.py
+inspect_*.js
+inspect_*.py
+capture_*.js
+capture_final.js
+check_*.py
+patch_*.py
+patch_*.js
+investigate*.js
+investigate*.py
+dump_requests.js
+find_404_files.py
+find_component_load.js
+find_static_refs.py
+build_plugins.js
+create_plugins.js
+create_icons.js
+response.json
+stdout*.txt
+stderr*.txt
+rg_*.txt
+test_bundle.js
+_dbg_*.png
+
+# ---- 真实浏览器验证（puppeteer + Edge）----
+# 脚本和截图长期保留（钉死居中/翻页真渲染），但 puppeteer-core 依赖本地装
+_real_browser_verify/node_modules/
+_real_browser_verify/package-lock.json
+
+# ---- 临时探测目录（壁纸源可达性/标签统计等一次性脚本）----
+.tmp_probe/
+/tmp_probe/
+
+# ---- 历史一次性诊断脚本（_dbg_/_diag_/_check_ 等，均带下划线前缀）----
+# 注意：不能写 `_*.mjs` 全通配 —— 会连带忽略掉需要入库的验证脚本
+# （如 _dedup_verify.mjs / _navfix_verify.mjs / _real_browser_verify/ 下的）。
+# 故只列前缀明确的诊断类前缀。
+_dbg_*.mjs
+_diag_*.mjs
+_debug_*.mjs
+_check_*.mjs
+_dock_*.mjs
+_icon_*.mjs
+_import_*.mjs
+_navfix_*.mjs
+_dedup_*.mjs
+responsive_err*.log
+responsive_result*.json
+_proc.txt
+
+# ---- 批量删除前的清单存档（target/debug 清理等）----
+_backup_manifests/
+
+# ---- 未归类的临时 .cjs / 一次性探测脚本 ----
+_real_browser_verify/_*.cjs
+_real_browser_verify/_dbg2.mjs
+_real_browser_verify/_inspect_*.mjs
+_real_browser_verify/_pager_*.mjs
+_real_browser_verify/_phone_*.mjs
+_real_browser_verify/_store_diag.mjs
+_real_browser_verify/_tab_dom.mjs
+_real_browser_verify/_recon_nav.mjs
+_real_browser_verify/_reimport_full.mjs
+_real_browser_verify/_render_pages.mjs
+_real_browser_verify/_rebuild_check.mjs
+_real_browser_verify/_revert_check.mjs
+_real_browser_verify/_uncat_verify.mjs
+_real_browser_verify/_responsive_check.mjs
+# 验证截图（puppeteer 输出，累计 ~40MB；需要时重跑脚本即可再生成）
+_real_browser_verify/shots*/
+# 历史一次性验证（_v_0908~_v_0911 按日期归档的回归脚本，已跑完不再复用）
+_real_browser_verify/_v_0*.mjs
+_real_browser_verify/_v_a*.mjs
+_real_browser_verify/_v_f*.mjs
+_real_browser_verify/_test_bookmarks.html
+
+# ---- 日志 ----
+*.log
+logs/
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# ---- AI 工具本地会话状态 ----
+.qoder/
+.trae/
+.workbuddy/
+
+# ---- 部署时生成的预压缩文件（打包脚本临时产物，不入库）----
+*.gz
+
+# ---- 验收脚本运行产物（2026-10-06 清理时补，防止再次堆积 76MB 截图）----
+_real_browser_verify/shots_*/
+_real_browser_verify/.edge-profile/
+_real_browser_verify/screenshots/
+_real_browser_verify/*_result*.json
+_real_browser_verify/responsive_*.log
+
+# ---- 一次性 curl 抓取样本（接口验证用，用完即删）----
+/a[0-9].json
+/f[0-9].json
+/g[0-9].json
+/h[0-9].json
+/anime_on.json
+/hd.json
+/hd_on.json
+
+# ---- Python 字节码 ----
+__pycache__/
+*.pyc
+
+# ---- 废弃的前端产物目录（现役是 frontend/dist）----
+/dist/
+frontend/dist_old_*/
+frontend/dist_prev_*/
+# 历史截图归档（一次性产物）
+/shots_v*/
+
+# 资源优化前的原始大文件备份（char_tex 4096² PNG 等，确认效果后可删）
+/_asset_backups/
+
+# ---- 开源仓库排除：个人配置 / 本机工作文件（只留本地，不进版本库）----
+/config.toml
+*.code-workspace
+/修复报告_*.md
+/build_release.bat
+/start_nav_server.bat
+/_real_browser_verify/
+/_jsdom_verify/
+/test-results/
+/deploy/
+# ---- 端到端验证截图（本地一次性产物，不入库）----
+/e2e/shots/
+/frontend/e2e/shots/
+# ---- 开源仓库排除：个人收款码 / 站点私有内容 / 来源未确认的角色模型 ----
+/public/navcathi/app/alipay-qr.png
+/public/navcathi/app/alipay-redpacket.jpg
+/public/navcathi/app/appreciate-qr.png
+/public/navcathi/app/wechat-pay.png
+/public/navcathi/index/
+/frontend/public/assets/character.glb
+/frontend/public/assets/char_tex*.webp

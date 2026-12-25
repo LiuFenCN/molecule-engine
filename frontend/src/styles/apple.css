@@ -1,0 +1,360 @@
+/* ==========================================================================
+   Apple 设计层（2026-12-18）
+   --------------------------------------------------------------------------
+   目标：把导航站收敛到 Apple HIG 的四条主干上，而不是继续堆装饰。
+     1) Clarity（清晰）—— 统一的字阶与行高，大字号收紧字距、表格数字等宽；
+     2) Deference（退让）—— 界面让位于壁纸/内容：材质半透、分隔线是发丝线、
+        阴影只在真正浮起的层面出现，取消扫光/回弹这类"抢戏"动效；
+     3) Depth（层次）—— 三种材质厚度（thin / regular / thick）构成前后关系，
+        而不是每块面板各自调一个透明度；
+     4) Consistency（一致）—— 圆角、间距、动效曲线、命中区尺寸全部走变量。
+
+   颜色语义：沿用 Apple 系统色（label / separator / systemBlue），
+   深色模式用同一套语义取反，组件不需要判断日夜。
+
+   ⚠️ 约定：本文件只提供"设计原语"（tokens + 少量类），不写业务选择器。
+      组件通过 class + CSS 变量消费，避免再次出现"每个面板一套魔法数字"。
+   ========================================================================== */
+
+:root {
+  /* ---------- 字体 ---------- */
+  --ap-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display',
+    'Helvetica Neue', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC',
+    system-ui, sans-serif;
+  --ap-font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* ---------- 字阶（对应 HIG Dynamic Type 的桌面档） ---------- */
+  --ap-text-large-title: 34px;
+  --ap-text-title1: 28px;
+  --ap-text-title2: 22px;
+  --ap-text-title3: 20px;
+  --ap-text-headline: 15px;
+  --ap-text-body: 15px;
+  --ap-text-callout: 14px;
+  --ap-text-subhead: 13px;
+  --ap-text-footnote: 12px;
+  --ap-text-caption: 11px;
+
+  /* ---------- 色彩语义（浅色） ---------- */
+  --ap-blue: #0071e3;
+  --ap-label: #1d1d1f;
+  --ap-label-2: rgba(0, 0, 0, 0.6);
+  --ap-label-3: rgba(0, 0, 0, 0.38);
+  --ap-label-4: rgba(0, 0, 0, 0.22);
+  --ap-separator: rgba(60, 60, 67, 0.16);
+  --ap-fill: rgba(120, 120, 128, 0.12);
+  --ap-fill-2: rgba(120, 120, 128, 0.08);
+  --ap-tint: rgba(0, 113, 227, 0.14);
+  --ap-focus-ring: rgba(0, 113, 227, 0.42);
+
+  /* ---------- 材质（三层厚度） ---------- */
+  /* 壁纸之上用这些值；深色模式在 html.dark 里整组取反 */
+  --ap-material-thin: rgba(255, 255, 255, 0.34);
+  --ap-material: rgba(255, 255, 255, 0.62);
+  --ap-material-thick: rgba(252, 252, 253, 0.82);
+  --ap-material-blur: blur(30px) saturate(180%);
+  /* 发丝描边：0.5px 内描边比 1px border 更接近 Apple 的分隔线观感 */
+  --ap-hairline: inset 0 0 0 0.5px rgba(255, 255, 255, 0.55);
+  --ap-hairline-dark: inset 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  --ap-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.6);
+
+  /* ---------- 浮层层级（只在弹窗/菜单/dock 用） ---------- */
+  --ap-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 16px rgba(0, 0, 0, 0.06);
+  --ap-shadow-2: 0 2px 6px rgba(0, 0, 0, 0.06), 0 16px 40px rgba(0, 0, 0, 0.14);
+  --ap-shadow-3: 0 4px 12px rgba(0, 0, 0, 0.08), 0 28px 70px rgba(0, 0, 0, 0.22);
+
+  /* ---------- 圆角阶梯（8 的倍数附近，贴合连续圆角观感） ---------- */
+  --ap-radius-xs: 6px;
+  --ap-radius-sm: 10px;
+  --ap-radius-md: 12px;
+  --ap-radius-lg: 16px;
+  --ap-radius-xl: 22px;
+  --ap-radius-2xl: 28px;
+
+  /* ---------- 间距（8pt 网格） ---------- */
+  --ap-space-1: 4px;
+  --ap-space-2: 8px;
+  --ap-space-3: 12px;
+  --ap-space-4: 16px;
+  --ap-space-5: 24px;
+  --ap-space-6: 32px;
+  --ap-space-7: 48px;
+
+  /* ---------- 动效：Apple 的"进快出慢" ---------- */
+  --ap-ease-enter: cubic-bezier(0.32, 0.72, 0, 1);   /* 位移/展开 */
+  --ap-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ap-ease-soft: cubic-bezier(0.25, 0.8, 0.35, 1);  /* 颜色/透明度 */
+  --ap-dur-1: 140ms;
+  --ap-dur-2: 240ms;
+  --ap-dur-3: 420ms;
+
+  /* ---------- 命中区（HIG 最小 44×44） ---------- */
+  --ap-hit: 44px;
+}
+
+html.dark {
+  --ap-blue: #0a84ff;
+  --ap-label: #f5f5f7;
+  --ap-label-2: rgba(235, 235, 245, 0.6);
+  --ap-label-3: rgba(235, 235, 245, 0.38);
+  --ap-label-4: rgba(235, 235, 245, 0.2);
+  --ap-separator: rgba(84, 84, 88, 0.55);
+  --ap-fill: rgba(120, 120, 128, 0.24);
+  --ap-fill-2: rgba(120, 120, 128, 0.16);
+  --ap-tint: rgba(10, 132, 255, 0.22);
+  --ap-focus-ring: rgba(10, 132, 255, 0.55);
+
+  --ap-material-thin: rgba(28, 28, 30, 0.34);
+  --ap-material: rgba(28, 28, 30, 0.56);
+  --ap-material-thick: rgba(30, 30, 32, 0.78);
+  --ap-hairline: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+  --ap-hairline-dark: inset 0 0 0 0.5px rgba(0, 0, 0, 0.4);
+  --ap-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.1);
+
+  --ap-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.34), 0 6px 18px rgba(0, 0, 0, 0.32);
+  --ap-shadow-2: 0 2px 8px rgba(0, 0, 0, 0.4), 0 18px 44px rgba(0, 0, 0, 0.46);
+  --ap-shadow-3: 0 4px 14px rgba(0, 0, 0, 0.5), 0 30px 74px rgba(0, 0, 0, 0.6);
+}
+
+/* ==========================================================================
+   材质原语
+   ========================================================================== */
+
+.ap-material-thin,
+.ap-material,
+.ap-material-thick {
+  -webkit-backdrop-filter: var(--ap-material-blur);
+  backdrop-filter: var(--ap-material-blur);
+}
+
+.ap-material-thin {
+  background: var(--ap-material-thin);
+  box-shadow: var(--ap-hairline), var(--ap-specular);
+}
+
+.ap-material {
+  background: var(--ap-material);
+  box-shadow: var(--ap-hairline), var(--ap-specular), var(--ap-shadow-1);
+}
+
+.ap-material-thick {
+  background: var(--ap-material-thick);
+  box-shadow: var(--ap-hairline), var(--ap-specular), var(--ap-shadow-2);
+}
+
+/* 发丝分隔线：给容器加在底部/右侧，比 1px 实线更"退让" */
+.ap-hairline-b {
+  box-shadow: inset 0 -0.5px 0 var(--ap-separator);
+}
+.ap-hairline-t {
+  box-shadow: inset 0 0.5px 0 var(--ap-separator);
+}
+.ap-hairline-r {
+  box-shadow: inset -0.5px 0 0 var(--ap-separator);
+}
+
+/* ==========================================================================
+   文字原语
+   ========================================================================== */
+
+.ap-display {
+  font-family: var(--ap-font);
+  font-weight: 300;
+  letter-spacing: -0.022em;
+  /* 时钟数字必须等宽，否则每秒跳动的宽度变化会让整行左右发抖 */
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1, 'lnum' 1;
+}
+
+.ap-title {
+  font-family: var(--ap-font);
+  font-size: var(--ap-text-title2);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+
+.ap-title-3 {
+  font-family: var(--ap-font);
+  font-size: var(--ap-text-title3);
+  font-weight: 600;
+  letter-spacing: -0.008em;
+}
+
+.ap-headline {
+  font-family: var(--ap-font);
+  font-size: var(--ap-text-headline);
+  font-weight: 600;
+  letter-spacing: -0.004em;
+}
+
+.ap-body {
+  font-family: var(--ap-font);
+  font-size: var(--ap-text-body);
+  line-height: 1.45;
+}
+
+/* 图标下的站点名：小字号 + 中性字重，靠对比度而不是加粗来读清楚 */
+.ap-caption {
+  font-family: var(--ap-font);
+  font-size: var(--ap-text-footnote);
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: 0.002em;
+}
+
+.ap-caption-2 {
+  font-family: var(--ap-font);
+  font-size: var(--ap-text-caption);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.006em;
+}
+
+/* 分组标题：Apple 的「Section Header」是 11px、次级色、不加大写转换 */
+.ap-section-title {
+  font-family: var(--ap-font);
+  font-size: var(--ap-text-caption);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--ap-label-3);
+}
+
+.ap-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* ==========================================================================
+   交互原语
+   ========================================================================== */
+
+/* 键盘可见焦点：只在键盘操作时出现，鼠标点击不画环 */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--ap-focus-ring);
+  outline-offset: 2px;
+}
+
+/* 按压反馈：Apple 用"压下去"而不是"放大"，且只在有指针设备时启用 */
+@media (hover: hover) and (pointer: fine) {
+  .ap-press {
+    transition: transform var(--ap-dur-1) var(--ap-ease-soft),
+      background-color var(--ap-dur-1) var(--ap-ease-soft),
+      box-shadow var(--ap-dur-1) var(--ap-ease-soft);
+  }
+  .ap-press:active {
+    transform: scale(0.97);
+  }
+  .ap-lift {
+    transition: transform var(--ap-dur-2) var(--ap-ease-enter),
+      box-shadow var(--ap-dur-2) var(--ap-ease-soft);
+  }
+  .ap-lift:hover {
+    transform: translateY(-1px);
+  }
+}
+
+/* 细滚动条（与设置面板/下拉同源，不出现系统粗条） */
+.ap-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ap-label-4) transparent;
+}
+.ap-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.ap-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.ap-scroll::-webkit-scrollbar-thumb {
+  background: var(--ap-label-4);
+  border-radius: 3px;
+}
+
+/* 站点图标底板：Apple 的 app 图标是"连续圆角 + 极细高光"，
+   不要 sweep 扫光。这里只做顶部 0.5px 高光 + 悬停轻微提亮。 */
+.ap-tile {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  transition: transform var(--ap-dur-2) var(--ap-ease-enter),
+    box-shadow var(--ap-dur-2) var(--ap-ease-soft),
+    filter var(--ap-dur-2) var(--ap-ease-soft);
+}
+.ap-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.35),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ap-tile:hover {
+    transform: translateY(-2px);
+    filter: brightness(1.04);
+    box-shadow: var(--ap-shadow-1);
+  }
+}
+.ap-tile:active {
+  transform: scale(0.98);
+}
+
+/* 胶囊按钮（工具条上的"编辑布局""完成"等） */
+.ap-capsule {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: var(--ap-text-subhead);
+  font-weight: 500;
+  letter-spacing: -0.002em;
+  -webkit-backdrop-filter: var(--ap-material-blur);
+  backdrop-filter: var(--ap-material-blur);
+  background: var(--ap-material);
+  box-shadow: var(--ap-hairline), var(--ap-specular), var(--ap-shadow-1);
+  transition: background-color var(--ap-dur-1) var(--ap-ease-soft),
+    transform var(--ap-dur-1) var(--ap-ease-soft);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ap-capsule:hover {
+    filter: brightness(1.05);
+  }
+}
+.ap-capsule:active {
+  transform: scale(0.97);
+}
+
+/* 开关式图标按钮（日夜切换等）：44px 命中区，选中态用 accent 实心 */
+.ap-segment {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  color: var(--ap-label-2);
+  transition: background-color var(--ap-dur-1) var(--ap-ease-soft),
+    color var(--ap-dur-1) var(--ap-ease-soft);
+}
+.ap-segment[aria-pressed='true'] {
+  background: var(--ap-blue);
+  color: #fff;
+}
+
+/* 减少动态效果：全站降级为瞬时（Apple 同样把 reduce motion 当硬约束） */
+@media (prefers-reduced-motion: reduce) {
+  .ap-press,
+  .ap-lift,
+  .ap-tile,
+  .ap-capsule {
+    transition: none !important;
+  }
+  .ap-tile:hover,
+  .ap-lift:hover {
+    transform: none !important;
+  }
+}

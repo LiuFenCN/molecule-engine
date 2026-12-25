@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { width:100%; height:100%; overflow:hidden; background:transparent; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; }
+.card { width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.4); padding:10px; }
+</style>
+</head>
+<body>
+<div class="card">
+
+  <div style="width:100%;height:100%;padding:10px;overflow:hidden;">
+    <div style="font-size:14px;font-weight:600;margin-bottom:8px;">实时热搜</div>
+    <div id="hot-list" style="font-size:13px;line-height:1.8;opacity:.95;overflow:hidden;"></div>
+  </div>
+  <script>
+    const hotApis = [
+      '/api/hot-search',
+      'https://weibo.com/ajax/side/hotSearch'
+    ];
+    function render(list){
+      const arr = Array.isArray(list) ? list.slice(0,8) : [];
+      document.getElementById('hot-list').innerHTML = arr.map((item,i)=>{
+        const title = typeof item === 'string' ? item : (item.title || item.keyword || item.word || '');
+        return '<div>' + (i+1) + '. ' + title + '</div>';
+      }).join('') || '<div>暂无数据</div>';
+    }
+    fetch(hotApis[0]).then(r=>r.json()).then(d=>{
+      const list = d.data || d.list || (d.data && d.data.realtime) || d;
+      render(list);
+    }).catch(()=>{
+      render(['OpenAI 发布新模型', 'DeepSeek 更新', '国足晋级', '新能源车市', '端午假期安排', '高考倒计时', 'SpaceX 发射', '国产芯片']);
+    });
+  </script>
+
+</div>
+</body>
+</html>

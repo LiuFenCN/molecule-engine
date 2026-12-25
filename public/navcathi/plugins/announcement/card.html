@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { width:100%; height:100%; overflow:hidden; background:transparent; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; }
+.card { width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.4); padding:10px; }
+</style>
+</head>
+<body>
+<div class="card">
+
+  <div style="width:100%;height:100%;padding:10px;display:flex;flex-direction:column;justify-content:center;">
+    <div style="font-size:14px;font-weight:600;margin-bottom:6px;">公告</div>
+    <div id="ann-text" style="font-size:13px;line-height:1.6;opacity:.95;word-break:break-all;">欢迎使用六分的导航页</div>
+  </div>
+  <script>
+    try {
+      const params = new URLSearchParams(location.search);
+      const appData = JSON.parse(params.get('appData') || '{}');
+      const text = appData.content || '欢迎使用六分的导航页';
+      document.getElementById('ann-text').textContent = text;
+    } catch(e) {}
+  </script>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { width:100%; height:100%; overflow:hidden; background:transparent; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; }
+.card { width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.4); padding:10px; }
+</style>
+</head>
+<body>
+<div class="card">
+
+  <div id="pomo-time" style="font-size:42px;font-weight:700;">25:00</div>
+  <div style="display:flex;gap:10px;margin-top:10px;">
+    <button id="pomo-start" style="border:none;border-radius:4px;padding:6px 14px;background:rgba(255,255,255,.25);color:#fff;cursor:pointer;">开始</button>
+    <button id="pomo-reset" style="border:none;border-radius:4px;padding:6px 14px;background:rgba(255,255,255,.25);color:#fff;cursor:pointer;">重置</button>
+  </div>
+  <script>
+    let total = 25*60, left = total, timer = null, running = false;
+    const el = document.getElementById('pomo-time');
+    function fmt(s){ return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
+    function update(){ el.textContent = fmt(left); }
+    document.getElementById('pomo-start').onclick = ()=>{
+      if(running){ clearInterval(timer); running=false; document.getElementById('pomo-start').textContent='开始'; }
+      else { running=true; document.getElementById('pomo-start').textContent='暂停'; timer=setInterval(()=>{ if(left>0){left--;update();}else{clearInterval(timer);running=false;document.getElementById('pomo-start').textContent='开始';} },1000); }
+    };
+    document.getElementById('pomo-reset').onclick = ()=>{ clearInterval(timer); running=false; left=total; update(); document.getElementById('pomo-start').textContent='开始'; };
+  </script>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,1142 @@
+// 由 src/server/mod.rs 拆分而来：admin 模块。
+// 通过 use super::* 复用父模块的类型、常量和导入。
+use super::*;
+
+
+// ============================================================================
+// Admin handlers (placeholder implementations)
+// ============================================================================
+
+pub(super) async fn handle_admin_posts(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let content_dir = state.posts_dir(&host_of(&headers));
+    let mut items = Vec::new();
+
+    if let Ok(entries) = std::fs::read_dir(content_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().map_or(false, |e| e == "md") {
+                if let Ok(content) = std::fs::read_to_string(&path) {
+                    let title = content.lines()
+                        .find(|l| l.starts_with("title:"))
+                        .and_then(|l| l.splitn(2, ':').nth(1))
+                        .map(|s| s.trim().trim_matches('"').trim_matches('\'').to_string())
+                        .unwrap_or_else(|| path.file_stem().unwrap_or_default().to_string_lossy().to_string());
+
+                    let date = content.lines()
+                        .find(|l| l.starts_with("date:"))
+                        .and_then(|l| l.splitn(2, ':').nth(1))
+                        .map(|s| s.trim().to_string())
+                        .unwrap_or_default();
+
+                    let slug = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+
+                    items.push(serde_json::json!({
+                        "slug": slug,
+                        "title": title,
+                        "date": date,
+                        "status": "published",
+                    }));
+                }
+            }
+        }
+    }
+
+    items.sort_by(|a, b| b["date"].as_str().unwrap_or("").cmp(a["date"].as_str().unwrap_or("")));
+    let item_count = items.len();
+    Json(serde_json::json!({"items": items, "categories": [], "item_count": item_count}))
+}
+
+
+
+pub(super) async fn handle_post_load(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> impl IntoResponse {
+    let posts_dir = state.posts_dir(&host_of(&headers));
+    let slug = params.get("slug").map(|s| s.as_str()).unwrap_or("");
+    if slug.is_empty() {
+        return Json(serde_json::json!({"ok": false, "error": "slug required"})).into_response();
+    }
+    let file_path = match crate::fs_util::safe_child(&posts_dir, &format!("{}.md", slug)) {
+        Some(p) => p,
+        None => return Json(serde_json::json!({"ok": false, "error": "非法的 slug"})).into_response(),
+    };
+    if let Ok(content) = std::fs::read_to_string(&file_path) {
+        let title = content.lines()
+            .find(|l| l.starts_with("title:"))
+            .and_then(|l| l.splitn(2, ':').nth(1))
+            .map(|s| s.trim().trim_matches('"').trim_matches('\'').to_string())
+            .unwrap_or_else(|| slug.to_string());
+
+        let date = content.lines()
+            .find(|l| l.starts_with("date:"))
+            .and_then(|l| l.splitn(2, ':').nth(1))
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+
+        let tags: Vec<String> = content.lines()
+            .find(|l| l.starts_with("tags:"))
+            .and_then(|l| l.splitn(2, ':').nth(1))
+            .map(|s| s.trim().trim_matches('[').trim_matches(']').split(',').map(|t| t.trim().trim_matches('"').trim_matches('\'').to_string()).filter(|t| !t.is_empty()).collect())
+            .unwrap_or_default();
+
+        let excerpt = content.lines()
+            .find(|l| l.starts_with("excerpt:"))
+            .and_then(|l| l.splitn(2, ':').nth(1))
+            .map(|s| s.trim().trim_matches('"').trim_matches('\'').to_string())
+            .unwrap_or_default();
+
+        let cover = content.lines()
+            .find(|l| l.starts_with("cover:"))
+            .and_then(|l| l.splitn(2, ':').nth(1))
+            .map(|s| s.trim().trim_matches('"').trim_matches('\'').to_string())
+            .unwrap_or_default();
+
+        Json(serde_json::json!({
+            "ok": true,
+            "slug": slug,
+            "title": title,
+            "date": date,
+            "tags": tags,
+            "excerpt": excerpt,
+            "cover": cover,
+            "content": content,
+        })).into_response()
+    } else {
+        Json(serde_json::json!({"ok": false, "error": "Post not found"})).into_response()
+    }
+}
+
+
+
+pub(super) async fn handle_admin_backup(
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    match state.backup_service.list_backups() {
+        Ok(backups) => Json(serde_json::json!({"backups": backups})),
+        Err(e) => Json(serde_json::json!({"backups": [], "error": e.to_string()})),
+    }
+}
+
+
+
+pub(super) async fn handle_admin_stats(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let content_dir = state.posts_dir(&host_of(&headers));
+    let post_count = if let Ok(entries) = std::fs::read_dir(content_dir) {
+        entries.flatten().filter(|e| e.path().extension().map_or(false, |ext| ext == "md")).count()
+    } else {
+        0
+    };
+
+    let gallery_images = state.gallery_store(&host_of(&headers)).get_all_images().await;
+    let gallery_count = gallery_images.len();
+
+    let games = state.collection_store(&host_of(&headers), "games").get_all_items().await;
+    let games_count = games.len();
+
+    let users_count = state.user_store.list_users().await.len();
+
+    let comments = state.comment_store(&host_of(&headers)).get_all_comments().await;
+    let comments_count = comments.len();
+
+    let site_stats = state.stats_store(&host_of(&headers)).get_stats().await;
+    let today_stats = state.stats_store(&host_of(&headers)).get_today_stats().await;
+
+    Json(serde_json::json!({
+        "total_posts": post_count,
+        "total_gallery_images": gallery_count,
+        "total_games": games_count,
+        "total_users": users_count,
+        "total_views": site_stats.total_page_views,
+        "total_visitors": site_stats.total_unique_visitors,
+        "total_comments": comments_count,
+        "today_views": today_stats.page_views,
+        "today_visitors": today_stats.unique_visitors,
+        "daily_stats": site_stats.daily_stats,
+        "top_pages": site_stats.top_pages,
+        "device_stats": site_stats.device_stats,
+        "browser_stats": site_stats.browser_stats,
+        "os_stats": site_stats.os_stats,
+        "referrer_stats": site_stats.referrer_stats,
+    }))
+}
+
+
+
+pub(super) async fn handle_admin_settings_json(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let file_path = std::path::PathBuf::from("config.toml");
+    match std::fs::read_to_string(&file_path) {
+        Ok(content) => {
+            let parsed: Result<toml::Value, _> = toml::from_str(&content);
+            match parsed {
+                Ok(value) => {
+                    let mut settings = flatten_settings(&value);
+                    // 多站点模式下，`site.*` 展示并编辑「当前管理站点」的元信息（而非全局 [site]）。
+                    if !state.config.sites.is_empty() {
+                        let host = host_of(&headers);
+                        let site = state.resolve_site(&host);
+                        apply_site_settings_overlay(&mut settings, site);
+                    }
+                    // 脱敏：SMTP 密码由环境变量注入，绝不下发到前端
+                    settings.insert(
+                        "smtp.password".to_string(),
+                        serde_json::Value::String(String::new()),
+                    );
+                    Json(serde_json::json!({"ok": true, "settings": settings})).into_response()
+                }
+                Err(e) => {
+                    Json(serde_json::json!({"ok": false, "error": format!("解析失败: {}", e)})).into_response()
+                }
+            }
+        }
+        Err(_) => {
+            Json(serde_json::json!({"ok": false, "error": "config.toml not found"})).into_response()
+        }
+    }
+}
+
+/// 把解析后的 config.toml 摊平成 `a.b.c -> 值` 的一层设置表（前端设置页按前缀分区展示）。
+pub(super) fn flatten_settings(value: &toml::Value) -> serde_json::Map<String, serde_json::Value> {
+    fn flatten(prefix: &str, value: &toml::Value, out: &mut serde_json::Map<String, serde_json::Value>) {
+        if let toml::Value::Table(table) = value {
+            for (k, v) in table {
+                let key = if prefix.is_empty() { k.clone() } else { format!("{}.{}", prefix, k) };
+                match v {
+                    toml::Value::Table(_) => flatten(&key, v, out),
+                    toml::Value::Array(arr) => {
+                        let json_arr: Vec<serde_json::Value> = arr.iter().map(|x| match x {
+                            toml::Value::String(s) => serde_json::Value::String(s.clone()),
+                            toml::Value::Integer(i) => serde_json::Value::Number((*i).into()),
+                            toml::Value::Float(f) => serde_json::Value::Number(serde_json::Number::from_f64(*f).unwrap_or(0.into())),
+                            toml::Value::Boolean(b) => serde_json::Value::Bool(*b),
+                            _ => serde_json::Value::Null,
+                        }).collect();
+                        out.insert(key, serde_json::Value::Array(json_arr));
+                    }
+                    toml::Value::String(s) => { out.insert(key, serde_json::Value::String(s.clone())); }
+                    toml::Value::Integer(i) => { out.insert(key, serde_json::Value::Number((*i).into())); }
+                    toml::Value::Float(f) => {
+                        if let Some(n) = serde_json::Number::from_f64(*f) {
+                            out.insert(key, serde_json::Value::Number(n));
+                        }
+                    }
+                    toml::Value::Boolean(b) => { out.insert(key, serde_json::Value::Bool(*b)); }
+                    _ => {}
+                }
+            }
+        }
+    }
+    let mut out = serde_json::Map::new();
+    flatten("", value, &mut out);
+    out
+}
+
+/// 用某个站点（`[[sites]]` 条目）的元信息覆盖设置表里的全部 `site.*` 键。
+/// 先移除全局 `[site]` 摊平出来的旧键，避免一个站点的设置串到另一个站点。
+pub(super) fn apply_site_settings_overlay(
+    settings: &mut serde_json::Map<String, serde_json::Value>,
+    site: &SiteEntry,
+) {
+    settings.retain(|k, _| !k.starts_with("site."));
+    let mut put = |k: &str, v: serde_json::Value| {
+        settings.insert(format!("site.{k}"), v);
+    };
+    put("title", serde_json::Value::String(site.title.clone()));
+    put("description", serde_json::Value::String(site.description.clone()));
+    put("url", serde_json::Value::String(site.url.clone()));
+    put("author", serde_json::Value::String(site.author.clone()));
+    put("language", serde_json::Value::String(site.language.clone()));
+    put("domain", serde_json::Value::String(site.domain.clone()));
+    put("template", serde_json::Value::String(site.template.clone()));
+    put("theme", serde_json::Value::String(site.theme.clone()));
+    put("content_dir", serde_json::Value::String(site.content_dir.to_string_lossy().into_owned()));
+    if let Some(spa) = &site.spa_dir {
+        put("spa_dir", serde_json::Value::String(spa.to_string_lossy().into_owned()));
+    }
+    put("admin_enabled", serde_json::Value::Bool(site_admin_allowed(site)));
+    for (k, v) in &site.social {
+        put(&format!("social.{k}"), serde_json::Value::String(v.clone()));
+    }
+}
+
+/// 把 `parts` 路径写入配置文件中匹配 `site_id` 的 `[[sites]]` 条目。
+/// 返回 `true` 表示已处理；`false` 表示配置里没有 `[[sites]]` 条目（遗留单站点模式，调用方回退写全局 `[site]`）。
+pub(super) fn set_site_entry_value(
+    doc: &mut toml_edit::DocumentMut,
+    site_id: &str,
+    parts: &[&str],
+    value: &serde_json::Value,
+) -> bool {
+    if parts.is_empty() {
+        return false;
+    }
+    if let Some(toml_edit::Item::ArrayOfTables(aot)) = doc.get_mut("sites") {
+        for t in aot.iter_mut() {
+            if t.get("id").and_then(|i| i.as_str()) == Some(site_id) {
+                set_toml_dotted(t, parts, value);
+                return true;
+            }
+        }
+    }
+    false
+}
+
+
+
+pub(super) async fn handle_admin_settings_save(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Json(params): axum::extract::Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let file_path = std::path::PathBuf::from("config.toml");
+    let content = match std::fs::read_to_string(&file_path) {
+        Ok(c) => c,
+        Err(_) => {
+            return Json(serde_json::json!({"ok": false, "error": "读取配置失败"})).into_response();
+        }
+    };
+
+    // 用 toml_edit 做保留格式的编辑：原实现解析成 toml::Value 再 to_string_pretty，
+    // 会把 config.toml 里全部注释、空行、多站点说明一次性冲掉。
+    let mut doc: toml_edit::DocumentMut = match content.parse() {
+        Ok(d) => d,
+        Err(e) => {
+            return Json(serde_json::json!({"ok": false, "error": format!("解析失败: {}", e)})).into_response();
+        }
+    };
+
+    if let Some(settings) = params.get("settings").and_then(|s| s.as_object()) {
+        let has_sites = !state.config.sites.is_empty();
+        let target_site_id = state.resolve_site(&host_of(&headers)).id.clone();
+        for (key, value) in settings {
+            // 留空的 SMTP 密码不写回文件，避免误清空（凭据由环境变量注入）
+            if key == "smtp.password"
+                && (value.is_null()
+                    || matches!(value, serde_json::Value::String(s) if s.is_empty()))
+            {
+                continue;
+            }
+            let parts: Vec<&str> = key.split('.').collect();
+            // 多站点模式：站点元信息写回当前管理站点的 `[[sites]]` 条目（保留该条目内注释）；
+            // 其余设置（smtp/server/comments…）是引擎级全局项，照旧写回对应全局表。
+            if parts.first() == Some(&"site") && parts.len() >= 2 {
+                if set_site_entry_value(&mut doc, &target_site_id, &parts[1..], value) {
+                    continue;
+                }
+                if has_sites {
+                    return Json(serde_json::json!({
+                        "ok": false,
+                        "error": format!("配置中未找到站点 `{}` 的 [[sites]] 条目", target_site_id)
+                    })).into_response();
+                }
+            }
+            set_toml_dotted(doc.as_table_mut(), &parts, value);
+        }
+    }
+
+    match crate::fs_util::atomic_write(&file_path, &doc.to_string()) {
+        Ok(()) => Json(serde_json::json!({"ok": true, "message": "保存成功"})).into_response(),
+        Err(_) => Json(serde_json::json!({"ok": false, "error": "写入失败"})).into_response(),
+    }
+}
+
+
+
+/// 将 JSON 值转成 toml_edit 的 Value（语义与原 toml::Value 版本一致）。
+pub(super) fn json_to_toml_edit_value(value: &serde_json::Value) -> toml_edit::Value {
+    use toml_edit::Value;
+    match value {
+        serde_json::Value::String(s) => Value::from(s.clone()),
+        serde_json::Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Value::from(i)
+            } else if let Some(f) = n.as_f64() {
+                Value::from(f)
+            } else {
+                Value::from(0i64)
+            }
+        }
+        serde_json::Value::Bool(b) => Value::from(*b),
+        serde_json::Value::Array(arr) => {
+            let mut out = toml_edit::Array::new();
+            for x in arr {
+                match x {
+                    serde_json::Value::String(s) => out.push(s.clone()),
+                    serde_json::Value::Number(n) => {
+                        if let Some(i) = n.as_i64() {
+                            out.push(i);
+                        } else if let Some(f) = n.as_f64() {
+                            out.push(f);
+                        } else {
+                            out.push(0i64);
+                        }
+                    }
+                    serde_json::Value::Bool(b) => out.push(*b),
+                    _ => out.push(String::new()),
+                }
+            }
+            Value::Array(out)
+        }
+        _ => Value::from(String::new()),
+    }
+}
+
+
+
+/// 在已有行内表 `social = { qq = "..." }` 中按路径写入值（保留行内表写法）。
+pub(super) fn set_inline_dotted(
+    tbl: &mut toml_edit::InlineTable,
+    parts: &[&str],
+    value: &serde_json::Value,
+) {
+    if parts.is_empty() {
+        return;
+    }
+    if parts.len() == 1 {
+        tbl.insert(parts[0], json_to_toml_edit_value(value));
+        return;
+    }
+    let key = parts[0];
+    if !matches!(tbl.get(key), Some(toml_edit::Value::InlineTable(_))) {
+        tbl.insert(key, toml_edit::Value::InlineTable(toml_edit::InlineTable::new()));
+    }
+    if let Some(toml_edit::Value::InlineTable(child)) = tbl.get_mut(key) {
+        set_inline_dotted(child, &parts[1..], value);
+    }
+}
+
+/// 按 `a.b.c` 路径写入 toml_edit 表（中间表不存在时创建；
+/// 支持普通表与行内表作为中间节点，遇到已有标量节点则跳过该键）。
+pub(super) fn set_toml_dotted(table: &mut toml_edit::Table, parts: &[&str], value: &serde_json::Value) {
+    if parts.is_empty() {
+        return;
+    }
+    if parts.len() == 1 {
+        let mut new_val = json_to_toml_edit_value(value);
+        // 覆盖已有值时继承旧值的 decor（行内注释如 `title = "x" # 说明` 挂在 value 的 suffix 上，
+        // 直接 insert 会把行内注释丢掉）。
+        if let Some(old) = table.get(parts[0]).and_then(|it| it.as_value()) {
+            *new_val.decor_mut() = old.decor().clone();
+        }
+        table.insert(parts[0], toml_edit::Item::Value(new_val));
+        return;
+    }
+    if !table.contains_key(parts[0]) {
+        table.insert(parts[0], toml_edit::Item::Table(toml_edit::Table::new()));
+    }
+    match table.get_mut(parts[0]) {
+        Some(toml_edit::Item::Table(child)) => set_toml_dotted(child, &parts[1..], value),
+        Some(toml_edit::Item::Value(toml_edit::Value::InlineTable(inline))) => {
+            set_inline_dotted(inline, &parts[1..], value);
+        }
+        _ => {}
+    }
+}
+
+
+
+
+pub(super) async fn handle_admin_modules_json() -> impl IntoResponse {
+    let file_path = std::path::PathBuf::from("data/modules.json");
+    if let Ok(content) = std::fs::read_to_string(&file_path) {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) {
+            return Json(value).into_response();
+        }
+    }
+    Json(serde_json::json!({"modules": []})).into_response()
+}
+
+
+
+pub(super) async fn handle_admin_changelog_list() -> impl IntoResponse {
+    let file_path = std::path::PathBuf::from("data/changelog.json");
+    if let Ok(content) = std::fs::read_to_string(&file_path) {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) {
+            return Json(value).into_response();
+        }
+    }
+    Json(serde_json::json!({"logs": []})).into_response()
+}
+
+
+
+pub(super) async fn handle_admin_changelog_add(
+    axum::extract::Json(params): axum::extract::Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let file_path = std::path::PathBuf::from("data/changelog.json");
+    let mut logs: Vec<serde_json::Value> = Vec::new();
+    
+    if let Ok(content) = std::fs::read_to_string(&file_path) {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) {
+            if let Some(arr) = value.get("logs").and_then(|v| v.as_array()) {
+                logs = arr.clone();
+            }
+        }
+    }
+    
+    let version = params.get("version").and_then(|v| v.as_str()).unwrap_or("");
+    let title = params.get("title").and_then(|v| v.as_str()).unwrap_or("");
+    let content_text = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
+    let date = params.get("date").and_then(|v| v.as_str()).unwrap_or("");
+    
+    let new_log = serde_json::json!({
+        "id": chrono::Local::now().timestamp_millis().to_string(),
+        "version": version,
+        "title": title,
+        "content": content_text,
+        "date": if date.is_empty() { chrono::Local::now().format("%Y-%m-%d").to_string() } else { date.to_string() },
+        "created_at": chrono::Local::now().timestamp_millis()
+    });
+    
+    logs.insert(0, new_log);
+    
+    let result = serde_json::json!({"logs": logs});
+    if let Ok(json_str) = serde_json::to_string_pretty(&result) {
+        let _ = std::fs::write(&file_path, json_str);
+    }
+    
+    Json(serde_json::json!({"success": true, "message": "添加成功"})).into_response()
+}
+
+
+
+pub(super) async fn handle_admin_changelog_delete(
+    axum::extract::Json(params): axum::extract::Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let file_path = std::path::PathBuf::from("data/changelog.json");
+    let id = params.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    
+    if let Ok(content) = std::fs::read_to_string(&file_path) {
+        if let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&content) {
+            if let Some(logs) = value.get_mut("logs").and_then(|v| v.as_array_mut()) {
+                logs.retain(|log| log.get("id").and_then(|v| v.as_str()) != Some(id));
+                if let Ok(json_str) = serde_json::to_string_pretty(&value) {
+                    let _ = std::fs::write(&file_path, json_str);
+                }
+            }
+        }
+    }
+    
+    Json(serde_json::json!({"success": true, "message": "删除成功"})).into_response()
+}
+
+
+
+pub(super) async fn handle_post_save(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Json(params): axum::extract::Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let slug = params.get("slug").and_then(|v| v.as_str()).unwrap_or("");
+    let title = params.get("title").and_then(|v| v.as_str()).unwrap_or("Untitled");
+    let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
+    let date = params.get("date").and_then(|v| v.as_str()).map(|s| s.to_string())
+        .unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d").to_string());
+    let tags = params.get("tags").and_then(|v| v.as_array())
+        .map(|arr| arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let excerpt = params.get("excerpt").and_then(|v| v.as_str()).unwrap_or("");
+    let cover = params.get("cover").and_then(|v| v.as_str()).unwrap_or("");
+
+    let posts_dir = state.posts_dir(&host_of(&headers));
+    let fm_lines: Vec<String> = vec![
+        format!("title: \"{}\"", title.replace('"', "\\\"")),
+        format!("date: {}", date),
+    ];
+    let mut fm = fm_lines.join("\n");
+    if !tags.is_empty() {
+        fm.push_str(&format!("\ntags: [{}]", tags.join(", ")));
+    }
+    if !excerpt.is_empty() {
+        fm.push_str(&format!("\nexcerpt: \"{}\"", excerpt.replace('"', "\\\"")));
+    }
+    if !cover.is_empty() {
+        fm.push_str(&format!("\ncover: \"{}\"", cover.replace('"', "\\\"")));
+    }
+    let md_content = format!("---\n{}\n---\n\n{}", fm, content);
+
+    if slug.is_empty() {
+        let auto_slug = title.chars().filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+            .collect::<String>()
+            .to_lowercase()
+            .replace(' ', "-");
+        if auto_slug.is_empty() {
+            return Json(serde_json::json!({"ok": false, "error": "slug required"})).into_response();
+        }
+        let content_dir = posts_dir.clone();
+        let _ = std::fs::create_dir_all(&content_dir);
+        let file_path = content_dir.join(format!("{}.md", auto_slug));
+        match std::fs::write(&file_path, &md_content) {
+            Ok(()) => Json(serde_json::json!({"ok": true, "slug": auto_slug})).into_response(),
+            Err(e) => Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
+        }
+    } else {
+        let content_dir = posts_dir.clone();
+        let _ = std::fs::create_dir_all(&content_dir);
+        let file_path = match crate::fs_util::safe_child(&posts_dir, &format!("{}.md", slug)) {
+            Some(p) => p,
+            None => return Json(serde_json::json!({"ok": false, "error": "非法的 slug"})).into_response(),
+        };
+        match std::fs::write(&file_path, &md_content) {
+            Ok(()) => Json(serde_json::json!({"ok": true})).into_response(),
+            Err(e) => Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
+        }
+    }
+}
+
+
+
+pub(super) async fn handle_post_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Json(params): axum::extract::Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let posts_dir = state.posts_dir(&host_of(&headers));
+    let slug = params.get("slug").and_then(|v| v.as_str()).unwrap_or("");
+    if slug.is_empty() {
+        return Json(serde_json::json!({"ok": false, "error": "slug required"})).into_response();
+    }
+    let file_path = match crate::fs_util::safe_child(&posts_dir, &format!("{}.md", slug)) {
+        Some(p) => p,
+        None => return Json(serde_json::json!({"ok": false, "error": "非法的 slug"})).into_response(),
+    };
+    match std::fs::remove_file(&file_path) {
+        Ok(()) => Json(serde_json::json!({"ok": true})).into_response(),
+        Err(e) => Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
+    }
+}
+
+
+
+pub(super) async fn handle_post_import_doc() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_media_album_images(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> impl IntoResponse {
+    let slug = params.get("slug").map(|s| s.as_str()).unwrap_or("");
+    if slug.is_empty() {
+        return Json(serde_json::json!({"images": [], "error": "slug required"})).into_response();
+    }
+    let images = state.gallery_store(&host_of(&headers)).get_album_images(slug).await;
+    Json(serde_json::json!({"images": images})).into_response()
+}
+
+
+
+pub(super) async fn handle_media_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Json(params): axum::extract::Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let url = params.get("url").and_then(|v| v.as_str()).unwrap_or("");
+    if url.is_empty() {
+        return Json(serde_json::json!({"ok": false, "error": "url required"})).into_response();
+    }
+    // gallery.json 里存的 url 是公开访问路径（形如 `/gallery-uploads/GTA-5/IMG-x.png`），
+    // 不是文件系统路径。原实现 `PathBuf::from(format!(".{}", url))` 有两个问题：
+    // 一是拼出的 ./gallery-uploads/... 根本不是文件真实位置（实际在 data/[sites/<id>/]gallery-uploads/），
+    // 二是 url 完全来自请求体，`../../` 可以删到仓库之外的任意文件。
+    let Some(rel) = url
+        .strip_prefix("/gallery-uploads/")
+        .or_else(|| url.strip_prefix("gallery-uploads/"))
+    else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"ok": false, "error": "url 必须以 /gallery-uploads/ 开头"})),
+        )
+            .into_response();
+    };
+    let base = state.gallery_uploads_dir(&host_of(&headers));
+    let Some(file_path) = crate::fs_util::safe_join_optional(&base, rel) else {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({"ok": false, "error": "非法路径"})),
+        )
+            .into_response();
+    };
+    match std::fs::remove_file(&file_path) {
+        Ok(()) => {}
+        // 文件本来就不在：视为已删除，仍需清掉 gallery.json 里的记录
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Json(serde_json::json!({"ok": false, "error": format!("删除文件失败: {e}")})).into_response()
+        }
+    }
+    // Remove from gallery.json
+    match state.gallery_store(&host_of(&headers)).delete_image(url).await {
+        Ok(true) => Json(serde_json::json!({"ok": true})).into_response(),
+        Ok(false) => Json(serde_json::json!({"ok": false, "error": "image not found in gallery"})).into_response(),
+        Err(e) => Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
+    }
+}
+
+
+
+pub(super) async fn handle_media_rename() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_media_replace() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_media_album_rename(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Json(params): axum::extract::Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let slug = params.get("slug").and_then(|v| v.as_str()).unwrap_or("");
+    let new_name = params.get("new_name").and_then(|v| v.as_str()).unwrap_or("");
+    if slug.is_empty() || new_name.is_empty() {
+        return Json(serde_json::json!({"ok": false, "error": "slug and new_name required"})).into_response();
+    }
+    match state.gallery_store(&host_of(&headers)).rename_album(slug, new_name).await {
+        Ok(true) => Json(serde_json::json!({"ok": true})).into_response(),
+        Ok(false) => Json(serde_json::json!({"ok": false, "error": "album not found"})).into_response(),
+        Err(e) => Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
+    }
+}
+
+
+
+pub(super) async fn handle_media_album_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Json(params): axum::extract::Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let slug = params.get("slug").and_then(|v| v.as_str()).unwrap_or("");
+    if slug.is_empty() {
+        return Json(serde_json::json!({"ok": false, "error": "slug required"})).into_response();
+    }
+    match state.gallery_store(&host_of(&headers)).delete_album(slug).await {
+        Ok(true) => Json(serde_json::json!({"ok": true})).into_response(),
+        Ok(false) => Json(serde_json::json!({"ok": false, "error": "album not found"})).into_response(),
+        Err(e) => Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
+    }
+}
+
+
+
+pub(super) async fn handle_media_album_create(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Json(params): axum::extract::Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    if name.is_empty() {
+        return Json(serde_json::json!({"ok": false, "error": "name required"})).into_response();
+    }
+    match state.gallery_store(&host_of(&headers)).create_album(name).await {
+        Ok(true) => Json(serde_json::json!({"ok": true})).into_response(),
+        Ok(false) => Json(serde_json::json!({"ok": false, "error": "album already exists"})).into_response(),
+        Err(e) => Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
+    }
+}
+
+
+
+pub(super) async fn handle_media_size_refresh() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_media_album_upload() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_media_all_images(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let images = state.gallery_store(&host_of(&headers)).get_all_images().await;
+    Json(serde_json::json!({"images": images}))
+}
+
+
+
+pub(super) async fn handle_cover_upload() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_backup_create(
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    {
+        let progress = state.backup_progress.read().unwrap();
+        if progress.status == crate::backup::BackupStatusKind::Running {
+            return Json(serde_json::json!({"ok": false, "error": "已有备份任务在运行"}));
+        }
+    }
+
+    let backup_service = state.backup_service.clone();
+    let backup_progress = state.backup_progress.clone();
+
+    tokio::task::spawn_blocking(move || {
+        let result = backup_service.create_backup_with_progress(None, |progress| {
+            let progress_clone = progress.clone();
+            if let Ok(mut w) = backup_progress.write() {
+                *w = progress_clone;
+            }
+        });
+
+        let final_progress = match result {
+            Ok(filename) => crate::backup::BackupProgress {
+                status: crate::backup::BackupStatusKind::Done,
+                message: "备份完成".to_string(),
+                filename: Some(filename),
+                ..crate::backup::BackupProgress::default()
+            },
+            Err(e) => crate::backup::BackupProgress {
+                status: crate::backup::BackupStatusKind::Error,
+                error: Some(e.to_string()),
+                message: "备份失败".to_string(),
+                ..crate::backup::BackupProgress::default()
+            },
+        };
+
+        if let Ok(mut w) = backup_progress.write() {
+            *w = final_progress;
+        }
+    });
+
+    Json(serde_json::json!({"ok": true, "message": "备份任务已启动"}))
+}
+
+
+
+pub(super) async fn handle_backup_status(
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    let progress = state.backup_progress.read().unwrap();
+    Json(serde_json::to_value(progress.clone()).unwrap_or(serde_json::json!({"status": "idle"})))
+}
+
+
+
+pub(super) async fn handle_backup_download(
+    State(state): State<AppState>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> impl IntoResponse {
+    if let Some(filename) = params.get("file") {
+        let path = match state.backup_service.get_backup_path(filename) {
+            Some(p) => p,
+            None => return StatusCode::BAD_REQUEST.into_response(),
+        };
+        if path.exists() {
+            match tokio::fs::read(&path).await {
+                Ok(bytes) => {
+                    let filename = format!("attachment; filename=\"{}\"", filename);
+                    Response::builder()
+                        .header(header::CONTENT_TYPE, "application/zip")
+                        .header(header::CONTENT_DISPOSITION, filename)
+                        .body(Body::from(bytes))
+                        .unwrap()
+                }
+                Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            }
+        } else {
+            StatusCode::NOT_FOUND.into_response()
+        }
+    } else {
+        StatusCode::BAD_REQUEST.into_response()
+    }
+}
+
+
+
+pub(super) async fn handle_backup_restore_upload(
+    State(state): State<AppState>,
+    axum::extract::Json(params): axum::extract::Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Some(filename) = params.get("filename").and_then(|v| v.as_str()).map(|s| s.to_string()) {
+        // 恢复备份是重磁盘 IO（解压整包覆盖文件），必须放到阻塞线程池，不能卡住 tokio worker。
+        let svc = state.backup_service.clone();
+        match tokio::task::spawn_blocking(move || svc.restore_from_backup(&filename)).await {
+            Ok(Ok(())) => Json(serde_json::json!({"ok": true})).into_response(),
+            Ok(Err(e)) => Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
+            Err(e) => Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
+        }
+    } else {
+        Json(serde_json::json!({"ok": false, "error": "filename required"})).into_response()
+    }
+}
+
+
+
+pub(super) async fn handle_backup_restore_file() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true, "error": "Upload restore not yet implemented"}))
+}
+
+
+
+pub(super) async fn handle_backup_delete(
+    State(state): State<AppState>,
+    axum::extract::Json(params): axum::extract::Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Some(filename) = params.get("filename").and_then(|v| v.as_str()) {
+        match state.backup_service.delete_backup(filename) {
+            Ok(()) => Json(serde_json::json!({"ok": true})),
+            Err(e) => Json(serde_json::json!({"ok": false, "error": e.to_string()})),
+        }
+    } else {
+        Json(serde_json::json!({"ok": false, "error": "filename required"}))
+    }
+}
+
+
+
+pub(super) async fn handle_users_list(State(state): State<AppState>) -> impl IntoResponse {
+    let users = state.user_store.list_users().await;
+    let public: Vec<_> = users.iter().map(|u| u.to_public()).collect();
+    Json(serde_json::json!({"users": public}))
+}
+
+
+
+pub(super) async fn handle_users_add(State(state): State<AppState>, Json(body): Json<serde_json::Value>) -> impl IntoResponse {
+    let username = body.get("username").and_then(|v| v.as_str()).unwrap_or("");
+    let display_name = body.get("display_name").and_then(|v| v.as_str()).unwrap_or("");
+    let password = body.get("password").and_then(|v| v.as_str()).unwrap_or("");
+    let email = body.get("email").and_then(|v| v.as_str()).unwrap_or("");
+    let role_str = body.get("role").and_then(|v| v.as_str()).unwrap_or("subscriber");
+    let role = match role_str {
+        "admin" => crate::user::UserRole::Admin,
+        "editor" => crate::user::UserRole::Editor,
+        "author" => crate::user::UserRole::Author,
+        _ => crate::user::UserRole::Subscriber,
+    };
+
+    if username.is_empty() || password.is_empty() {
+        return Json(serde_json::json!({"ok": false, "error": "用户名和密码不能为空"})).into_response();
+    }
+
+    match state.user_store.add_user(username, display_name, password, email, role).await {
+        Ok(user) => Json(serde_json::json!({"ok": true, "user": user.to_public()})).into_response(),
+        Err(e) => Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
+    }
+}
+
+
+
+pub(super) async fn handle_users_update(
+    State(state): State<AppState>,
+    axum::Extension(auth_user): axum::Extension<auth::AuthUser>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let id = body.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    if id.is_empty() {
+        return Json(serde_json::json!({"ok": false, "error": "用户ID不能为空"})).into_response();
+    }
+
+    // 保护规则（防把后台锁死）：
+    //   1. 不能修改自己的角色 —— 管理员误点「降级」会立刻失去后台权限；
+    //   2. 不能把最后一个管理员降级 —— 之后没人能再进后台做任何管理操作。
+    let requested_role = body.get("role").and_then(|v| v.as_str());
+    if let Some(new_role) = requested_role {
+        if let Some(target) = state.user_store.get_user(id).await {
+            let changing_role = !matches!(
+                (&new_role, &target.role),
+                (&"admin", crate::user::UserRole::Admin)
+                    | (&"editor", crate::user::UserRole::Editor)
+                    | (&"author", crate::user::UserRole::Author)
+                    | (&"subscriber", crate::user::UserRole::Subscriber)
+            );
+            if changing_role && target.username == auth_user.username {
+                return Json(serde_json::json!({"ok": false, "error": "不能修改当前登录账号的角色"})).into_response();
+            }
+            if changing_role
+                && matches!(target.role, crate::user::UserRole::Admin)
+                && new_role != "admin"
+            {
+                let admins = state
+                    .user_store
+                    .list_users()
+                    .await
+                    .iter()
+                    .filter(|u| matches!(u.role, crate::user::UserRole::Admin))
+                    .count();
+                if admins <= 1 {
+                    return Json(serde_json::json!({"ok": false, "error": "至少需要保留一个管理员"})).into_response();
+                }
+            }
+        }
+    }
+
+    let mut updates = crate::user::UserUpdate::default();
+    if let Some(v) = body.get("username").and_then(|v| v.as_str()) { updates.username = Some(v.to_string()); }
+    if let Some(v) = body.get("display_name").and_then(|v| v.as_str()) { updates.display_name = Some(v.to_string()); }
+    if let Some(v) = body.get("email").and_then(|v| v.as_str()) { updates.email = Some(v.to_string()); }
+    if let Some(v) = body.get("password").and_then(|v| v.as_str()) {
+        if !v.is_empty() { updates.password = Some(v.to_string()); }
+    }
+    if let Some(v) = body.get("role").and_then(|v| v.as_str()) {
+        updates.role = Some(match v {
+            "admin" => crate::user::UserRole::Admin,
+            "editor" => crate::user::UserRole::Editor,
+            "author" => crate::user::UserRole::Author,
+            _ => crate::user::UserRole::Subscriber,
+        });
+    }
+    if let Some(v) = body.get("bio").and_then(|v| v.as_str()) { updates.bio = Some(v.to_string()); }
+
+    match state.user_store.update_user(id, updates).await {
+        Ok(user) => Json(serde_json::json!({"ok": true, "user": user.to_public()})).into_response(),
+        Err(e) => Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
+    }
+}
+
+
+
+pub(super) async fn handle_users_delete(
+    State(state): State<AppState>,
+    axum::Extension(auth_user): axum::Extension<auth::AuthUser>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let id = body.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    if id.is_empty() {
+        return Json(serde_json::json!({"ok": false, "error": "用户ID不能为空"})).into_response();
+    }
+    // 不能删自己（会话会立刻悬空），也不能删掉最后一个管理员（后台永久锁死）。
+    if let Some(target) = state.user_store.get_user(id).await {
+        if target.username == auth_user.username {
+            return Json(serde_json::json!({"ok": false, "error": "不能删除当前登录的账号"})).into_response();
+        }
+        if matches!(target.role, crate::user::UserRole::Admin) {
+            let admins = state
+                .user_store
+                .list_users()
+                .await
+                .iter()
+                .filter(|u| matches!(u.role, crate::user::UserRole::Admin))
+                .count();
+            if admins <= 1 {
+                return Json(serde_json::json!({"ok": false, "error": "至少需要保留一个管理员"})).into_response();
+            }
+        }
+    }
+    match state.user_store.delete_user(id).await {
+        Ok(_) => Json(serde_json::json!({"ok": true})).into_response(),
+        Err(e) => Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
+    }
+}
+
+
+
+pub(super) async fn handle_asset_upload() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_asset_delete() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_gallery_import() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_gallery_import_upload() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_gallery_clear_cache() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_post_versions() -> impl IntoResponse {
+    Json(serde_json::json!({"versions": []}))
+}
+
+
+
+pub(super) async fn handle_post_version_restore() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_scheduler_status() -> impl IntoResponse {
+    Json(serde_json::json!({"status": "idle"}))
+}
+
+
+
+pub(super) async fn handle_scheduler_trigger() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_seo_push() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_sitemap_regenerate() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_upload_admin_bg() -> impl IntoResponse {
+    Json(serde_json::json!({"ok": true}))
+}
+
+
+
+pub(super) async fn handle_api_docs() -> impl IntoResponse {
+    Json(serde_json::json!({
+        "endpoints": [
+            "GET /api/posts",
+            "GET /api/post/{slug}",
+            "GET /api/search?q={query}",
+            "GET /api/gallery/albums",
+            "GET /api/gallery/images?album={slug}",
+            "GET /api/wallpaper-gallery",
+            "GET /api/wallpaper-anime",
+            "GET /api/hot-search",
+            "GET /api/weather",
+            "GET /api/favicon?domain={domain}",
+            "GET /api/proxy-image?url={url}",
+            "POST /api/auth/login",
+            "POST /api/auth/logout",
+            "GET /api/auth/check",
+        ]
+    }))
+}
+

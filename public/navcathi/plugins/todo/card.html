@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { width:100%; height:100%; overflow:hidden; background:transparent; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; }
+.card { width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.4); padding:10px; }
+</style>
+</head>
+<body>
+<div class="card">
+
+  <div style="width:100%;height:100%;padding:10px;display:flex;flex-direction:column;">
+    <div style="display:flex;gap:6px;margin-bottom:8px;">
+      <input id="todo-input" placeholder="添加待办" style="flex:1;border:none;border-radius:4px;padding:4px 8px;outline:none;color:#333;">
+      <button id="todo-add" style="border:none;border-radius:4px;padding:4px 10px;background:rgba(255,255,255,.25);color:#fff;cursor:pointer;">+</button>
+    </div>
+    <div id="todo-list" style="flex:1;overflow:auto;font-size:13px;"></div>
+  </div>
+  <script>
+    const key = 'lf_todo_' + (new URLSearchParams(location.search).get('id') || 'default');
+    let todos = JSON.parse(localStorage.getItem(key) || '[]');
+    function render(){
+      document.getElementById('todo-list').innerHTML = todos.map((t,i)=>{
+        return '<div style="display:flex;align-items:center;gap:6px;margin:4px 0;"><input type="checkbox" data-i="'+i+'" '+(t.done?'checked':'')+'><span style="flex:1;'+(t.done?'opacity:.6;text-decoration:line-through':'')+'">'+t.text+'</span><button data-d="'+i+'" style="background:transparent;border:none;color:#fff;cursor:pointer;">×</button></div>';
+      }).join('') || '<div style="opacity:.7">暂无待办</div>';
+      localStorage.setItem(key, JSON.stringify(todos));
+    }
+    document.getElementById('todo-add').onclick = ()=>{
+      const input = document.getElementById('todo-input');
+      if(input.value.trim()){ todos.push({text:input.value.trim(),done:false}); input.value=''; render(); }
+    };
+    document.getElementById('todo-input').onkeydown = e=>{ if(e.key==='Enter') document.getElementById('todo-add').click(); };
+    document.getElementById('todo-list').onclick = e=>{
+      if(e.target.hasAttribute('data-i')){ todos[e.target.getAttribute('data-i')].done = e.target.checked; render(); }
+      if(e.target.hasAttribute('data-d')){ todos.splice(e.target.getAttribute('data-d'),1); render(); }
+    };
+    render();
+  </script>
+
+</div>
+</body>
+</html>

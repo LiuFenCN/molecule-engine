@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { width:100%; height:100%; overflow:hidden; background:transparent; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; }
+.card { width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.4); padding:10px; }
+</style>
+</head>
+<body>
+<div class="card">
+
+  <div id="countdown-name" style="font-size:14px;opacity:.9;text-align:center;word-break:break-all;"></div>
+  <div id="countdown-days" style="font-size:42px;font-weight:700;margin-top:6px;"></div>
+  <div style="font-size:13px;opacity:.85;">天</div>
+  <script>
+    try {
+      const params = new URLSearchParams(location.search);
+      const appData = JSON.parse(params.get('appData') || '{}');
+      const name = appData.name || '目标';
+      const target = new Date(appData.setTime || Date.now());
+      const now = new Date();
+      const diff = Math.ceil((target - now) / 86400000);
+      document.getElementById('countdown-name').textContent = name;
+      document.getElementById('countdown-days').textContent = diff > 0 ? diff : 0;
+    } catch(e) {}
+  </script>
+
+</div>
+</body>
+</html>

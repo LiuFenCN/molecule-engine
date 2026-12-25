@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { width:100%; height:100%; overflow:hidden; background:transparent; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; }
+.card { width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.4); padding:10px; }
+</style>
+</head>
+<body>
+<div class="card">
+
+  <div id="food-result" style="font-size:22px;font-weight:600;text-align:center;">?</div>
+  <button id="food-btn" style="margin-top:10px;border:none;border-radius:4px;padding:6px 14px;background:rgba(255,255,255,.25);color:#fff;cursor:pointer;">帮我选</button>
+  <script>
+    const foods = ['火锅','烧烤','麻辣烫','兰州拉面','黄焖鸡','沙县小吃','肯德基','麦当劳','日料','轻食','米线','水饺','炒饭','披萨','牛肉面','盖浇饭'];
+    const result = document.getElementById('food-result');
+    document.getElementById('food-btn').onclick = ()=>{
+      result.textContent = foods[Math.floor(Math.random()*foods.length)];
+    };
+  </script>
+
+</div>
+</body>
+</html>

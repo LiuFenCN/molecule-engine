@@ -1,0 +1,37 @@
+/* Theme switching CSS variables */
+
+/* Default theme */
+:root, [data-theme="default"] {
+  --theme-accent-1: #667eea;
+  --theme-accent-2: #764ba2;
+}
+
+/* Dark theme */
+[data-theme="dark"] {
+  --theme-accent-1: #1a1a2e;
+  --theme-accent-2: #16213e;
+}
+
+/* Nature theme */
+[data-theme="nature"] {
+  --theme-accent-1: #43e97b;
+  --theme-accent-2: #38f9d7;
+}
+
+/* Warm theme */
+[data-theme="warm"] {
+  --theme-accent-1: #fa709a;
+  --theme-accent-2: #fee140;
+}
+
+/* Ocean theme */
+[data-theme="ocean"] {
+  --theme-accent-1: #4facfe;
+  --theme-accent-2: #00f2fe;
+}
+
+/* Sunset theme */
+[data-theme="sunset"] {
+  --theme-accent-1: #f093fb;
+  --theme-accent-2: #f5576c;
+}

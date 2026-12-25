@@ -1,0 +1,361 @@
+/* ==========================================================================
+   液态玻璃 2.0 → 3.0「Apple 材质」(2026-12-18)
+   --------------------------------------------------------------------------
+   设计原则（与 styles/apple.css 里的 HIG 变量同源）：
+   1) 玻璃不是靠"斜切高光 + 扫光"扮演玻璃，而是靠**材质分层**：
+      半透底色 + 大半径模糊 + 饱和度提升 + 0.5px 发丝描边 + 顶部 0.5px 镜面高光。
+      （Apple 的 .regularMaterial/.thickMaterial 就是这四件套。）
+   2) 取消 hover 扫光动画（lg-sheen）：它让 20 个图标在鼠标划过时"轮流闪灯"，
+      是界面显得廉价和躁动的主要原因；改为**整体提亮 4% + 上浮 2px**。
+   3) 动效只用两条曲线：enter 0.32/0.72/0/1（位移）、soft 0.25/0.8/0.35/1（颜色）。
+      不再出现 0.2/1.15 这类带回弹的贝塞尔。
+   4) 面板用 --ap-shadow-*，无浮起则不投影；阴影永远比"一个边框"更克制。
+   ========================================================================== */
+
+/* ---------- 大面板：regular material ---------- */
+.lg-surface {
+  position: relative;
+  isolation: isolate;
+  -webkit-backdrop-filter: var(--ap-material-blur, blur(30px) saturate(180%));
+  backdrop-filter: var(--ap-material-blur, blur(30px) saturate(180%));
+}
+/* 表面层：只留顶部一道 0.5px 镜面高光 + 极淡的上亮下暗体积感。
+   旧版 155deg 的白色斜切渐变在深色壁纸上会形成一条明显的灰带，已移除。 */
+.lg-surface::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(255, 255, 255, 0) 42%
+  );
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.5),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+}
+/* 底部厚度：压暗 6% 即可，旧版 0.13 会让面板下沿像积了一层灰 */
+.lg-surface::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  background: linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.06) 0%,
+    rgba(0, 0, 0, 0) 26%
+  );
+}
+html[data-nav-mode='dark'] .lg-surface::before {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.05) 0%,
+    rgba(255, 255, 255, 0) 40%
+  );
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+}
+html[data-nav-mode='dark'] .lg-surface::after {
+  background: linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.18) 0%,
+    rgba(0, 0, 0, 0) 28%
+  );
+}
+
+/* ⚠️ 玻璃基类为了给伪元素做 containing block 设了 position: relative，
+   但它的 CSS 在 Tailwind 之后加载，会把 .fixed / .absolute 覆盖掉 ——
+   右键菜单曾因此变成 relative + 撑满 1440px 的全屏层，
+   结果「点页面任何空白处都落在菜单上，菜单关不掉」。
+   这两条高特异性规则保证定位类永远赢。 */
+.lg-surface.fixed, .lg-tile.fixed { position: fixed; }
+.lg-surface.absolute, .lg-tile.absolute { position: absolute; }
+
+/* ---------- 小图标底板：thin material（零 backdrop-filter） ---------- */
+/* 60–120px 的小方块上开 backdrop-filter 会为每个图标生成一个合成层，
+   850 个图标 = 850 层，滚动直接掉帧。这里用「半透白 + 内高光」模拟，
+   视觉上与大面板的材质是同一族，成本却几乎为零。 */
+.lg-tile {
+  position: relative;
+  isolation: isolate;
+  transition: transform var(--ap-dur-2, 240ms) var(--ap-ease-enter, cubic-bezier(.32,.72,0,1)),
+    box-shadow var(--ap-dur-2, 240ms) var(--ap-ease-soft, cubic-bezier(.25,.8,.35,1)),
+    filter var(--ap-dur-2, 240ms) var(--ap-ease-soft, cubic-bezier(.25,.8,.35,1));
+}
+.lg-tile::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  /* 上亮下暗体积 + 顶部镜面线：厚度感靠这两笔，不靠彩色渐变 */
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.10) 0%,
+    rgba(255, 255, 255, 0) 46%,
+    rgba(0, 0, 0, 0.04) 100%
+  );
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.5),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+}
+html[data-nav-mode='dark'] .lg-tile::before {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(255, 255, 255, 0) 46%,
+    rgba(0, 0, 0, 0.12) 100%
+  );
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.07);
+}
+/* hover：原来的斜向扫光 → 整体提亮 + 轻微上浮（HIG 的"反馈要可预期"） */
+@media (hover: hover) and (pointer: fine) {
+  .lg-tile:hover {
+    transform: translateY(-2px);
+    filter: brightness(1.04);
+    box-shadow: var(--ap-shadow-1, 0 1px 2px rgba(0,0,0,.05), 0 6px 16px rgba(0,0,0,.06));
+  }
+}
+.lg-tile:active {
+  transform: scale(0.985);
+}
+
+/* ---------- 动效 ---------- */
+/* 旧 lg-sheen 已删除。保留空 keyframes 会让 devtools 里出现"幽灵动画"，
+   直接从源头移除；.lg-tile::after 也不再使用。 */
+
+/* 文件夹：从图标位置"浮出"。Apple 的 popover 是 220ms、几乎不回弹，
+   旧版 200ms + 1.012 的过冲会让面板边缘抖一下。 */
+@keyframes lg-folder-in {
+  0%   { opacity: 0; transform: scale(0.94) translateY(10px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+.lg-folder-panel {
+  animation: lg-folder-in 220ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  transform-origin: 50% 44%;
+}
+
+/* 文件夹内图标错峰浮入：位移压到 6px，取消 scale（scale 会让文字发虚） */
+@keyframes lg-item-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+/* backwards 而非 both：动画结束不锁 transform，否则子项的 hover 会失效 */
+.lg-stagger-item { animation: lg-item-in 140ms cubic-bezier(.25,.8,.35,1) backwards; }
+
+/* 右键菜单：Apple 菜单是从锚点"长出"，不位移整块 */
+@keyframes lg-menu-in {
+  from { opacity: 0; transform: scale(.97); }
+  to   { opacity: 1; transform: scale(1); }
+}
+.lg-menu {
+  animation: lg-menu-in 120ms cubic-bezier(.32,.72,0,1) both;
+  transform-origin: top left;
+}
+/* 菜单项 hover：只换底色。旧版 padding-left 变宽会让整列文字左右抽动。 */
+.lg-menu button { transition: background-color 100ms linear; }
+
+/* ★ 2026-11-13 统一自定义下拉（NavSelect）：替代原生 <select> 的系统弹层，
+   选中/hover/滚动条全部跟随站点玻璃主题，与右键菜单同源。 */
+.lg-select-option { transition: background-color 100ms linear; }
+.lg-select-option:hover,
+.lg-select-active { background: var(--ap-fill, rgba(120,120,128,.12)); }
+.lg-select-selected { background: var(--ap-tint, rgba(0,113,227,.14)); }
+[data-nav-select] { scrollbar-width: thin; scrollbar-color: var(--ap-label-4, rgba(0,0,0,.22)) transparent; }
+[data-nav-select]::-webkit-scrollbar { width: 6px; }
+[data-nav-select]::-webkit-scrollbar-thumb {
+  background: var(--ap-label-4, rgba(0,0,0,.22));
+  border-radius: 3px;
+}
+
+/* 通用弹窗：从 96% 提到 97%，位移 10px→8px */
+@keyframes lg-modal-in {
+  from { opacity: 0; transform: scale(.97) translateY(8px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+.lg-modal { animation: lg-modal-in 200ms cubic-bezier(.32,.72,0,1) both; }
+
+/* 遮罩渐显 */
+@keyframes lg-fade-in { from { opacity: 0; } to { opacity: 1; } }
+.lg-fade { animation: lg-fade-in 140ms linear both; }
+
+/* 页面按钮 / 卡片通用微交互 */
+.lg-pop {
+  transition: transform var(--ap-dur-2, 240ms) var(--ap-ease-enter, cubic-bezier(.32,.72,0,1)),
+    box-shadow var(--ap-dur-2, 240ms) var(--ap-ease-soft, cubic-bezier(.25,.8,.35,1));
+}
+.lg-pop:hover { transform: translateY(-1px); }
+
+/* ★ 2026-11-13 设置中心：与右键菜单 / 自定义下拉同源的液态玻璃。
+   面板本体用 .lg-surface，这里只负责分区、侧栏选中态、标题栏、细滚动条。
+   ★ 2026-12-18 Apple 化：侧栏选中态从「白玻璃块 + 发光竖条」改成
+   macOS 系统设置那种 **圆角 accent 淡底 + 强调色文字**，去掉光晕。 */
+.lg-settings-nav {
+  background: rgba(28, 28, 30, 0.34);
+  box-shadow: inset -0.5px 0 0 var(--ap-separator);
+  scrollbar-width: none;
+}
+.lg-settings-nav::-webkit-scrollbar { display: none; }
+html[data-nav-mode='light'] .lg-settings-nav {
+  background: rgba(242, 242, 247, 0.55);
+  box-shadow: inset -0.5px 0 0 rgba(60, 60, 67, 0.14);
+}
+
+.lg-settings-nav-item {
+  position: relative;
+  border-radius: 8px;
+  transition: background-color 120ms linear, color 120ms linear;
+}
+.lg-settings-nav-item:hover { background: var(--ap-fill-2, rgba(120,120,128,.08)); }
+.lg-settings-nav-item.is-active {
+  background: var(--ap-tint, rgba(0, 113, 227, 0.14));
+  color: var(--ap-blue, #0071e3);
+  font-weight: 600;
+}
+html[data-nav-mode='dark'] .lg-settings-nav-item.is-active {
+  color: var(--ap-blue, #0a84ff);
+}
+/* 发光竖条已移除：Apple 的侧栏选中不靠装饰条，靠底色 + 文字色。 */
+.lg-settings-nav-item.is-active::before { content: none; }
+
+/* ★ 2026-11-13 二轮位置：桌面锚定左下角齿轮按钮，移动端全宽贴底。 */
+[data-nav-settings] > .nav-settings-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: min(86vh, 720px);
+  border-radius: var(--ap-radius-2xl, 28px) var(--ap-radius-2xl, 28px) 0 0;
+  border-bottom: 0;
+}
+@media (min-width: 640px) {
+  [data-nav-settings] > .nav-settings-panel {
+    left: var(--nav-settings-left, 80px);
+    right: auto;
+    bottom: var(--nav-settings-bottom, 66px);
+    width: min(860px, calc(100vw - var(--nav-settings-left, 80px) - 24px));
+    height: min(640px, calc(100vh - var(--nav-settings-bottom, 66px) - 20px));
+    border-radius: var(--ap-radius-2xl, 28px);
+  }
+}
+/* 移动端：4×2 分类网格，8 项全可见；正文不允许横向溢出 */
+@media (max-width: 639px) {
+  .lg-settings-nav { box-shadow: none; }
+  .lg-settings-body { overflow-x: hidden; }
+  .lg-settings-body .grid.grid-cols-3 { gap: 6px; }
+  .lg-settings-body .grid.grid-cols-3 > * { min-width: 0; }
+  .lg-settings-body .grid.grid-cols-3 .text-sm { font-size: 12px; }
+}
+
+/* 面板专属高光：大面板需要比小菜单更明确的顶部镜面线，
+   否则 0.8+ 的底色会退化成「一张灰卡片」。 */
+[data-nav-settings] > .lg-surface::before {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 38%);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.55),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+}
+
+/* 磨砂内层：正文区再压一层实底，避免壁纸上的彩色图标透过卡片把小字洗花。
+   侧栏保持通透，形成玻璃厚度层次。 */
+.lg-settings-body { background: rgba(18, 18, 20, 0.55); }
+html[data-nav-mode='light'] .lg-settings-body { background: rgba(252, 252, 253, 0.72); }
+
+/* 长列表分组小标题：HIG 的 Section Header —— 11px、次级色、不加大写转换、
+   不加装饰竖条，只用一条发丝线收尾。 */
+.lg-settings-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--ap-label-3, rgba(0, 0, 0, 0.38));
+}
+.lg-settings-group::before { content: none; }
+.lg-settings-group::after {
+  content: '';
+  flex: 1;
+  height: 0.5px;
+  background: var(--ap-separator, rgba(60, 60, 67, 0.16));
+}
+
+.lg-settings-header {
+  background: rgba(28, 28, 30, 0.30);
+  box-shadow: inset 0 -0.5px 0 var(--ap-separator);
+  -webkit-backdrop-filter: blur(12px) saturate(180%);
+  backdrop-filter: blur(12px) saturate(180%);
+}
+html[data-nav-mode='light'] .lg-settings-header {
+  background: rgba(252, 252, 253, 0.66);
+  box-shadow: inset 0 -0.5px 0 rgba(60, 60, 67, 0.14);
+}
+/* 标题栏的小圆点：Apple 的窗口不画状态灯，这里改成一条 12px 的 accent 短线
+   会显得更像"标签"；保留圆点但去掉外发光（glow 是 iOS 15 之前的语言）。 */
+.lg-settings-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ap-blue, #0071e3);
+  box-shadow: none;
+}
+.lg-settings-close {
+  color: inherit;
+  opacity: 0.55;
+  border-radius: 999px;
+  transition: background-color 120ms linear, opacity 120ms linear;
+}
+.lg-settings-close:hover {
+  opacity: 1;
+  background: var(--ap-fill, rgba(120,120,128,.12));
+}
+/* 旧版 hover 会 rotate(90deg)，在 28px 的按钮里看起来像"卡了一下" */
+
+/* 细玻璃滚动条（内容区 + 二级弹窗共用） */
+.lg-scroll { scrollbar-width: thin; scrollbar-color: var(--ap-label-4, rgba(0,0,0,.22)) transparent; }
+.lg-scroll::-webkit-scrollbar { width: 6px; }
+.lg-scroll::-webkit-scrollbar-track { background: transparent; }
+.lg-scroll::-webkit-scrollbar-thumb {
+  background: var(--ap-label-4, rgba(0,0,0,.22));
+  border-radius: 3px;
+}
+
+/* 设置项卡片：统一补一道内高光，避免「半透明灰块」的塑料感。
+   :where() 优先级为 0，卡片自己的 inline background/border 仍然生效。 */
+.lg-settings-body :where(.rounded-lg, .rounded-xl):not(input):not(img) {
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+}
+html[data-nav-mode='light'] .lg-settings-body :where(.rounded-lg, .rounded-xl):not(input):not(img) {
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.85), 0 1px 2px rgba(20, 28, 50, 0.04);
+}
+.lg-settings-body button[class*='rounded-'] {
+  transition: background-color 120ms linear, border-color 120ms linear,
+    box-shadow 120ms linear, transform 120ms var(--ap-ease-soft);
+}
+.lg-settings-body button[class*='rounded-']:hover {
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.16),
+    var(--ap-shadow-1, 0 1px 2px rgba(0,0,0,.05), 0 6px 16px rgba(0,0,0,.06));
+}
+.lg-settings-body button[class*='rounded-']:active { transform: scale(0.985); }
+
+/* 系统开了「减少动态效果」时全部降级为静态 */
+@media (prefers-reduced-motion: reduce) {
+  .lg-surface::after { display: none; }
+  .lg-folder-panel,
+  .lg-stagger-item,
+  .lg-menu,
+  .lg-modal,
+  .lg-fade { animation: none !important; }
+  .lg-tile,
+  .lg-pop,
+  .lg-settings-nav-item,
+  .lg-settings-close,
+  .lg-settings-body button[class*='rounded-'] { transition: none !important; }
+  .lg-tile:hover { transform: none; filter: none; }
+}

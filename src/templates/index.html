@@ -1,0 +1,37 @@
+{% include "layout" %}
+
+{% block content %}
+<section class="hero">
+    <h1>{{site_title}}</h1>
+    <p class="hero-description">{{site_description}}</p>
+</section>
+
+<section class="recent-posts">
+    <h2>最新文章</h2>
+    <div class="post-grid">
+        {% for post in posts %}
+        <article class="post-card">
+            <a href="/posts/{{post.slug}}" class="post-link">
+                <h3 class="post-title">{{post.title}}</h3>
+                <p class="post-excerpt">{{post.excerpt}}</p>
+                <time class="post-date">{{post.date}}</time>
+            </a>
+        </article>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="categories">
+    <h2>分类</h2>
+    <div class="category-grid">
+        <a href="/category/movie" class="category-card">
+            <span class="category-icon">🎬</span>
+            <span class="category-name">影视</span>
+        </a>
+        <a href="/category/game" class="category-card">
+            <span class="category-icon">🎮</span>
+            <span class="category-name">游戏</span>
+        </a>
+    </div>
+</section>
+{% endblock %}

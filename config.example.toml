@@ -1,0 +1,157 @@
+# 分子引擎示例配置 —— 复制为 config.toml 后按需修改
+# config.toml 属于个人部署配置（域名、路径、站点），已被 .gitignore 忽略，不要提交。
+# SMTP 密码、首个管理员等凭据写入 .env（见 .env.example），不要写在这里。
+# 所有字段都可通过环境变量覆盖的条目，见 src/config.rs 的 resolve_env_secrets。
+
+[build]
+concurrency = 16
+content_dir = "content"
+incremental = true
+output_dir = "dist"
+pages_dir = "src/pages"
+public_dir = "public"
+
+[build.image_optimization]
+enabled = false
+formats = []
+sizes = []
+
+[cache]
+driver = "memory"
+ttl = 3600
+
+[cache.memory]
+capacity = 10000
+
+[cdn]
+base_url = ""
+enabled = false
+provider = ""
+
+[comments]
+enabled = true
+max_length = 0
+per_page = 20
+require_approval = true
+
+[content]
+date_format = ""
+excerpt_length = 0
+obsidian_support = false
+# Obsidian 库路径（仅 obsidian_support = true 时需要，写本机绝对路径）
+obsidian_vault_path = ""
+
+[database]
+driver = "none"
+pool_size = 10
+
+[extra]
+
+[gallery]
+cache_ttl = 86400
+enabled = true
+
+[[gallery.dirs]]
+name = "默认相册"
+path = "data/gallery"
+
+[plugin]
+disabled = []
+enabled = []
+plugins_dir = "plugins"
+
+[register]
+enabled = true
+
+[scheduler]
+backup_interval_hours = 24
+cache_cleanup_interval_hours = 6
+enabled = true
+stats_archive_days = 90
+
+[server]
+force_https = false
+host = "127.0.0.1"
+max_body_size = 10485760
+port = 3002
+request_timeout = 30
+workers = 16
+
+[server.cors]
+allowed_headers = []
+allowed_methods = []
+allowed_origins = []
+enabled = false
+
+[site]
+author = "站长"
+description = "由分子引擎驱动的个人站点"
+language = "zh-CN"
+title = "我的网站"
+url = "https://example.com"
+
+[site.social]
+github = ""
+
+[smtp]
+enabled = false
+from_email = "your-mail@example.com"
+from_name = "我的网站"
+host = "smtp.example.com"
+# 密码留空，从 .env 的 SMTP_PASSWORD 读取
+password = ""
+port = 465
+username = "your-mail@example.com"
+
+[theme]
+active = "suya"
+themes_dir = "themes"
+
+[theme.custom_settings]
+
+# ============================================================================
+# 多站点：请求按 Host 头匹配 domain（支持 *. 通配前缀），未命中回退 default
+# 站点。列表首个站点承载全局 /admin 等入口，请保留一个 default = true 的站点。
+# 未命中任何站点且没有 default 时，行为未定义 —— 至少配一个 default = true。
+# 若删除本段，引擎自动从上方 [site]/[build]/[theme] 推导单站点（向后兼容）。
+#
+# 每个站点可单独指定：
+#   content_dir  内容根目录（文章位于 <content_dir>/posts/）
+#   theme         主题名（themes/<name>/）
+#   template      预设模板（templates/ 目录：blog、nav），决定前端根路径落地页与新建时复制的内容骨架
+#   admin_enabled 可选：是否开放 /admin 后台入口（不写则博客模板或默认站点开放）
+#   spa_dir       可选：本站专属的前端构建目录，不写则用 frontend/dist
+# 站点运行数据按 id 隔离在 data/sites/<id>/。
+# ============================================================================
+[[sites]]
+id = "blog"
+domain = "blog.example.com"
+default = true
+title = "我的博客"
+description = "由分子引擎驱动的博客"
+url = "https://blog.example.com"
+author = "站长"
+language = "zh-CN"
+content_dir = "content"
+theme = "suya"
+themes_dir = "themes"
+template = "blog"
+# admin_enabled = true
+# spa_dir = "frontend/dist-blog"
+
+# 再加一个站点只需追加一段 [[sites]]（对应内容目录需先存在）：
+# 也可以用 `molecule-engine --config config.toml site new nav --domain nav.example.com --template nav`
+# [[sites]]
+# id = "nav"
+# domain = "nav.example.com"
+# default = false
+# title = "我的导航"
+# description = "书签导航"
+# url = "https://nav.example.com"
+# author = "站长"
+# language = "zh-CN"
+# content_dir = "content-nav"
+# theme = "suya"
+# themes_dir = "themes"
+# template = "nav"
+# spa_dir = "frontend/dist-nav"

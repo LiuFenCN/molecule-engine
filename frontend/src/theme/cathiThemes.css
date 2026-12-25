@@ -1,0 +1,96 @@
+/* cathi 三主题：[data-cathi-theme] 驱动 cathi-ui.css 的 --cathi-* token 换肤
+ * 与 useThemeColors() 的 token 同步，保证「cathi-ui 组件」和「导航内联样式」一致。
+ */
+
+/* —— 动森：治愈系（cathi-ui 默认调色，奶油纸感 + 薄荷绿 + 暖琥珀） —— */
+[data-cathi-theme="dongsen"] {
+  --cathi-primary:        #18c2b3;
+  --cathi-primary-dark:   #0e9d91;
+  --cathi-primary-soft:   #d7f5f1;
+  --cathi-amber:          #ffb454;
+  --cathi-amber-dark:     #e08e2c;
+  --cathi-amber-soft:     #fff1d6;
+  --cathi-pink:           #ff8fab;
+  --cathi-pink-dark:      #e76b8c;
+  --cathi-pink-soft:      #ffe3ec;
+  --cathi-sky:            #6cc6ef;
+  --cathi-sky-soft:       #dcefff;
+  --cathi-grape:          #b08bf8;
+  --cathi-grape-soft:     #efe6ff;
+  --cathi-bg:             #f6f1e1;
+  --cathi-bg-alt:         #fffdf6;
+  --cathi-surface:        #ffffff;
+  --cathi-surface-2:      #fbf6e8;
+  --cathi-text:           #574430;
+  --cathi-text-soft:      #8a7659;
+  --cathi-text-faint:     #b6a688;
+  --cathi-text-invert:    #ffffff;
+  --cathi-border:         #ecdfc2;
+  --cathi-border-strong:  #d9c79c;
+  --cathi-shadow-sm:  0 2px 0 rgba(87, 68, 48, .10);
+  --cathi-shadow-md:  0 4px 0 rgba(87, 68, 48, .14), 0 8px 16px rgba(87, 68, 48, .12);
+  --cathi-shadow-lg:  0 6px 0 rgba(87, 68, 48, .14), 0 14px 28px rgba(87, 68, 48, .16);
+  --cathi-shadow-inset: inset 0 2px 4px rgba(87, 68, 48, .12);
+}
+
+/* —— 终末地：工业暗黑 + 琥珀黄（黑底黄字） —— */
+[data-cathi-theme="endfield"] {
+  --cathi-primary:        #ffb000;
+  --cathi-primary-dark:   #c9870a;
+  --cathi-primary-soft:   #4a3a1e;
+  --cathi-amber:          #ffb000;
+  --cathi-amber-dark:     #c9870a;
+  --cathi-amber-soft:     #4a3a1e;
+  --cathi-pink:           #ff8fab;
+  --cathi-pink-dark:      #e76b8c;
+  --cathi-pink-soft:      #4a2a33;
+  --cathi-sky:            #6cc6ef;
+  --cathi-sky-soft:       #1f3a47;
+  --cathi-grape:          #b08bf8;
+  --cathi-grape-soft:     #382a4a;
+  --cathi-bg:             #16130e;
+  --cathi-bg-alt:         #1d190f;
+  --cathi-surface:        #221d14;
+  --cathi-surface-2:      #2a241a;
+  --cathi-text:           #f6e7c1;
+  --cathi-text-soft:      #e3c98c;
+  --cathi-text-faint:     #b89a5e;
+  --cathi-text-invert:    #16130e;
+  --cathi-border:         #3a3024;
+  --cathi-border-strong:  #5a4a32;
+  --cathi-shadow-sm:  0 2px 0 rgba(0,0,0,.45);
+  --cathi-shadow-md:  0 4px 0 rgba(0,0,0,.5), 0 8px 16px rgba(0,0,0,.4);
+  --cathi-shadow-lg:  0 6px 0 rgba(0,0,0,.5), 0 14px 28px rgba(0,0,0,.55);
+  --cathi-shadow-inset: inset 0 2px 4px rgba(0,0,0,.45);
+}
+
+/* —— 液态玻璃：苹果风磨砂通透（浅色壁纸用亮玻璃，深色壁纸用暗玻璃由 JS 切换 class） —— */
+[data-cathi-theme="liquidglass"] {
+  --cathi-primary:        #0a84ff;
+  --cathi-primary-dark:   #0066d6;
+  --cathi-primary-soft:   rgba(10,132,255,0.18);
+  --cathi-amber:          #ffb454;
+  --cathi-amber-dark:     #e08e2c;
+  --cathi-amber-soft:     rgba(255,180,84,0.18);
+  --cathi-pink:           #ff8fab;
+  --cathi-pink-dark:      #e76b8c;
+  --cathi-pink-soft:      rgba(255,143,171,0.18);
+  --cathi-sky:            #6cc6ef;
+  --cathi-sky-soft:       rgba(108,198,239,0.18);
+  --cathi-grape:          #5e5ce6;
+  --cathi-grape-soft:     rgba(94,92,230,0.18);
+  --cathi-bg:             rgba(255,255,255,0.14);
+  --cathi-bg-alt:         rgba(255,255,255,0.20);
+  --cathi-surface:        rgba(255,255,255,0.16);
+  --cathi-surface-2:      rgba(255,255,255,0.10);
+  --cathi-text:           #ffffff;
+  --cathi-text-soft:      rgba(255,255,255,0.85);
+  --cathi-text-faint:     rgba(255,255,255,0.60);
+  --cathi-text-invert:    #1a1a1a;
+  --cathi-border:         rgba(255,255,255,0.30);
+  --cathi-border-strong:  rgba(255,255,255,0.45);
+  --cathi-shadow-sm:  0 4px 16px rgba(0,0,0,0.12);
+  --cathi-shadow-md:  0 8px 32px rgba(0,0,0,0.18);
+  --cathi-shadow-lg:  0 12px 48px rgba(0,0,0,0.24);
+  --cathi-shadow-inset: inset 0 1px 1px rgba(255,255,255,0.30);
+}

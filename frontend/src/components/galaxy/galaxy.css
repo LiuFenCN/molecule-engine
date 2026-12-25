@@ -1,0 +1,767 @@
+/* ==========================================================================
+   博客首页 —— Orbis NFT Landing 设计系统落地（地面近景版）
+   底色 #010828 / 文本 #EFF4FF / 霓虹绿 #6FFF00 / 大圆角 / liquid-glass
+   ========================================================================== */
+
+.gx-root {
+  --gx-bg: #010828;
+  --gx-text: #eff4ff;
+  --gx-neon: #6fff00;
+  --gx-glass: rgba(255, 255, 255, 0.045);
+  --gx-glass-strong: rgba(255, 255, 255, 0.075);
+  --gx-line: rgba(255, 255, 255, 0.14);
+
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background: var(--gx-bg);
+  color: var(--gx-text);
+  overflow: hidden;
+  font-family: 'MiSans', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.gx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+/* 四角压暗，保证 HUD 文字在任何画面下都可读。
+   ⚠️ 底部那层别压太狠：地面（珊瑚礁）本身就在画面下半部，
+   第一版给了 0.7 的黑度，直接把整片近景压成深蓝黑。0.48 刚好够托住右下角按钮。 */
+.gx-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(130% 85% at 50% 118%, rgba(1, 8, 40, 0.48) 0%, rgba(1, 8, 40, 0) 58%),
+    radial-gradient(110% 60% at 50% -12%, rgba(1, 8, 40, 0.6) 0%, rgba(1, 8, 40, 0) 56%),
+    linear-gradient(90deg, rgba(1, 8, 40, 0.36) 0%, rgba(1, 8, 40, 0) 44%);
+}
+
+/* 细颗粒噪点，压住渐变色带 */
+.gx-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.05;
+  mix-blend-mode: lighten;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ---------- liquid glass ---------- */
+.gx-glass {
+  background: var(--gx-glass);
+  backdrop-filter: blur(4px) saturate(140%);
+  -webkit-backdrop-filter: blur(4px) saturate(140%);
+  border: 1px solid var(--gx-line);
+  border-radius: 32px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04),
+    0 18px 50px rgba(0, 0, 0, 0.45);
+}
+
+/* ---------- 顶部导航 ---------- */
+.gx-nav {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2vw, 34px);
+  padding: clamp(13px, 2.1vh, 26px) clamp(16px, 3.3vw, 54px);
+  pointer-events: none;
+}
+.gx-nav > * {
+  pointer-events: auto;
+}
+
+.gx-brand {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: var(--gx-text);
+}
+.gx-brand-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(239, 244, 255, 0.85);
+  position: relative;
+  flex: none;
+}
+.gx-brand-mark::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: var(--gx-neon);
+  box-shadow: 0 0 10px rgba(111, 255, 0, 0.8);
+}
+.gx-brand-text {
+  font-family: 'Anton', 'MiSans', system-ui, sans-serif;
+  font-size: clamp(14px, 1.5vw, 18px);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.gx-menu {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 2.1vw, 34px);
+}
+.gx-menu-item {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  cursor: pointer;
+  color: rgba(239, 244, 255, 0.82);
+  font-size: clamp(11px, 1.05vw, 12.5px);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  transition: color 0.18s ease;
+  white-space: nowrap;
+}
+.gx-menu-item:hover {
+  color: var(--gx-neon);
+}
+
+.gx-cta {
+  appearance: none;
+  border: 0;
+  background: #f4f7ff;
+  color: #081231;
+  border-radius: 999px;
+  padding: clamp(9px, 1.1vh, 12px) clamp(16px, 1.7vw, 24px);
+  font-size: clamp(11.5px, 1.05vw, 12.5px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+.gx-cta:hover {
+  background: var(--gx-neon);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 28px rgba(111, 255, 0, 0.28);
+}
+
+/* ---------- 大标题 ---------- */
+.gx-hero {
+  position: absolute;
+  left: clamp(18px, 5vw, 76px);
+  top: clamp(66px, 12vh, 132px);
+  z-index: 5;
+  pointer-events: none;
+  max-width: min(56vw, 760px);
+}
+.gx-hero-title {
+  position: relative;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  font-family: 'Anton', 'MiSans', system-ui, sans-serif;
+  font-size: clamp(26px, 4.9vw, 72px);
+  line-height: 0.95;
+  letter-spacing: 0.012em;
+  text-transform: uppercase;
+  color: var(--gx-text);
+  text-shadow: 0 8px 34px rgba(1, 8, 40, 0.6);
+}
+.gx-hero-title > span {
+  display: block;
+}
+.gx-hero-script {
+  position: absolute;
+  /* 贴在标题最长那行的右端**外侧**。⚠️ 两条血泪：
+     ① 千万别盖在字母上 —— 粗白大写 + 霓虹绿手写体叠在一起只会糊成一团乱码
+        （第一版 left:30% 用户看到的是一堆绿圈，第二版 56% 又把 "PAGES" 盖掉一半）；
+     ② 百分比是相对 `.gx-hero-title` 的**实际宽度**算的，而这个 h1 是 shrink-to-fit
+        （宽度≈最长行的行长），不是 760px。所以 left:100% 才等于「贴着最后一行的右边缘」，
+        按 760 去心算会少算一大截。
+     `.gx-hero` 和 `.gx-root` 都不裁剪横向溢出，超出去的部分照常显示。 */
+  left: 100%;
+  top: 78%;
+  transform: translateY(-50%) rotate(-5deg);
+  font-family: 'Condiment', 'MiSans', cursive;
+  font-style: normal;
+  font-weight: 400;
+  font-size: clamp(20px, 2.9vw, 42px);
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: var(--gx-neon);
+  text-shadow: 0 0 26px rgba(111, 255, 0, 0.55), 0 4px 18px rgba(0, 0, 0, 0.4);
+  white-space: nowrap;
+}
+.gx-hero-sub {
+  margin: clamp(12px, 2vh, 22px) 0 0;
+  font-size: clamp(11.5px, 1.05vw, 13px);
+  line-height: 1.7;
+  letter-spacing: 0.05em;
+  color: rgba(239, 244, 255, 0.62);
+  max-width: 42ch;
+}
+
+/* ---------- 跟随天体的标签 ---------- */
+.gx-marker-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  overflow: hidden;
+}
+.gx-marker {
+  position: absolute;
+  left: 0;
+  top: 0;
+  /* 盒子上边贴着锚点垂直居中；锚点本身 = 天体在屏幕上的位置（圆点打在那儿） */
+  margin: -23px 0 0 0;
+  width: 268px;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  will-change: transform;
+}
+.gx-marker-dot {
+  position: absolute;
+  left: 0;
+  top: 23px;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  background: var(--gx-neon);
+  box-shadow: 0 0 10px 2px rgba(111, 255, 0, 0.75);
+}
+.gx-marker-dot::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 1px solid rgba(111, 255, 0, 0.7);
+  animation: gx-ping 2.2s ease-out infinite;
+}
+@keyframes gx-ping {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  70% { transform: scale(1.7); opacity: 0; }
+  100% { transform: scale(1.7); opacity: 0; }
+}
+.gx-marker-body {
+  position: absolute;
+  left: 16px;
+  top: 1px;
+  height: 44px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(3, 12, 44, 0.46);
+  backdrop-filter: blur(6px) saturate(140%);
+  -webkit-backdrop-filter: blur(6px) saturate(140%);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+.gx-marker:hover .gx-marker-body {
+  border-color: rgba(111, 255, 0, 0.68);
+  background: rgba(6, 20, 60, 0.66);
+}
+.gx-marker-body b {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--gx-text);
+}
+.gx-marker-body i {
+  font-size: 10px;
+  font-style: normal;
+  letter-spacing: 0.02em;
+  color: rgba(239, 244, 255, 0.55);
+}
+
+/* ---------- 右下角工具 / 底部提示 ---------- */
+.gx-tools {
+  position: absolute;
+  right: clamp(14px, 2.4vw, 34px);
+  bottom: clamp(14px, 2.4vh, 30px);
+  z-index: 7;
+  display: flex;
+  gap: 8px;
+}
+
+.gx-hint {
+  position: absolute;
+  left: clamp(18px, 5vw, 76px);
+  bottom: clamp(16px, 2.6vh, 32px);
+  z-index: 6;
+  font-size: 11px;
+  letter-spacing: 0.09em;
+  color: rgba(239, 244, 255, 0.42);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.gx-btn {
+  appearance: none;
+  border: 1px solid var(--gx-line);
+  background: rgba(3, 12, 44, 0.4);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  color: var(--gx-text);
+  border-radius: 999px;
+  padding: 9px 18px;
+  font-size: 12.5px;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+  white-space: nowrap;
+}
+.gx-btn:hover {
+  background: var(--gx-glass-strong);
+  border-color: rgba(255, 255, 255, 0.3);
+  transform: translateY(-1px);
+}
+.gx-btn:active {
+  transform: translateY(0);
+}
+.gx-btn--neon {
+  color: #04121f;
+  background: var(--gx-neon);
+  border-color: var(--gx-neon);
+  font-weight: 700;
+}
+.gx-btn--neon:hover {
+  background: #86ff2e;
+  border-color: #86ff2e;
+}
+
+/* ---------- 飞行状态条 ---------- */
+.gx-flight {
+  position: absolute;
+  left: 50%;
+  bottom: 30px;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 22px;
+  min-width: min(420px, calc(100vw - 40px));
+  border-radius: 24px;
+}
+.gx-flight-label {
+  font-family: 'Anton', 'MiSans', system-ui, sans-serif;
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  opacity: 0.75;
+  text-transform: uppercase;
+}
+.gx-flight-dist {
+  font-family: 'Anton', 'MiSans', system-ui, sans-serif;
+  font-size: 22px;
+  letter-spacing: 0.04em;
+  color: var(--gx-neon);
+  font-variant-numeric: tabular-nums;
+}
+.gx-bar {
+  flex: 1;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  min-width: 60px;
+}
+.gx-bar-fill {
+  height: 100%;
+  background: var(--gx-neon);
+  border-radius: 999px;
+  transition: width 0.12s linear;
+}
+
+/* 曲速时全屏速度线叠加（CSS 版，配合 3D 拖影） */
+.gx-warp {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  background: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    rgba(180, 220, 255, 0) 0deg,
+    rgba(180, 220, 255, 0.1) 1.4deg,
+    rgba(180, 220, 255, 0) 3deg
+  );
+  mask-image: radial-gradient(circle at 50% 50%, transparent 16%, #000 78%);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 16%, #000 78%);
+  animation: gx-warp-spin 1.1s linear infinite;
+}
+.gx-warp--on {
+  opacity: 0.85;
+}
+@keyframes gx-warp-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ---------- 面板 ---------- */
+.gx-panel-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(72px, 11vh, 104px) 20px clamp(84px, 12vh, 120px);
+  background: rgba(1, 8, 40, 0.42);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  animation: gx-fade 0.28s ease both;
+}
+.gx-panel {
+  width: min(920px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 26px 30px 28px;
+  animation: gx-rise 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.gx-panel::-webkit-scrollbar {
+  width: 6px;
+}
+.gx-panel::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+}
+
+.gx-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.gx-eyebrow {
+  font-family: 'Anton', 'MiSans', system-ui, sans-serif;
+  font-size: 11.5px;
+  letter-spacing: 0.28em;
+  color: var(--gx-neon);
+  text-transform: uppercase;
+  margin: 0 0 6px;
+}
+.gx-panel-title {
+  font-family: 'Anton', 'MiSans', system-ui, sans-serif;
+  font-size: clamp(20px, 3vw, 30px);
+  letter-spacing: 0.03em;
+  margin: 0;
+  line-height: 1.15;
+}
+.gx-panel-desc {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.7;
+  opacity: 0.68;
+  max-width: 52ch;
+}
+
+.gx-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
+  gap: 12px;
+}
+
+.gx-card {
+  position: relative;
+  display: block;
+  padding: 16px 16px 14px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.028);
+  color: var(--gx-text);
+  text-decoration: none;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+  overflow: hidden;
+}
+.gx-card:hover {
+  transform: translateY(-3px);
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(111, 255, 0, 0.5);
+}
+.gx-card-icon {
+  font-size: 20px;
+  line-height: 1;
+  display: block;
+  margin-bottom: 8px;
+}
+.gx-card-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.gx-card-en {
+  font-family: 'Anton', 'MiSans', system-ui, sans-serif;
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  opacity: 0.4;
+  margin-top: 2px;
+  text-transform: uppercase;
+}
+.gx-card-count {
+  margin-top: 10px;
+  font-family: 'Anton', 'MiSans', system-ui, sans-serif;
+  font-size: 17px;
+  color: var(--gx-neon);
+  font-variant-numeric: tabular-nums;
+}
+.gx-card-count span {
+  font-family: inherit;
+  font-size: 11px;
+  opacity: 0.5;
+  margin-left: 4px;
+  color: var(--gx-text);
+}
+
+/* 商品卡 */
+.gx-shop-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.gx-shop-cover {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.06);
+  display: block;
+}
+.gx-shop-cover--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+}
+.gx-shop-body {
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+.gx-shop-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.gx-shop-desc {
+  font-size: 12px;
+  opacity: 0.6;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.gx-shop-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gx-price {
+  font-family: 'Anton', 'MiSans', system-ui, sans-serif;
+  color: var(--gx-neon);
+  font-size: 17px;
+  letter-spacing: 0.02em;
+}
+.gx-buy {
+  font-size: 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(111, 255, 0, 0.6);
+  color: var(--gx-neon);
+  white-space: nowrap;
+}
+.gx-card:hover .gx-buy {
+  background: var(--gx-neon);
+  color: #04121f;
+}
+
+.gx-panel-foot {
+  margin-top: 18px;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.gx-empty {
+  padding: 26px 18px;
+  text-align: center;
+  font-size: 13px;
+  opacity: 0.6;
+  line-height: 1.8;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  border-radius: 20px;
+}
+
+.gx-loading-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--gx-neon);
+  animation: gx-blink 1s ease-in-out infinite;
+}
+@keyframes gx-blink {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+
+/* ---------- 降级 / 平面视图 ---------- */
+.gx-flat {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: auto;
+  padding: 100px 20px 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+.gx-flat-inner {
+  width: min(920px, 100%);
+}
+.gx-flat-hero {
+  padding: 28px 30px;
+  margin-bottom: 18px;
+}
+.gx-orbit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+/* ---------- 载入 ---------- */
+.gx-boot {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: var(--gx-bg);
+  transition: opacity 0.5s ease;
+}
+.gx-boot-title {
+  font-family: 'Anton', 'MiSans', system-ui, sans-serif;
+  font-size: 15px;
+  letter-spacing: 0.34em;
+  opacity: 0.7;
+  text-transform: uppercase;
+}
+.gx-boot-bar {
+  width: min(260px, 60vw);
+  height: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  border-radius: 999px;
+}
+.gx-boot-bar i {
+  display: block;
+  height: 100%;
+  width: 40%;
+  background: var(--gx-neon);
+  animation: gx-slide 1.1s ease-in-out infinite;
+}
+@keyframes gx-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(310%); }
+}
+
+@keyframes gx-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes gx-rise {
+  from { opacity: 0; transform: translateY(18px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 900px) {
+  .gx-menu {
+    display: none;
+  }
+  .gx-hero {
+    top: clamp(64px, 12vh, 110px);
+    max-width: 78vw;
+  }
+  .gx-hero-script {
+    /* 窄屏放不回标题右侧（会顶出视口）→ 改成静态流，单独占第四行压在标题下面 */
+    position: static;
+    transform: rotate(-4deg);
+    margin-top: 10px;
+    align-self: flex-start;
+  }
+  .gx-marker {
+    width: 200px;
+  }
+  .gx-marker-body i {
+    display: none;
+  }
+  .gx-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .gx-panel {
+    padding: 20px 18px 22px;
+    border-radius: 26px;
+  }
+  .gx-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+  .gx-flat {
+    padding-top: 88px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gx-warp {
+    animation: none;
+  }
+  .gx-marker-dot::after {
+    animation: none;
+  }
+  .gx-panel-wrap,
+  .gx-panel {
+    animation: none;
+  }
+}

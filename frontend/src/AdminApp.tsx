@@ -1,0 +1,2741 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { toast } from 'sonner';
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+
+// ===== Design System =====
+// ===== Apple Liquid Glass Theme =====
+const T_DARK = {
+  bg: '#000000', sidebar: 'rgba(28,28,30,0.65)', card: 'rgba(44,44,46,0.55)', cardHover: 'rgba(255,255,255,0.08)',
+  input: 'rgba(255,255,255,0.08)', inputFocus: 'rgba(255,255,255,0.12)',
+  border: 'rgba(255,255,255,0.1)', borderHover: 'rgba(255,255,255,0.16)', borderFocus: 'rgba(10,132,255,0.5)',
+  text: '#f5f5f7', textSecondary: '#98989d', textMuted: '#6e6e73', textDim: '#48484a',
+  red: '#ff453a', redLight: '#ff6961', redDark: '#ff3b30', redBg: 'rgba(255,59,48,0.12)',
+  green: '#30d158', greenBg: 'rgba(48,209,88,0.12)',
+  yellow: '#ffd60a', yellowBg: 'rgba(255,214,10,0.12)',
+  blue: '#0a84ff', blueBg: 'rgba(10,132,255,0.12)',
+  purple: '#bf5af2', purpleBg: 'rgba(191,90,242,0.12)',
+  pink: '#ff375f', pinkBg: 'rgba(255,55,95,0.12)',
+};
+
+const T_LIGHT = {
+  bg: '#f5f5f7', sidebar: 'rgba(255,255,255,0.72)', card: 'rgba(255,255,255,0.72)', cardHover: 'rgba(0,0,0,0.03)',
+  input: 'rgba(0,0,0,0.06)', inputFocus: 'rgba(0,0,0,0.08)',
+  border: 'rgba(0,0,0,0.08)', borderHover: 'rgba(0,0,0,0.12)', borderFocus: 'rgba(0,113,227,0.5)',
+  text: '#1d1d1f', textSecondary: '#6e6e73', textMuted: '#86868b', textDim: '#aeaeb2',
+  red: '#ff3b30', redLight: '#ff6961', redDark: '#c0392b', redBg: 'rgba(255,59,48,0.08)',
+  green: '#34c759', greenBg: 'rgba(52,199,89,0.08)',
+  yellow: '#ffcc00', yellowBg: 'rgba(255,204,0,0.08)',
+  blue: '#0071e3', blueBg: 'rgba(0,113,227,0.08)',
+  purple: '#af52de', purpleBg: 'rgba(175,82,222,0.08)',
+  pink: '#ff2d55', pinkBg: 'rgba(255,45,85,0.08)',
+};
+
+// Global theme state (shared across all components in admin)
+let _adminTheme: 'light' | 'dark' | 'auto' = (localStorage.getItem('admin_theme') as 'light' | 'dark' | 'auto') || 'dark';
+let _adminThemeListeners: Set<() => void> = new Set();
+
+function getAdminTheme(): 'light' | 'dark' { return _adminTheme === 'auto' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : _adminTheme; }
+function getT() { return getAdminTheme() === 'dark' ? T_DARK : T_LIGHT; }
+function useAdminTheme() {
+  const [, forceUpdate] = useState(0);
+  useEffect(() => {
+    const listener = () => forceUpdate(n => n + 1);
+    _adminThemeListeners.add(listener);
+    return () => { _adminThemeListeners.delete(listener); };
+  }, []);
+  return getT();
+}
+function setAdminTheme(mode: 'light' | 'dark' | 'auto') {
+  _adminTheme = mode;
+  localStorage.setItem('admin_theme', mode);
+  _adminThemeListeners.forEach(fn => fn());
+}
+function cycleAdminTheme() {
+  const order: ('light' | 'dark' | 'auto')[] = ['dark', 'light', 'auto'];
+  const next = order[(order.indexOf(_adminTheme) + 1) % 3];
+  setAdminTheme(next);
+}
+
+function useAdminThemeHook() {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const listener = () => setTick(t => t + 1);
+    _adminThemeListeners.add(listener);
+    return () => { _adminThemeListeners.delete(listener); };
+  }, []);
+  return getT();
+}
+
+// T as a Proxy that always reads current theme
+const T = new Proxy({} as typeof T_DARK, {
+  get(_, key: string) {
+    return (getT() as any)[key];
+  }
+});
+
+// ===== Spacing System =====
+const S = {
+  xs: '4px', sm: '8px', md: '12px', lg: '16px', xl: '24px', xxl: '32px',
+};
+
+// ===== Typography =====
+const F = {
+  display: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif",
+  body: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif",
+  mono: "'JetBrains Mono', 'Fira Code', 'SF Mono', monospace",
+};
+
+// ===== Animation =====
+const A = {
+  fast: '150ms ease',
+  normal: '200ms ease',
+  slow: '300ms ease',
+  spring: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+};
+
+// ===== Reusable Components =====
+function DInput({ className = '', ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <input
+      {...props}
+      className={`w-full px-3 py-2 rounded-lg text-sm outline-none transition-all ${className}`}
+      style={{
+        background: T.input,
+        border: `1px solid ${T.border}`,
+        color: T.text,
+        fontFamily: F.body,
+        ...props.style,
+      }}
+      onFocus={(e) => {
+        e.currentTarget.style.borderColor = T.borderFocus;
+        e.currentTarget.style.background = T.inputFocus;
+        props.onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        e.currentTarget.style.borderColor = T.border;
+        e.currentTarget.style.background = T.input;
+        props.onBlur?.(e);
+      }}
+    />
+  );
+}
+
+function DTextarea({ className = '', ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return (
+    <textarea
+      {...props}
+      className={`w-full px-3 py-2 rounded-lg text-sm outline-none transition-all resize-none ${className}`}
+      style={{
+        background: T.input,
+        border: `1px solid ${T.border}`,
+        color: T.text,
+        fontFamily: F.body,
+        ...props.style,
+      }}
+      onFocus={(e) => {
+        e.currentTarget.style.borderColor = T.borderFocus;
+        e.currentTarget.style.background = T.inputFocus;
+        props.onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        e.currentTarget.style.borderColor = T.border;
+        e.currentTarget.style.background = T.input;
+        props.onBlur?.(e);
+      }}
+    />
+  );
+}
+
+function DCard({ children, className = '', hover = false, style, ...props }: React.HTMLAttributes<HTMLDivElement> & { hover?: boolean }) {
+  const [isHovered, setIsHovered] = useState(false);
+  return (
+    <div
+      className={`rounded-xl overflow-hidden transition-all duration-300 ${className}`}
+      style={{
+        background: hover && isHovered ? 'rgba(255,255,255,0.08)' : T.card,
+        backdropFilter: 'blur(20px)',
+        WebkitBackdropFilter: 'blur(20px)',
+        border: `1px solid ${hover && isHovered ? T.borderHover : T.border}`,
+        boxShadow: hover && isHovered ? '0 4px 30px rgba(0,0,0,0.2)' : '0 1px 12px rgba(0,0,0,0.1)',
+        ...style,
+      }}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      {...props}
+    >
+      {children}
+    </div>
+  );
+}
+
+function DPageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between mb-6">
+      <div>
+        <h1 className="text-xl font-semibold" style={{ color: T.text, fontFamily: F.display }}>{title}</h1>
+        {subtitle && <p className="text-sm mt-1" style={{ color: T.textSecondary }}>{subtitle}</p>}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function DSectionHeader({ title, extra }: { title: string; extra?: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between mb-4">
+      <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: T.textMuted }}>{title}</h3>
+      {extra}
+    </div>
+  );
+}
+
+function DButton({
+  children,
+  variant = 'primary',
+  size = 'md',
+  ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  size?: 'sm' | 'md';
+}) {
+  const [isHovered, setIsHovered] = useState(false);
+  const [isActive, setIsActive] = useState(false);
+
+  const variants = {
+    primary: {
+      background: isActive ? T.redDark : isHovered ? T.red : T.red,
+      color: '#fff',
+      border: 'none',
+    },
+    secondary: {
+      background: isActive ? T.borderHover : isHovered ? T.borderHover : T.card,
+      color: T.text,
+      border: `1px solid ${T.border}`,
+    },
+    ghost: {
+      background: isHovered ? T.border : 'transparent',
+      color: T.textSecondary,
+      border: 'none',
+    },
+    danger: {
+      background: isHovered ? 'rgba(239,68,68,0.15)' : 'transparent',
+      color: isHovered ? T.red : T.textSecondary,
+      border: 'none',
+    },
+  };
+
+  const sizes = {
+    sm: 'px-2.5 py-1.5 text-xs',
+    md: 'px-3 py-2 text-sm',
+  };
+
+  return (
+    <button
+      {...props}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-all ${sizes[size]} ${props.className || ''}`}
+      style={{
+        ...variants[variant],
+        fontFamily: F.body,
+        cursor: props.disabled ? 'not-allowed' : 'pointer',
+        opacity: props.disabled ? 0.5 : 1,
+        ...props.style,
+      }}
+      onMouseEnter={() => !props.disabled && setIsHovered(true)}
+      onMouseLeave={() => { setIsHovered(false); setIsActive(false); }}
+      onMouseDown={() => !props.disabled && setIsActive(true)}
+      onMouseUp={() => setIsActive(false)}
+    >
+      {children}
+    </button>
+  );
+}
+
+function DEmpty({ text, icon }: { text: string; icon?: string }) {
+  return (
+    <div className="py-16 text-center">
+      {icon && <div className="text-4xl mb-3">{icon}</div>}
+      <p className="text-sm" style={{ color: T.textMuted }}>{text}</p>
+    </div>
+  );
+}
+
+function DLoading() {
+  return (
+    <div className="py-16 text-center">
+      <div
+        className="h-6 w-6 mx-auto animate-spin rounded-full"
+        style={{ border: `2px solid ${T.border}`, borderTopColor: T.red }}
+      />
+    </div>
+  );
+}
+
+// ===== API =====
+// 读取指定名称的 Cookie 值（用于双提交 CSRF）
+function getCookie(name: string): string | null {
+  const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+// 不安全方法（写操作）需要附带 X-CSRF-Token 头，值与登录下发的 csrf_token Cookie 一致
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'DELETE', 'PATCH']);
+
+async function api(path: string, opts?: RequestInit) {
+  const method = (opts?.method || 'GET').toUpperCase();
+  const headers: Record<string, string> = { ...(opts?.headers as any) };
+  // 站点级管理：管理目标站点由后台切换器选择（localStorage.admin_site_id），
+  // 后端按 X-Site-Id 把请求路由到目标站点。
+  if (path.startsWith('/admin/')) {
+    const siteId = localStorage.getItem('admin_site_id');
+    if (siteId) headers['X-Site-Id'] = siteId;
+  }
+  if (UNSAFE_METHODS.has(method)) {
+    const csrf = getCookie('csrf_token');
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+  }
+  const res = await fetch(path, {
+    credentials: 'include',
+    ...opts,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+  if (res.status === 303 || res.status === 302) {
+    window.location.href = '/admin/';
+    throw new Error('unauthorized');
+  }
+  return res.json();
+}
+
+// ===== Auth =====
+function useAuth() {
+  const [auth, setAuth] = useState<{ ok: boolean; username: string } | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    api('/api/auth/check')
+      .then((d) => { setAuth(d); setLoading(false); })
+      .catch(() => { setAuth({ ok: false, username: '' }); setLoading(false); });
+  }, []);
+
+  const login = async (u: string, p: string) => {
+    const d = await api('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: u, password: p }),
+    });
+    if (d.ok) { setAuth({ ok: true, username: u }); window.location.href = '/admin/'; return true; }
+    return false;
+  };
+
+  const logout = async () => {
+    await api('/api/auth/logout').catch(() => {});
+    setAuth({ ok: false, username: '' });
+    window.location.href = '/login/';
+  };
+
+  return { auth, loading, login, logout };
+}
+
+// ===== Login Page =====
+function LoginPage({ onLogin }: { onLogin: (u: string, p: string) => Promise<boolean> }) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setError('');
+    const ok = await onLogin(username, password);
+    if (!ok) setError('用户名或密码错误');
+    setSubmitting(false);
+  };
+
+  return (
+    <div className="min-h-screen flex" style={{ background: '#000', fontFamily: F.body }}>
+      {/* Left Panel - Branding */}
+      <div className="hidden lg:flex flex-1 items-center justify-center relative overflow-hidden">
+        <div className="absolute inset-0" style={{ background: 'linear-gradient(135deg, #000 0%, #1a1a2e 50%, #000 100%)' }} />
+        <div className="absolute inset-0" style={{ background: 'radial-gradient(circle at 30% 50%, rgba(10,132,255,0.12) 0%, transparent 50%)' }} />
+        <div className="relative z-10 text-center px-12">
+          <div className="w-24 h-24 mx-auto mb-6 rounded-2xl flex items-center justify-center" style={{ background: T.red, boxShadow: '0 20px 40px rgba(255,59,48,0.25)' }}>
+            <span className="text-4xl font-black text-white">N</span>
+          </div>
+          <h2 className="text-3xl font-bold tracking-tight" style={{ color: T.text }}>NAIROBI</h2>
+          <p className="mt-2 text-base" style={{ color: T.textSecondary }}>Blog Admin Dashboard</p>
+        </div>
+      </div>
+
+      {/* Right Panel - Form */}
+      <div className="flex-1 flex items-center justify-center px-6">
+        <div style={{ width: '100%', maxWidth: '320px' }}>
+          {/* Mobile Logo */}
+          <div className="lg:hidden mb-10 text-center">
+            <div className="w-16 h-16 mx-auto mb-4 rounded-xl flex items-center justify-center" style={{ background: T.red }}>
+              <span className="text-2xl font-black text-white">N</span>
+            </div>
+          </div>
+
+          <h1 className="text-2xl font-bold mb-1" style={{ color: T.text }}>登录</h1>
+          <p className="text-sm mb-8" style={{ color: T.textSecondary }}>输入凭据以访问管理面板</p>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium mb-2" style={{ color: T.textMuted }}>用户名</label>
+              <DInput
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="输入用户名"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-2" style={{ color: T.textMuted }}>密码</label>
+              <DInput
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="输入密码"
+                required
+              />
+            </div>
+
+            {error && (
+              <p className="text-sm py-2 px-3 rounded-lg" style={{ color: T.red, background: T.redBg }}>
+                {error}
+              </p>
+            )}
+
+            <DButton
+              type="submit"
+              disabled={submitting}
+              className="w-full py-2.5"
+            >
+              {submitting ? '登录中...' : '登录'}
+            </DButton>
+          </form>
+
+          <a
+            href="/"
+            className="block text-center text-sm mt-6 transition-colors hover:opacity-80"
+            style={{ color: T.textSecondary }}
+          >
+            ← 返回首页
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ===== Navigation =====
+const NAV = [
+  { id: 'dashboard', label: '仪表盘', path: 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z' },
+  { id: 'posts', label: '文章', path: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8' },
+  { id: 'comments', label: '评论', path: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' },
+  { id: 'movies', label: '电影', path: 'M18 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM6 3v14 M22 7H2 M22 11H2 M22 15H2' },
+  { id: 'games', label: '游戏', path: 'M6 12h4M8 10v4M15 13h.01M18 11h.01 M2 6h20v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6z' },
+  { id: 'projects', label: '项目', path: 'M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0 M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5' },
+  { id: 'links', label: '友情链接', path: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71 M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' },
+  { id: 'products', label: '周边', path: 'M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z M3 6h18 M16 10a4 4 0 0 1-8 0' },
+  { id: 'diary', label: '日记', path: 'M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z' },
+  { id: 'media', label: '媒体', path: 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z' },
+  { id: 'tags', label: '标签', path: 'M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z M7 7h.01' },
+  { id: 'users', label: '用户', path: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M23 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75' },
+  { id: 'stats', label: '统计', path: 'M18 20V10 M12 20V4 M6 20v-6' },
+  { id: 'backup', label: '备份', path: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3' },
+  { id: 'settings', label: '设置', path: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z' },
+  { id: 'changelog', label: '更新日志', path: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z' },
+];
+
+// SVG 图标组件
+function Icon({ path, size = 18, color }: { path: string; size?: number; color?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color || 'currentColor'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+      <path d={path} />
+    </svg>
+  );
+}
+
+// ===== Dashboard =====
+function DashboardPage({ bgTimestamp, onBgUpdate }: { bgTimestamp: number; onBgUpdate: () => void }) {
+  const [stats, setStats] = useState<any>(null);
+  const [posts, setPosts] = useState<any[]>([]);
+  const [comments, setComments] = useState<any[]>([]);
+
+  useEffect(() => {
+    api('/admin/stats/list/').then(setStats).catch(() => {});
+    api('/admin/posts/list/').then(d => setPosts((d.items || d.posts || []).slice(0, 5))).catch(() => {});
+    api('/admin/comments/list/').then(d => setComments((d.comments || d || []).slice(0, 5))).catch(() => {});
+  }, []);
+
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
+
+  const dailyStats: any[] = stats?.daily_stats || [];
+  const today = new Date();
+  const last30Days = Array.from({ length: 30 }, (_, i) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() - (29 - i));
+    return d.toISOString().slice(0, 10);
+  });
+  const dailyMap = new Map(dailyStats.map((d: any) => [d.date, d]));
+  const chartData = last30Days.map(dateStr => {
+    const d: any = dailyMap.get(dateStr);
+    const md = dateStr.slice(5).replace('-', '/');
+    return {
+      date: `${parseInt(md.split('/')[0])}/${parseInt(md.split('/')[1])}`,
+      views: d?.page_views || 0,
+      visitors: d?.unique_visitors || 0,
+    };
+  });
+
+  const statCards = [
+    { label: '总浏览量', value: stats?.total_views || 0, color: T.red, icon: '👁' },
+    { label: '总访客数', value: stats?.total_visitors || 0, color: T.blue, icon: '👤' },
+    { label: '文章总数', value: stats?.total_posts || 0, color: T.green, icon: '📝' },
+    { label: '评论总数', value: stats?.total_comments || 0, color: T.purple, icon: '💬' },
+    { label: '今日浏览', value: stats?.today_views || 0, color: T.yellow, icon: '📊' },
+    { label: '今日访客', value: stats?.today_visitors || 0, color: T.pink, icon: '🔥' },
+  ];
+
+  const quickActions = [
+    { label: '新建文章', icon: '◻', target: 'posts', color: T.red },
+    { label: '媒体管理', icon: '⊞', target: 'media', color: T.blue },
+    { label: '创建备份', icon: '⊟', target: 'backup', color: T.green },
+    { label: '站点设置', icon: '⚙', target: 'settings', color: T.purple },
+  ];
+
+  return (
+    <div className="space-y-6" style={{ fontFamily: F.body }}>
+      <DCard className="p-6 relative overflow-hidden" style={{ minHeight: '120px', cursor: 'pointer' }}
+        onDoubleClick={() => (document.getElementById('bg-upload') as HTMLInputElement)?.click()}>
+        <div className="absolute inset-0 z-0" style={{
+          backgroundImage: stats?.admin_bg ? `url(${stats.admin_bg}?t=${bgTimestamp})` : 'none',
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          opacity: 0.15,
+        }} />
+        <div className="relative z-10 flex items-center justify-between">
+          <div>
+            <h1 className="text-xl font-bold" style={{ color: T.text }}>{greeting}</h1>
+            <p className="mt-1 text-sm" style={{ color: T.textSecondary }}>欢迎回到 YinQin Blog 管理面板</p>
+          </div>
+          <div className="flex gap-6">
+            <div className="text-right">
+              <p className="text-xs" style={{ color: T.textMuted }}>今日浏览</p>
+              <p className="text-2xl font-bold" style={{ color: T.text }}>{stats?.today_views || 0}</p>
+            </div>
+            <div className="text-right">
+              <p className="text-xs" style={{ color: T.textMuted }}>今日访客</p>
+              <p className="text-2xl font-bold" style={{ color: T.text }}>{stats?.today_visitors || 0}</p>
+            </div>
+          </div>
+        </div>
+        <input id="bg-upload" type="file" accept="image/*" className="hidden" onChange={async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const fd = new FormData();
+          fd.append('file', file);
+          const d = await api('/admin/settings/upload-bg/', { method: 'POST', body: fd });
+          if (d.ok) { toast.success('背景已更新'); onBgUpdate(); api('/admin/stats/list/').then(setStats); }
+        }} />
+      </DCard>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        {statCards.map((card, i) => (
+          <DCard key={i} hover className="p-4">
+            <div className="flex items-start justify-between mb-2">
+              <span className="text-xs" style={{ color: T.textMuted }}>{card.label}</span>
+              <span style={{ fontSize: '16px' }}>{card.icon}</span>
+            </div>
+            <p className="text-2xl font-bold" style={{ color: card.color }}>{card.value.toLocaleString()}</p>
+          </DCard>
+        ))}
+      </div>
+
+      <DCard>
+        <div className="px-5 py-3 flex items-center justify-between" style={{ borderBottom: `1px solid ${T.border}` }}>
+          <h3 className="text-sm font-medium" style={{ color: T.text }}>访问趋势（近30天）</h3>
+          <div className="flex gap-3 text-xs" style={{ color: T.textMuted }}>
+            <span className="flex items-center gap-1"><span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: '#ef4444' }} />浏览量</span>
+            <span className="flex items-center gap-1"><span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: '#3b82f6' }} />访客数</span>
+          </div>
+        </div>
+        <div className="p-5">
+          <ResponsiveContainer width="100%" height={260}>
+            <LineChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={getAdminTheme() === 'dark' ? '#1f1f1f' : '#e5e5e5'} />
+              <XAxis dataKey="date" tick={{ fontSize: 11, fill: T.textMuted }} tickLine={false} axisLine={{ stroke: T.border }} interval={4} />
+              <YAxis yAxisId="views" tick={{ fontSize: 11, fill: T.textMuted }} tickLine={false} axisLine={false} width={40} />
+              <YAxis yAxisId="visitors" orientation="right" tick={{ fontSize: 11, fill: T.textMuted }} tickLine={false} axisLine={false} width={30} />
+              <Tooltip
+                contentStyle={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: '8px', fontSize: '12px', backdropFilter: 'blur(20px)' }}
+                labelStyle={{ color: T.textSecondary }}
+                itemStyle={{ padding: '2px 0' }}
+              />
+              <Line yAxisId="views" type="monotone" dataKey="views" stroke="#ef4444" strokeWidth={2} dot={{ r: 2, fill: '#ef4444' }} activeDot={{ r: 5 }} name="浏览量" />
+              <Line yAxisId="visitors" type="monotone" dataKey="visitors" stroke="#3b82f6" strokeWidth={2} dot={{ r: 2, fill: '#3b82f6' }} activeDot={{ r: 5 }} name="访客数" />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </DCard>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6" style={{ alignItems: 'stretch' }}>
+        <div className="lg:col-span-2 flex flex-col">
+          <DCard className="flex-1 flex flex-col">
+            <div className="px-4 py-3 flex items-center justify-between shrink-0" style={{ borderBottom: `1px solid ${T.border}` }}>
+              <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: T.textMuted }}>最近文章</h3>
+              <DButton variant="ghost" size="sm" onClick={() => (window as any).__adminNav?.('posts')}>
+                查看全部 →
+              </DButton>
+            </div>
+            <div className="flex-1 overflow-auto">
+              {posts.length === 0 ? (
+                <div className="py-12 text-center">
+                  <p className="text-sm" style={{ color: T.textMuted }}>暂无文章</p>
+                </div>
+              ) : (
+                <div>
+                  {posts.map((p: any, i: number) => (
+                    <div
+                      key={p.slug}
+                      className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-white/[0.02]"
+                      style={{ borderBottom: i < posts.length - 1 ? `1px solid ${T.border}` : 'none' }}
+                    >
+                      <div
+                        className="w-6 h-6 rounded flex items-center justify-center text-xs font-bold shrink-0"
+                        style={{ background: T.redBg, color: T.red }}
+                      >
+                        {String(i + 1).padStart(2, '0')}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium truncate" style={{ color: T.text }}>
+                          {p.title}
+                        </p>
+                        <p className="text-xs mt-0.5" style={{ color: T.textMuted }}>
+                          {p.date}
+                        </p>
+                      </div>
+                      <div className="flex gap-1.5 shrink-0">
+                        {(p.tags || []).slice(0, 2).map((t: string) => (
+                          <span
+                            key={t}
+                            className="px-2 py-1 rounded text-xs"
+                            style={{ background: T.border, color: T.textSecondary }}
+                          >
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </DCard>
+        </div>
+
+        <div className="flex flex-col">
+          <DCard className="flex-1 flex flex-col">
+            <div className="px-4 py-3 shrink-0" style={{ borderBottom: `1px solid ${T.border}` }}>
+              <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: T.textMuted }}>最近评论</h3>
+            </div>
+            <div className="flex-1 flex items-center justify-center overflow-auto">
+              {comments.length === 0 ? (
+                <div className="py-12 text-center">
+                  <p className="text-sm" style={{ color: T.textMuted }}>暂无评论</p>
+                </div>
+              ) : (
+                <div className="w-full">
+                  {comments.map((c: any, i: number) => (
+                    <div
+                      key={c.id}
+                      className="px-4 py-3 transition-colors hover:bg-white/[0.02]"
+                      style={{ borderBottom: i < comments.length - 1 ? `1px solid ${T.border}` : 'none' }}
+                    >
+                      <div className="flex items-center gap-2 mb-1">
+                        <div
+                          className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold"
+                          style={{ background: T.purpleBg, color: T.purple }}
+                        >
+                          {c.author?.[0] || '?'}
+                        </div>
+                        <span className="text-xs font-medium" style={{ color: T.text }}>
+                          {c.author}
+                        </span>
+                        <span className="text-xs ml-auto" style={{ color: T.textDim }}>
+                          {c.date}
+                        </span>
+                      </div>
+                      <p className="text-xs line-clamp-2 ml-7" style={{ color: T.textSecondary }}>
+                        {c.content}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </DCard>
+        </div>
+      </div>
+
+      <div>
+        <DSectionHeader title="快捷操作" />
+        <div className="flex flex-wrap gap-3">
+          {quickActions.map((action) => (
+            <button
+              key={action.target}
+              onClick={() => (window as any).__adminNav?.(action.target)}
+              className="h-9 rounded-lg px-4 transition-all hover:scale-[1.02]"
+              style={{
+                background: T.card,
+                border: `1px solid ${T.border}`,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.borderColor = action.color;
+                e.currentTarget.style.boxShadow = `0 0 0 1px ${action.color}`;
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.borderColor = T.border;
+                e.currentTarget.style.boxShadow = 'none';
+              }}
+            >
+              <span style={{ color: T.text, lineHeight: '1' }}>{action.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ===== Posts Page =====
+function PostsPage() {
+  const [posts, setPosts] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState<'new' | 'edit' | null>(null);
+  const [form, setForm] = useState({ title: '', content: '', slug: '', tags: '', excerpt: '', cover: '' });
+  const [saving, setSaving] = useState(false);
+
+  const load = () => {
+    api('/admin/posts/list/')
+      .then(d => { setPosts(d.items || d.posts || []); setLoading(false); })
+      .catch(() => setLoading(false));
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const save = async () => {
+    if (!form.title || !form.content) { toast.error('标题和内容不能为空'); return; }
+    setSaving(true);
+    try {
+      const res = await api('/admin/posts/save/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: form.title,
+          content: form.content,
+          slug: form.slug || undefined,
+          tags: form.tags ? form.tags.split(',').map(t => t.trim()) : [],
+          excerpt: form.excerpt,
+          cover: form.cover,
+        }),
+      });
+      if (res.ok) {
+        toast.success('保存成功');
+        setEditing(null);
+        setForm({ title: '', content: '', slug: '', tags: '', excerpt: '', cover: '' });
+        load();
+      } else {
+        toast.error('保存失败: ' + (res.error || '未知错误'));
+      }
+    } catch (e: any) {
+      toast.error('保存失败: ' + (e.message || '网络错误'));
+    }
+    setSaving(false);
+  };
+
+  const del = async (s: string) => {
+    if (!confirm('确定删除？')) return;
+    await api('/admin/posts/delete/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug: s }),
+    });
+    toast.success('已删除');
+    load();
+  };
+
+  if (editing) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <DPageHeader title={editing === 'new' ? '新建文章' : '编辑文章'} />
+          <DButton variant="ghost" onClick={() => setEditing(null)}>← 返回列表</DButton>
+        </div>
+        <DCard className="p-5 space-y-4">
+          <DInput
+            placeholder="标题"
+            value={form.title}
+            onChange={(e) => setForm({ ...form, title: e.target.value })}
+          />
+          <div className="grid grid-cols-2 gap-4">
+            <DInput
+              placeholder="Slug（可选）"
+              value={form.slug}
+              onChange={(e) => setForm({ ...form, slug: e.target.value })}
+            />
+            <DInput
+              placeholder="标签（逗号分隔）"
+              value={form.tags}
+              onChange={(e) => setForm({ ...form, tags: e.target.value })}
+            />
+          </div>
+          <DInput
+            placeholder="摘要（可选）"
+            value={form.excerpt}
+            onChange={(e) => setForm({ ...form, excerpt: e.target.value })}
+          />
+          <DInput
+            placeholder="封面图 URL（可选）"
+            value={form.cover}
+            onChange={(e) => setForm({ ...form, cover: e.target.value })}
+          />
+          {form.cover && (
+            <div className="relative rounded-lg overflow-hidden" style={{ height: '160px' }}>
+              <img src={form.cover} alt="封面预览" className="w-full h-full object-cover" />
+            </div>
+          )}
+          <DTextarea
+            placeholder="内容（Markdown）"
+            value={form.content}
+            onChange={(e) => setForm({ ...form, content: e.target.value })}
+            rows={15}
+            style={{ fontFamily: F.mono, fontSize: '13px' }}
+          />
+          <div className="flex gap-3 pt-2">
+            <DButton onClick={save} disabled={saving}>
+              {saving ? '保存中...' : '保存文章'}
+            </DButton>
+            <DButton variant="ghost" onClick={() => setEditing(null)}>取消</DButton>
+          </div>
+        </DCard>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <DPageHeader
+        title="文章管理"
+        subtitle={`${posts.length} 篇文章`}
+        action={
+          <DButton onClick={() => { setEditing('new'); setForm({ title: '', content: '', slug: '', tags: '', excerpt: '', cover: '' }); }}>
+            + 新建文章
+          </DButton>
+        }
+      />
+
+      {loading ? (
+        <DLoading />
+      ) : posts.length === 0 ? (
+        <DCard className="p-12">
+          <DEmpty text="暂无文章，点击上方按钮新建" icon="◻" />
+        </DCard>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" style={{ maxWidth: '1200px' }}>
+          {posts.map((p) => (
+            <DCard key={p.slug} hover className="flex flex-col">
+              <div className="p-4 flex-1">
+                <h3 className="text-sm font-medium line-clamp-2 mb-2" style={{ color: T.text }}>
+                  {p.title}
+                </h3>
+                <p className="text-xs line-clamp-2 mb-3" style={{ color: T.textSecondary }}>
+                  {p.excerpt || '暂无摘要'}
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {(p.tags || []).slice(0, 3).map((t: string) => (
+                    <span
+                      key={t}
+                      className="px-1.5 py-0.5 rounded text-xs"
+                      style={{ background: T.border, color: T.textSecondary }}
+                    >
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="px-4 py-2.5 flex items-center justify-between" style={{ borderTop: `1px solid ${T.border}` }}>
+                <span className="text-xs" style={{ color: T.textMuted }}>{p.date}</span>
+                <div className="flex gap-1">
+                  <DButton
+                    variant="ghost"
+                    size="sm"
+                    onClick={async () => {
+                      setEditing('edit');
+                      setForm({
+                        title: p.title,
+                        content: '加载中...',
+                        slug: p.slug,
+                        tags: (p.tags || []).join(', '),
+                        excerpt: p.excerpt || '',
+                        cover: p.cover || '',
+                      });
+                      try {
+                        const detail = await api(`/admin/posts/load/?slug=${encodeURIComponent(p.slug)}`);
+                        if (detail.ok) {
+                          const raw = detail.content || '';
+                          const body = raw.replace(/^---[\s\S]*?---\n?/, '').trim();
+                          setForm(f => ({
+                            ...f,
+                            content: body,
+                            title: detail.title || p.title,
+                            cover: detail.cover || f.cover,
+                            excerpt: detail.excerpt || f.excerpt,
+                            tags: (detail.tags || []).join(', ') || f.tags,
+                          }));
+                        }
+                      } catch { /* keep placeholder */ }
+                    }}
+                  >
+                    编辑
+                  </DButton>
+                  <DButton variant="danger" size="sm" onClick={() => del(p.slug)}>删除</DButton>
+                </div>
+              </div>
+            </DCard>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ===== Comments Page =====
+function CommentsPage() {
+  const [comments, setComments] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = () => {
+    api('/admin/comments/list/')
+      .then(d => { setComments(d.comments || d || []); setLoading(false); })
+      .catch(() => setLoading(false));
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const approve = async (id: string) => {
+    await api('/admin/comments/approve/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    toast.success('已通过');
+    load();
+  };
+
+  const del = async (id: string) => {
+    if (!confirm('确定删除？')) return;
+    await api('/admin/comments/delete/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    toast.success('已删除');
+    load();
+  };
+
+  return (
+    <div className="space-y-4">
+      <DPageHeader title="评论管理" subtitle={`${comments.length} 条评论`} />
+      <DCard className="overflow-hidden">
+        {loading ? (
+          <DLoading />
+        ) : comments.length === 0 ? (
+          <DEmpty text="暂无评论" icon="💬" />
+        ) : (
+          comments.map((c: any) => (
+            <div
+              key={c.id}
+              className="px-5 py-4 transition-colors hover:bg-white/[0.02]"
+              style={{ borderBottom: `1px solid ${T.border}` }}
+            >
+              <div className="flex items-center gap-2 mb-2">
+                <div
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold"
+                  style={{ background: T.purpleBg, color: T.purple }}
+                >
+                  {c.author?.[0] || '?'}
+                </div>
+                <span className="text-sm font-medium" style={{ color: T.text }}>{c.author}</span>
+                <span className="text-xs ml-auto" style={{ color: T.textDim }}>{c.date}</span>
+              </div>
+              <p className="text-sm ml-9" style={{ color: T.textSecondary }}>{c.content}</p>
+              <div className="flex gap-2 mt-3 ml-9">
+                {!c.approved && (
+                  <DButton variant="ghost" size="sm" onClick={() => approve(c.id)}>
+                    ✓ 通过
+                  </DButton>
+                )}
+                <DButton variant="danger" size="sm" onClick={() => del(c.id)}>删除</DButton>
+              </div>
+            </div>
+          ))
+        )}
+      </DCard>
+    </div>
+  );
+}
+
+// ===== Collection Page =====
+function CollectionPage({ type, label }: { type: string; label: string }) {
+  const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [form, setForm] = useState<any>({});
+  const [saving, setSaving] = useState(false);
+  const [githubUser, setGithubUser] = useState('');
+  const [githubSaving, setGithubSaving] = useState(false);
+
+  const load = () => {
+    api(`/admin/${type}/list/`)
+      .then(d => { setItems(d.items || d || []); setLoading(false); })
+      .catch(() => setLoading(false));
+  };
+
+  useEffect(() => { load(); }, [type]);
+
+  useEffect(() => {
+    if (type === 'projects') {
+      fetch('/api/heatmap/github-user')
+        .then(r => r.json())
+        .then(d => { if (d.username) setGithubUser(d.username); })
+        .catch(() => {});
+    }
+  }, [type]);
+
+  const saveGithubUser = async () => {
+    setGithubSaving(true);
+    try {
+      const res = await fetch('/api/heatmap/github-user-save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: githubUser.trim() }),
+      });
+      const d = await res.json();
+      if (d.success || d.ok) {
+        toast.success('已保存');
+      } else {
+        toast.error(d.error || '保存失败');
+      }
+    } catch {
+      toast.error('保存失败');
+    }
+    setGithubSaving(false);
+  };
+
+  const save = async () => {
+    if (!form.title) { toast.error('请输入标题'); return; }
+    setSaving(true);
+    const body = { ...form, id: editId };
+    await api(`/admin/${type}/add/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    toast.success(editId ? '更新成功' : '添加成功');
+    setEditing(false);
+    setEditId(null);
+    setForm({});
+    setSaving(false);
+    load();
+  };
+
+  const edit = (item: any) => {
+    setEditing(true);
+    setEditId(item.id);
+    setForm({
+      title: item.title || '',
+      description: item.description || '',
+      url: item.url || '',
+      cover: item.cover || '',
+      category: item.category || '',
+    });
+  };
+
+  const del = async (id: string) => {
+    if (!confirm('确定删除？')) return;
+    await api(`/admin/${type}/delete/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    toast.success('已删除');
+    load();
+  };
+
+  if (editing) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <DPageHeader title={editId ? `编辑${label}` : `新增${label}`} />
+          <DButton variant="ghost" onClick={() => { setEditing(false); setEditId(null); }}>← 返回</DButton>
+        </div>
+        <DCard className="p-5 space-y-4">
+          {(['title', 'description', 'url', 'cover', 'category'] as const).map(f => (
+            <div key={f}>
+              <label className="block text-xs font-medium mb-1.5 uppercase tracking-wider" style={{ color: T.textMuted }}>
+                {f}
+              </label>
+              <DInput
+                placeholder={f}
+                value={form[f] || ''}
+                onChange={(e) => setForm({ ...form, [f]: e.target.value })}
+              />
+            </div>
+          ))}
+          <div className="flex gap-3 pt-2">
+            <DButton onClick={save} disabled={saving}>
+              {saving ? '保存中...' : '保存'}
+            </DButton>
+            <DButton variant="ghost" onClick={() => { setEditing(false); setEditId(null); }}>取消</DButton>
+          </div>
+        </DCard>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <DPageHeader
+        title={`${label}管理`}
+        subtitle={`${items.length} 项`}
+        action={<DButton onClick={() => { setEditing(true); setEditId(null); setForm({}); }}>+ 新增</DButton>}
+      />
+      {type === 'projects' && (
+        <DCard className="p-5">
+          <h3 className="text-sm font-medium mb-3" style={{ color: T.text }}>热力图设置</h3>
+          <p className="text-xs mb-3" style={{ color: T.textMuted }}>
+            设置 GitHub 用户名，用于项目页面展示贡献热力图
+          </p>
+          <div className="flex gap-3">
+            <DInput
+              value={githubUser}
+              onChange={(e) => setGithubUser(e.target.value)}
+              placeholder="GitHub 用户名，如 LiuFenCN"
+              className="flex-1"
+            />
+            <DButton onClick={saveGithubUser} disabled={githubSaving}>
+              {githubSaving ? '保存中...' : '保存'}
+            </DButton>
+          </div>
+        </DCard>
+      )}
+      <DCard className="overflow-hidden">
+        {loading ? (
+          <DLoading />
+        ) : items.length === 0 ? (
+          <DEmpty text={`暂无${label}`} icon="📦" />
+        ) : (
+          <div>
+            {items.map((item: any) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between px-5 py-4 transition-colors hover:bg-white/[0.02]"
+                style={{ borderBottom: `1px solid ${T.border}` }}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium truncate" style={{ color: T.text }}>{item.title}</p>
+                  <p className="text-xs truncate mt-0.5" style={{ color: T.textMuted }}>
+                    {item.description || item.url || ''}
+                  </p>
+                </div>
+                <div className="flex gap-2 ml-4">
+                  <DButton variant="ghost" size="sm" onClick={() => edit(item)}>编辑</DButton>
+                  <DButton variant="danger" size="sm" onClick={() => del(item.id)}>删除</DButton>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </DCard>
+    </div>
+  );
+}
+
+// ===== Diary Page =====
+function DiaryPage() {
+  const [entries, setEntries] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<any>({});
+  const [saving, setSaving] = useState(false);
+
+  const load = () => {
+    api('/admin/diary/list/')
+      .then(d => { setEntries(d.entries || d || []); setLoading(false); })
+      .catch(() => setLoading(false));
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const save = async () => {
+    if (!form.title) { toast.error('请输入标题'); return; }
+    setSaving(true);
+    await api('/admin/diary/add/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(form),
+    });
+    toast.success('保存成功');
+    setEditing(false);
+    setForm({});
+    setSaving(false);
+    load();
+  };
+
+  const del = async (id: string) => {
+    if (!confirm('确定删除？')) return;
+    await api('/admin/diary/delete/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    toast.success('已删除');
+    load();
+  };
+
+  if (editing) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <DPageHeader title="写日记" />
+          <DButton variant="ghost" onClick={() => setEditing(false)}>← 返回</DButton>
+        </div>
+        <DCard className="p-5 space-y-4">
+          <DInput
+            placeholder="标题"
+            value={form.title || ''}
+            onChange={(e) => setForm({ ...form, title: e.target.value })}
+          />
+          <DInput
+            placeholder="心情（如 😊）"
+            value={form.mood || ''}
+            onChange={(e) => setForm({ ...form, mood: e.target.value })}
+          />
+          <DTextarea
+            placeholder="内容"
+            value={form.content || ''}
+            onChange={(e) => setForm({ ...form, content: e.target.value })}
+            rows={12}
+          />
+          <div className="flex gap-3 pt-2">
+            <DButton onClick={save} disabled={saving}>
+              {saving ? '保存中...' : '保存'}
+            </DButton>
+            <DButton variant="ghost" onClick={() => setEditing(false)}>取消</DButton>
+          </div>
+        </DCard>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <DPageHeader
+        title="日记管理"
+        subtitle={`${entries.length} 篇日记`}
+        action={<DButton onClick={() => { setEditing(true); setForm({}); }}>+ 写日记</DButton>}
+      />
+      <DCard className="overflow-hidden">
+        {loading ? (
+          <DLoading />
+        ) : entries.length === 0 ? (
+          <DEmpty text="暂无日记" icon="📖" />
+        ) : (
+          entries.map((e: any) => (
+            <div
+              key={e.id}
+              className="px-5 py-4 transition-colors hover:bg-white/[0.02]"
+              style={{ borderBottom: `1px solid ${T.border}` }}
+            >
+              <div className="flex justify-between">
+                <span className="font-medium" style={{ color: T.text }}>{e.mood} {e.title}</span>
+                <span className="text-xs" style={{ color: T.textDim }}>{e.date}</span>
+              </div>
+              <p className="text-sm mt-1 line-clamp-2" style={{ color: T.textSecondary }}>{e.content}</p>
+              <div className="flex gap-2 mt-3">
+                <DButton variant="danger" size="sm" onClick={() => del(e.id)}>删除</DButton>
+              </div>
+            </div>
+          ))
+        )}
+      </DCard>
+    </div>
+  );
+}
+
+// ===== Media Page =====
+function MediaPage() {
+  const [albums, setAlbums] = useState<any[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [images, setImages] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [showNew, setShowNew] = useState(false);
+  const [covers, setCovers] = useState<Record<string, string>>({});
+  const ref = useRef<HTMLInputElement>(null);
+
+  const loadAlbums = () => {
+    api('/admin/gallery/albums/')
+      .then(d => {
+        const list = d.albums || [];
+        setAlbums(list);
+        setLoading(false);
+        // Load first image of each album as cover
+        list.forEach((a: any) => {
+          api(`/admin/media/album-images/?slug=${encodeURIComponent(a.slug)}`)
+            .then(img => {
+              const first = (img.images || [])[0];
+              if (first) setCovers(prev => ({ ...prev, [a.slug]: first.url }));
+            }).catch(() => {});
+        });
+      })
+      .catch(() => setLoading(false));
+  };
+
+  const loadImages = (slug: string) => {
+    setImages([]);
+    api(`/admin/media/album-images/?slug=${encodeURIComponent(slug)}`)
+      .then(d => setImages(d.images || []))
+      .catch(() => setImages([]));
+  };
+
+  useEffect(() => { loadAlbums(); }, []);
+  useEffect(() => { if (selected) loadImages(selected); }, [selected]);
+
+  const createAlbum = async () => {
+    if (!newName.trim()) return;
+    await api('/admin/media/album/create/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: newName }),
+    });
+    toast.success('相册已创建');
+    setNewName('');
+    setShowNew(false);
+    loadAlbums();
+  };
+
+  const deleteAlbum = async (slug: string) => {
+    if (!confirm('确定删除此相册？')) return;
+    await api('/admin/media/album/delete/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug }),
+    });
+    toast.success('已删除');
+    setSelected(null);
+    loadAlbums();
+  };
+
+  const renameAlbum = async (slug: string) => {
+    const name = prompt('新名称:');
+    if (!name) return;
+    await api('/admin/media/album/rename/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug, new_name: name }),
+    });
+    toast.success('已重命名');
+    loadAlbums();
+  };
+
+  const uploadFiles = async (files: FileList | null) => {
+    if (!files || !selected) return;
+    setUploading(true);
+    for (const f of Array.from(files)) {
+      const fd = new FormData();
+      fd.append('file', f);
+      fd.append('album', selected);
+      await api('/admin/media/album/upload/', { method: 'POST', body: fd }).catch(() => {});
+    }
+    setUploading(false);
+    toast.success('上传完成');
+    loadImages(selected);
+  };
+
+  const deleteImage = async (url: string) => {
+    if (!confirm('确定删除此图片？')) return;
+    await api('/admin/media/delete/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    toast.success('已删除');
+    if (selected) loadImages(selected);
+  };
+
+  return (
+    <div className="space-y-4">
+      <DPageHeader
+        title="媒体管理"
+        subtitle={`${albums.length} 个相册`}
+        action={<DButton onClick={() => setShowNew(true)}>+ 新建相册</DButton>}
+      />
+
+      {showNew && (
+        <DCard className="p-4 flex gap-3">
+          <DInput
+            placeholder="相册名称"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            className="flex-1"
+          />
+          <DButton onClick={createAlbum}>创建</DButton>
+          <DButton variant="ghost" onClick={() => setShowNew(false)}>取消</DButton>
+        </DCard>
+      )}
+
+      {/* Album Grid */}
+      {loading ? (
+        <DLoading />
+      ) : albums.length === 0 ? (
+        <DEmpty text="暂无相册" />
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '8px' }}>
+          {albums.map((a: any) => (
+            <div
+              key={a.slug}
+              className="group relative overflow-hidden cursor-pointer transition-all hover:ring-2 hover:ring-red-500/50"
+              style={{
+                background: T.input,
+                borderRadius: '8px',
+                outline: selected === a.slug ? '2px solid rgba(239,68,68,0.5)' : undefined,
+                aspectRatio: '3/2',
+                position: 'relative',
+              }}
+              onClick={() => setSelected(selected === a.slug ? null : a.slug)}
+            >
+              {covers[a.slug] ? (
+                <img src={covers[a.slug]} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} loading="lazy" />
+              ) : (
+                <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '24px', color: T.textMuted }}>📁</div>
+              )}
+              <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, background: 'linear-gradient(transparent, rgba(0,0,0,0.8))', padding: '4px 6px 3px' }}>
+                <div style={{ fontSize: '11px', fontWeight: 500, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</div>
+                <div style={{ fontSize: '9px', color: 'rgba(255,255,255,0.6)' }}>{a.image_count} 张</div>
+              </div>
+              <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                <button
+                  onClick={(e) => { e.stopPropagation(); renameAlbum(a.slug); }}
+                  className="w-6 h-6 rounded-full text-xs flex items-center justify-center bg-black/60 text-white hover:bg-black/80"
+                >✎</button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); deleteAlbum(a.slug); }}
+                  className="w-6 h-6 rounded-full text-xs flex items-center justify-center bg-red-600/80 text-white hover:bg-red-600"
+                >✕</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Selected Album Images */}
+      {selected && (
+        <DCard className="overflow-hidden">
+          <div className="p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-medium" style={{ color: T.text }}>
+                {albums.find(a => a.slug === selected)?.name}
+                <span className="ml-2 text-xs" style={{ color: T.textMuted }}>({images.length} 张)</span>
+              </h3>
+              <div className="flex gap-2">
+                <input ref={ref} type="file" multiple accept="image/*" className="hidden" onChange={e => uploadFiles(e.target.files)} />
+                <DButton onClick={() => ref.current?.click()} disabled={uploading}>
+                  {uploading ? '上传中...' : '上传图片'}
+                </DButton>
+                <DButton variant="ghost" onClick={() => setSelected(null)}>关闭</DButton>
+              </div>
+            </div>
+            {images.length === 0 ? (
+              <DEmpty text="暂无图片" icon="🖼️" />
+            ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: '4px' }}>
+                  {images.map((img: any, i: number) => (
+                    <div
+                      key={i}
+                      className="group relative overflow-hidden"
+                      style={{ borderRadius: '4px', background: T.input, aspectRatio: '1', position: 'relative' }}
+                    >
+                      <img src={img.url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} loading="lazy" />
+                      <button
+                        onClick={() => deleteImage(img.url)}
+                        className="absolute top-1 right-1 w-5 h-5 rounded-full text-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
+                        style={{ background: T.red, color: '#fff' }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+            )}
+          </div>
+        </DCard>
+      )}
+    </div>
+  );
+}
+
+// ===== Tags Page =====
+function TagsPage() {
+  const [tags, setTags] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [mergeMode, setMergeMode] = useState(false);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [mergeTarget, setMergeTarget] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const load = () => {
+    api('/admin/tags/list/')
+      .then(d => { setTags(d.tags || d || []); setLoading(false); })
+      .catch(() => setLoading(false));
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const startRename = (name: string) => {
+    setRenaming(name);
+    setRenameValue(name);
+  };
+
+  const doRename = async () => {
+    if (!renaming || !renameValue.trim()) return;
+    setSaving(true);
+    try {
+      const d = await api('/admin/tags/rename/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ old_name: renaming, new_name: renameValue.trim() }),
+      });
+      if (d.ok) {
+        toast.success(`已更新 ${d.updated_posts || 0} 篇文章`);
+        setRenaming(null);
+        load();
+      } else {
+        toast.error(d.error || '重命名失败');
+      }
+    } catch {
+      toast.error('重命名失败');
+    }
+    setSaving(false);
+  };
+
+  const toggleSelect = (name: string) => {
+    setSelectedTags(prev =>
+      prev.includes(name) ? prev.filter(t => t !== name) : [...prev, name]
+    );
+  };
+
+  const doMerge = async () => {
+    if (selectedTags.length < 1 || !mergeTarget.trim()) {
+      toast.error('请选择源标签并输入目标标签');
+      return;
+    }
+    setSaving(true);
+    try {
+      const d = await api('/admin/tags/merge/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source_tags: selectedTags, target_tag: mergeTarget.trim() }),
+      });
+      if (d.ok) {
+        toast.success(`已合并 ${d.updated_posts || 0} 篇文章`);
+        setMergeMode(false);
+        setSelectedTags([]);
+        setMergeTarget('');
+        load();
+      } else {
+        toast.error(d.error || '合并失败');
+      }
+    } catch {
+      toast.error('合并失败');
+    }
+    setSaving(false);
+  };
+
+  return (
+    <div className="space-y-4">
+      <DPageHeader
+        title="标签管理"
+        subtitle={`${tags.length} 个标签`}
+        action={
+          <div className="flex gap-2">
+            <DButton variant={mergeMode ? 'primary' : 'ghost'} onClick={() => setMergeMode(!mergeMode)}>
+              {mergeMode ? '取消合并' : '合并标签'}
+            </DButton>
+          </div>
+        }
+      />
+
+      {mergeMode && (
+        <DCard className="p-5 space-y-4">
+          <p className="text-sm" style={{ color: T.textSecondary }}>
+            已选择 <strong style={{ color: T.red }}>{selectedTags.length}</strong> 个标签，
+            将它们合并为：
+          </p>
+          <div className="flex gap-3">
+            <DInput
+              value={mergeTarget}
+              onChange={(e) => setMergeTarget(e.target.value)}
+              placeholder="输入目标标签名"
+              className="flex-1"
+            />
+            <DButton onClick={doMerge} disabled={saving || selectedTags.length === 0}>
+              {saving ? '合并中...' : '确认合并'}
+            </DButton>
+          </div>
+          {selectedTags.length > 0 && (
+            <div className="flex flex-wrap gap-2 pt-2">
+              {selectedTags.map(t => (
+                <span
+                  key={t}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs"
+                  style={{ background: T.redBg, color: T.red }}
+                >
+                  {t}
+                  <button onClick={() => toggleSelect(t)} className="hover:opacity-70">×</button>
+                </span>
+              ))}
+            </div>
+          )}
+        </DCard>
+      )}
+
+      <DCard className="p-5">
+        {loading ? (
+          <DLoading />
+        ) : tags.length === 0 ? (
+          <DEmpty text="暂无标签" icon="🏷️" />
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {tags.map((t: any) => (
+              <div
+                key={t.name}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-sm transition-colors"
+                style={{
+                  background: mergeMode && selectedTags.includes(t.name) ? T.red : T.redBg,
+                  color: mergeMode && selectedTags.includes(t.name) ? '#fff' : T.red,
+                  cursor: mergeMode ? 'pointer' : 'default',
+                }}
+                onClick={() => mergeMode && toggleSelect(t.name)}
+              >
+                {renaming === t.name ? (
+                  <input
+                    value={renameValue}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && doRename()}
+                    autoFocus
+                    onClick={(e) => e.stopPropagation()}
+                    className="bg-transparent outline-none w-24 text-sm"
+                    style={{ color: 'inherit' }}
+                  />
+                ) : (
+                  <span>{t.name}</span>
+                )}
+                <span className="text-xs opacity-60">({t.count})</span>
+                {!mergeMode && renaming !== t.name && (
+                  <>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); startRename(t.name); }}
+                      className="hover:opacity-70 text-xs"
+                    >
+                      ✏
+                    </button>
+                  </>
+                )}
+                {renaming === t.name && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); doRename(); }}
+                    className="hover:opacity-70 text-xs font-bold"
+                  >
+                    ✓
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </DCard>
+    </div>
+  );
+}
+
+// ===== Users Page =====
+function UsersPage() {
+  const [users, setUsers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [adding, setAdding] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState({ username: '', display_name: '', password: '', email: '', role: 'subscriber', bio: '' });
+  const [saving, setSaving] = useState(false);
+
+  const roles: Record<string, string> = {
+    subscriber: '订阅者',
+    author: '作者',
+    editor: '编辑',
+    admin: '管理员',
+  };
+
+  const load = () => {
+    api('/admin/users/list/')
+      .then(d => { setUsers(d.users || []); setLoading(false); })
+      .catch(() => setLoading(false));
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const resetForm = () => {
+    setForm({ username: '', display_name: '', password: '', email: '', role: 'subscriber', bio: '' });
+  };
+
+  const openEdit = (u: any) => {
+    setEditingId(u.id);
+    setForm({
+      username: u.username || '',
+      display_name: u.display_name || '',
+      password: '',
+      email: u.email || '',
+      role: u.role || 'subscriber',
+      bio: u.bio || '',
+    });
+  };
+
+  const add = async () => {
+    if (!form.username || !form.password) { toast.error('用户名和密码不能为空'); return; }
+    setSaving(true);
+    const d = await api('/admin/users/add/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(form),
+    });
+    setSaving(false);
+    if (d.ok) {
+      toast.success('添加成功');
+      setAdding(false);
+      resetForm();
+      load();
+    } else {
+      toast.error(d.error || '添加失败');
+    }
+  };
+
+  const update = async () => {
+    if (!editingId) return;
+    if (!form.username) { toast.error('用户名不能为空'); return; }
+    setSaving(true);
+    const d = await api('/admin/users/update/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: editingId, ...form }),
+    });
+    setSaving(false);
+    if (d.ok) {
+      toast.success('更新成功');
+      setEditingId(null);
+      resetForm();
+      load();
+    } else {
+      toast.error(d.error || '更新失败');
+    }
+  };
+
+  const del = async (id: string) => {
+    if (!confirm('确定删除？')) return;
+    const d = await api('/admin/users/delete/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    if (d.ok) {
+      toast.success('已删除');
+      load();
+    } else {
+      toast.error(d.error || '删除失败');
+    }
+  };
+
+  const renderForm = (mode: 'add' | 'edit') => (
+    <DCard className="p-5 space-y-4">
+      {(['username', 'display_name', 'email', 'password'] as const).map(f => (
+        <div key={f}>
+          <label className="block text-xs font-medium mb-1.5 uppercase tracking-wider" style={{ color: T.textMuted }}>
+            {f === 'username' ? '用户名' : f === 'display_name' ? '显示名称' : f === 'email' ? '邮箱' : mode === 'edit' ? '新密码（留空不修改）' : '密码'}
+          </label>
+          <DInput
+            placeholder={f}
+            type={f === 'password' ? 'password' : 'text'}
+            value={(form as any)[f]}
+            onChange={(e) => setForm({ ...form, [f]: e.target.value })}
+          />
+        </div>
+      ))}
+      <div>
+        <label className="block text-xs font-medium mb-1.5 uppercase tracking-wider" style={{ color: T.textMuted }}>简介</label>
+        <textarea
+          value={form.bio}
+          onChange={(e) => setForm({ ...form, bio: e.target.value })}
+          className="w-full px-3 py-2 rounded-lg text-sm outline-none resize-none"
+          style={{ background: T.input, border: `1px solid ${T.border}`, color: T.text, minHeight: '80px' }}
+          placeholder="用户简介"
+        />
+      </div>
+      <div>
+        <label className="block text-xs font-medium mb-1.5 uppercase tracking-wider" style={{ color: T.textMuted }}>角色</label>
+        <select
+          value={form.role}
+          onChange={(e) => setForm({ ...form, role: e.target.value })}
+          className="w-full px-3 py-2 rounded-lg text-sm outline-none transition-all"
+          style={{ background: T.input, border: `1px solid ${T.border}`, color: T.text }}
+        >
+          {Object.entries(roles).map(([k, v]) => (
+            <option key={k} value={k}>{v}</option>
+          ))}
+        </select>
+      </div>
+      <div className="flex gap-3 pt-2">
+        <DButton onClick={mode === 'add' ? add : update} disabled={saving}>
+          {saving ? '保存中...' : mode === 'add' ? '确认添加' : '确认更新'}
+        </DButton>
+        <DButton variant="ghost" onClick={() => { mode === 'add' ? setAdding(false) : setEditingId(null); resetForm(); }}>
+          取消
+        </DButton>
+      </div>
+    </DCard>
+  );
+
+  return (
+    <div className="space-y-4">
+      <DPageHeader
+        title="用户管理"
+        subtitle={`${users.length} 个用户`}
+        action={<DButton onClick={() => { setAdding(true); setEditingId(null); resetForm(); }}>+ 添加用户</DButton>}
+      />
+
+      {adding && renderForm('add')}
+
+      <DCard className="overflow-hidden">
+        {loading ? (
+          <DLoading />
+        ) : users.length === 0 ? (
+          <DEmpty text="暂无用户" icon="👥" />
+        ) : (
+          users.map((u: any) => (
+            <div key={u.id}>
+              {editingId === u.id ? (
+                <div className="p-5" style={{ borderBottom: `1px solid ${T.border}` }}>
+                  {renderForm('edit')}
+                </div>
+              ) : (
+                <div
+                  className="flex items-center justify-between px-5 py-4 transition-colors hover:bg-white/[0.02]"
+                  style={{ borderBottom: `1px solid ${T.border}` }}
+                >
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold"
+                      style={{ background: T.redBg, color: T.red }}
+                    >
+                      {(u.display_name || u.username)?.[0]?.toUpperCase()}
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium" style={{ color: T.text }}>
+                        {u.display_name || u.username}
+                      </p>
+                      <p className="text-xs" style={{ color: T.textMuted }}>
+                        {u.email} · {roles[u.role] || u.role}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <DButton variant="ghost" size="sm" onClick={() => openEdit(u)}>编辑</DButton>
+                    <DButton variant="danger" size="sm" onClick={() => del(u.id)}>删除</DButton>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))
+        )}
+      </DCard>
+    </div>
+  );
+}
+
+// ===== Stats Page =====
+function StatsPage() {
+  const [stats, setStats] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    api('/admin/stats/list/')
+      .then(d => { setStats(d); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, []);
+
+  const overviewCards = [
+    { label: '总浏览量', value: stats?.total_views || 0, icon: '👁', color: T.red },
+    { label: '总访客数', value: stats?.total_visitors || 0, icon: '👤', color: T.blue },
+    { label: '今日浏览', value: stats?.today_views || 0, icon: '📈', color: T.green },
+    { label: '今日访客', value: stats?.today_visitors || 0, icon: '🔥', color: T.yellow },
+    { label: '文章总数', value: stats?.total_posts || 0, icon: '📝', color: T.purple },
+    { label: '评论总数', value: stats?.total_comments || 0, icon: '💬', color: T.pink },
+    { label: '相册图片', value: stats?.total_gallery_images || 0, icon: '🖼', color: T.green },
+    { label: '用户总数', value: stats?.total_users || 0, icon: '👥', color: T.blue },
+  ];
+
+  const renderStatList = (data: any[], labelKey: string, valueKey: string) => {
+    if (!data || !Array.isArray(data) || data.length === 0) {
+      return <p className="text-sm py-4 text-center" style={{ color: T.textMuted }}>暂无数据</p>;
+    }
+    return (
+      <div>
+        {data.map((item: any, i: number) => (
+          <div
+            key={i}
+            className="flex items-center justify-between py-2"
+            style={{ borderBottom: i < data.length - 1 ? `1px solid ${T.border}` : 'none' }}
+          >
+            <span className="text-sm truncate" style={{ color: T.textSecondary }}>
+              {item[labelKey] || item.date || item.name || '-'}
+            </span>
+            <span className="text-sm font-medium shrink-0 ml-3" style={{ color: T.text }}>
+              {item[valueKey] ?? item.count ?? 0}
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      <DPageHeader title="访问统计" subtitle="站点数据概览" />
+      
+      {loading ? (
+        <DLoading />
+      ) : (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {overviewCards.map((card, i) => (
+              <DCard key={i} hover className="p-4">
+                <div className="flex items-start justify-between mb-2">
+                  <span className="text-xs" style={{ color: T.textMuted }}>{card.label}</span>
+                  <span style={{ fontSize: '16px' }}>{card.icon}</span>
+                </div>
+                <p className="text-2xl font-bold" style={{ color: card.color }}>
+                  {Number(card.value).toLocaleString()}
+                </p>
+              </DCard>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <DCard>
+              <div className="px-5 py-3" style={{ borderBottom: `1px solid ${T.border}` }}>
+                <h3 className="text-sm font-medium" style={{ color: T.text }}>热门页面</h3>
+              </div>
+              <div className="p-5">
+                {renderStatList(stats?.top_pages, 'path', 'views')}
+              </div>
+            </DCard>
+
+            <DCard>
+              <div className="px-5 py-3" style={{ borderBottom: `1px solid ${T.border}` }}>
+                <h3 className="text-sm font-medium" style={{ color: T.text }}>设备分布</h3>
+              </div>
+              <div className="p-5">
+                {renderStatList(stats?.device_stats, 'device', 'count')}
+              </div>
+            </DCard>
+
+            <DCard>
+              <div className="px-5 py-3" style={{ borderBottom: `1px solid ${T.border}` }}>
+                <h3 className="text-sm font-medium" style={{ color: T.text }}>浏览器分布</h3>
+              </div>
+              <div className="p-5">
+                {renderStatList(stats?.browser_stats, 'browser', 'count')}
+              </div>
+            </DCard>
+
+            <DCard>
+              <div className="px-5 py-3" style={{ borderBottom: `1px solid ${T.border}` }}>
+                <h3 className="text-sm font-medium" style={{ color: T.text }}>操作系统分布</h3>
+              </div>
+              <div className="p-5">
+                {renderStatList(stats?.os_stats, 'os', 'count')}
+              </div>
+            </DCard>
+          </div>
+
+          <DCard>
+            <div className="px-5 py-3" style={{ borderBottom: `1px solid ${T.border}` }}>
+              <h3 className="text-sm font-medium" style={{ color: T.text }}>来源统计</h3>
+            </div>
+            <div className="p-5">
+              {renderStatList(stats?.referrer_stats, 'referrer', 'count')}
+            </div>
+          </DCard>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ===== Backup Page =====
+function BackupPage() {
+  const [backups, setBackups] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [progress, setProgress] = useState<any>(null);
+  const [pollTimer, setPollTimer] = useState<any>(null);
+
+  const load = () => {
+    api('/admin/backup/list/')
+      .then(d => { setBackups(d.backups || []); setLoading(false); })
+      .catch(() => setLoading(false));
+  };
+
+  const checkStatus = () => {
+    api('/admin/backup/status/')
+      .then(d => {
+        setProgress(d);
+        if (d && d.status === 'running') {
+          setCreating(true);
+        } else if (d && (d.status === 'done' || d.status === 'error')) {
+          setCreating(false);
+          if (d.status === 'done') {
+            toast.success('备份完成');
+          } else if (d.error) {
+            toast.error('备份失败: ' + d.error);
+          }
+          if (pollTimer) {
+            clearInterval(pollTimer);
+            setPollTimer(null);
+          }
+          load();
+        }
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    load();
+    checkStatus();
+    return () => {
+      if (pollTimer) clearInterval(pollTimer);
+    };
+  }, []);
+
+  const create = async () => {
+    if (creating) return;
+    const res = await api('/admin/backup/create/', { method: 'POST' });
+    if (res && res.ok) {
+      setCreating(true);
+      toast.info('备份任务已启动');
+      const t = setInterval(checkStatus, 1000);
+      setPollTimer(t);
+    } else if (res && res.error) {
+      toast.error(res.error);
+    }
+  };
+
+  const del = async (name: string) => {
+    if (!confirm('确定删除？')) return;
+    await api('/admin/backup/delete/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    toast.success('已删除');
+    load();
+  };
+
+  const fmtSize = (b: number) => {
+    if (b < 1024) return b + ' B';
+    if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+    return (b / 1024 / 1024).toFixed(1) + ' MB';
+  };
+
+  const pct = progress && progress.total > 0
+    ? Math.round((progress.processed / progress.total) * 100)
+    : 0;
+
+  return (
+    <div className="space-y-4">
+      <DPageHeader
+        title="备份管理"
+        subtitle={`${backups.length} 个备份`}
+        action={<DButton onClick={create} disabled={creating}>{creating ? '创建中...' : '+ 创建备份'}</DButton>}
+      />
+      {progress && progress.status === 'running' && (
+        <DCard className="p-5">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-sm font-medium" style={{ color: T.text }}>{progress.message || '正在备份...'}</span>
+            <span className="text-xs" style={{ color: T.textMuted }}>{pct}%</span>
+          </div>
+          <div
+            className="w-full h-2 rounded-full overflow-hidden"
+            style={{ backgroundColor: T.border }}
+          >
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{ width: `${pct}%`, backgroundColor: T.red }}
+            />
+          </div>
+          {progress.current_item && (
+            <p className="text-xs mt-2 truncate" style={{ color: T.textMuted }}>
+              当前: {progress.current_item}
+            </p>
+          )}
+        </DCard>
+      )}
+      <DCard className="overflow-hidden">
+        {loading ? (
+          <DLoading />
+        ) : backups.length === 0 ? (
+          <DEmpty text="暂无备份" icon="💾" />
+        ) : (
+          backups.map((b: any, i: number) => (
+            <div
+              key={b.filename || b}
+              className="flex items-center justify-between px-5 py-4 transition-colors hover:bg-white/[0.02]"
+              style={{ borderBottom: i < backups.length - 1 ? `1px solid ${T.border}` : 'none' }}
+            >
+              <div>
+                <div className="text-sm" style={{ color: T.text }}>{b.filename || b}</div>
+                {(b.created || b.size) && (
+                  <div className="text-xs mt-1" style={{ color: T.textMuted }}>
+                    {b.created || ''} {b.size ? `· ${fmtSize(b.size)}` : ''}
+                  </div>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <DButton size="sm" onClick={() => window.open(`/admin/backup/download/?name=${encodeURIComponent(b.filename || b)}`, '_blank')}>下载</DButton>
+                <DButton variant="danger" size="sm" onClick={() => del(b.filename || b)}>删除</DButton>
+              </div>
+            </div>
+          ))
+        )}
+      </DCard>
+    </div>
+  );
+}
+
+// ===== Settings Page =====
+function SettingsPage() {
+  const [settings, setSettings] = useState<Record<string, any>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [activeSection, setActiveSection] = useState('site');
+
+  const sections = [
+    { id: 'site', label: '站点设置', icon: '🏠' },
+    { id: 'comments', label: '评论设置', icon: '💬' },
+    { id: 'register', label: '注册设置', icon: '📝' },
+    { id: 'smtp', label: '邮件设置', icon: '📧' },
+    { id: 'server', label: '服务设置', icon: '⚙️' },
+    { id: 'cache', label: '缓存设置', icon: '💾' },
+    { id: 'cdn', label: 'CDN 设置', icon: '🌐' },
+    { id: 'gallery', label: '相册设置', icon: '🖼️' },
+    { id: 'scheduler', label: '定时任务', icon: '⏰' },
+  ];
+
+  const labelMap: Record<string, string> = {
+    'site.title': '站点标题',
+    'site.description': '站点描述',
+    'site.url': '站点地址',
+    'site.author': '作者',
+    'site.language': '语言',
+    'site.favicon': '网站图标',
+    'site.domain': '绑定域名',
+    'site.template': '站点模板（预设）',
+    'site.theme': '主题',
+    'site.content_dir': '内容目录',
+    'site.spa_dir': '专属前端目录',
+    'site.admin_enabled': '开放管理后台',
+    'comments.enabled': '启用评论',
+    'comments.require_approval': '评论需审核',
+    'comments.max_length': '评论最大长度',
+    'comments.per_page': '每页评论数',
+    'register.enabled': '开放注册',
+    'smtp.enabled': '启用邮件',
+    'smtp.host': 'SMTP 服务器',
+    'smtp.port': 'SMTP 端口',
+    'smtp.username': 'SMTP 用户名',
+    'smtp.password': 'SMTP 密码',
+    'smtp.from_name': '发件人名称',
+    'smtp.from_email': '发件人邮箱',
+    'server.host': '监听地址',
+    'server.port': '监听端口',
+    'server.force_https': '强制 HTTPS',
+    'server.request_timeout': '请求超时(秒)',
+    'server.max_body_size': '最大请求体',
+    'cache.driver': '缓存驱动',
+    'cache.ttl': '缓存时间(秒)',
+    'cache.memory.capacity': '内存缓存容量',
+    'cdn.enabled': '启用 CDN',
+    'cdn.base_url': 'CDN 地址',
+    'cdn.provider': 'CDN 服务商',
+    'scheduler.enabled': '启用定时任务',
+    'scheduler.backup_interval_hours': '备份间隔(小时)',
+    'scheduler.cache_cleanup_interval_hours': '缓存清理间隔(小时)',
+    'scheduler.stats_archive_days': '统计归档天数',
+    'theme.active': '当前主题',
+    'build.incremental': '增量构建',
+    'content.obsidian_support': 'Obsidian 支持',
+    'gallery.enabled': '相册启用',
+    'gallery.cache_ttl': '相册缓存时间',
+  };
+
+  const load = async () => {
+    try {
+      const d = await api('/admin/settings/list/');
+      if (d.ok && d.settings) {
+        setSettings(d.settings);
+      }
+    } catch {}
+    setLoading(false);
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const d = await api('/admin/settings/save/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings }),
+      });
+      if (d.ok) {
+        toast.success('设置已保存');
+      } else {
+        toast.error(d.error || '保存失败');
+      }
+    } catch {
+      toast.error('保存失败');
+    }
+    setSaving(false);
+  };
+
+  const filteredSettings = Object.entries(settings).filter(([k, v]) => {
+    if (!k.startsWith(activeSection + '.')) return false;
+    if (v === null) return false;
+    if (typeof v === 'object' && !Array.isArray(v)) return false;
+    if (Array.isArray(v) && v.length > 0 && typeof v[0] === 'object') return false;
+    return true;
+  });
+
+  const updateSetting = (key: string, value: any) => {
+    setSettings(prev => ({ ...prev, [key]: value }));
+  };
+
+  const renderValue = (key: string, value: any) => {
+    if (typeof value === 'boolean') {
+      return (
+        <button
+          onClick={() => updateSetting(key, !value)}
+          className="relative w-11 h-6 rounded-full transition-colors shrink-0"
+          style={{ background: value ? T.red : T.border }}
+        >
+          <div
+            className="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform"
+            style={{ transform: value ? 'translateX(20px)' : 'none' }}
+          />
+        </button>
+      );
+    }
+    if (Array.isArray(value)) {
+      return (
+        <DInput
+          value={value.join(', ')}
+          onChange={(e) => updateSetting(key, e.target.value.split(',').map(s => s.trim()).filter(Boolean))}
+          className="flex-1"
+        />
+      );
+    }
+    if (typeof value === 'number') {
+      return (
+        <DInput
+          type="number"
+          value={String(value)}
+          onChange={(e) => updateSetting(key, Number(e.target.value))}
+          className="flex-1"
+        />
+      );
+    }
+    return (
+      <DInput
+        value={String(value)}
+        onChange={(e) => updateSetting(key, e.target.value)}
+        className="flex-1"
+        type={key.includes('password') ? 'password' : 'text'}
+      />
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      <DPageHeader
+        title="站点设置"
+        action={<DButton onClick={save} disabled={saving}>{saving ? '保存中...' : '保存设置'}</DButton>}
+      />
+      <div className="flex gap-6" style={{ alignItems: 'flex-start' }}>
+        <DCard className="w-48 shrink-0 p-3 space-y-1">
+          {sections.map(s => (
+            <button
+              key={s.id}
+              onClick={() => setActiveSection(s.id)}
+              className="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors flex items-center gap-2"
+              style={{
+                background: activeSection === s.id ? T.redBg : 'transparent',
+                color: activeSection === s.id ? T.red : T.textSecondary,
+              }}
+            >
+              <span>{s.icon}</span>
+              <span>{s.label}</span>
+            </button>
+          ))}
+        </DCard>
+        <DCard className="flex-1 p-5 min-h-[400px]">
+          {loading ? (
+            <DLoading />
+          ) : filteredSettings.length === 0 ? (
+            <DEmpty text="该分类暂无设置项" icon="⚙️" />
+          ) : (
+            <div className="space-y-1">
+              {filteredSettings.map(([k, v]) => (
+                <div
+                  key={k}
+                  className="flex items-center gap-4 py-3"
+                  style={{ borderBottom: `1px solid ${T.border}` }}
+                >
+                  <label className="w-44 text-sm shrink-0 font-medium" style={{ color: T.textSecondary }}>
+                    {labelMap[k] || k.split('.').pop()}
+                  </label>
+                  {renderValue(k, v)}
+                </div>
+              ))}
+            </div>
+          )}
+        </DCard>
+      </div>
+    </div>
+  );
+}
+
+function ChangelogPage() {
+  const [logs, setLogs] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [formData, setFormData] = useState({ version: '', title: '', content: '', date: '' });
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadLogs = useCallback(() => {
+    setLoading(true);
+    api('/admin/changelog/list/')
+      .then(d => { setLogs(d.logs || []); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, []);
+
+  useEffect(() => { loadLogs(); }, [loadLogs]);
+
+  const handleAdd = async () => {
+    if (!formData.version.trim() || !formData.title.trim()) {
+      toast.error('请填写版本号和标题');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await api('/admin/changelog/add/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData),
+      });
+      if (res.success) {
+        toast.success('添加成功');
+        setFormData({ version: '', title: '', content: '', date: '' });
+        setShowForm(false);
+        loadLogs();
+      } else {
+        toast.error(res.message || '添加失败');
+      }
+    } catch {
+      toast.error('添加失败');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!confirm('确定删除这条更新日志吗？')) return;
+    try {
+      const res = await api('/admin/changelog/delete/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+      if (res.success) {
+        toast.success('删除成功');
+        loadLogs();
+      } else {
+        toast.error('删除失败');
+      }
+    } catch {
+      toast.error('删除失败');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <DPageHeader
+        title="更新日志"
+        action={<DButton onClick={() => setShowForm(!showForm)}>{showForm ? '取消' : '添加日志'}</DButton>}
+      />
+
+      {showForm && (
+        <DCard className="p-5 space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-sm mb-1 block" style={{ color: T.textSecondary }}>版本号</label>
+              <input
+                value={formData.version}
+                onChange={(e) => setFormData({ ...formData, version: e.target.value })}
+                placeholder="例如：0.5.0"
+                className="w-full px-3 py-2 rounded-lg outline-none text-sm"
+                style={{ background: T.input, color: T.text, border: `1px solid ${T.border}` }}
+              />
+            </div>
+            <div>
+              <label className="text-sm mb-1 block" style={{ color: T.textSecondary }}>日期</label>
+              <input
+                type="date"
+                value={formData.date}
+                onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg outline-none text-sm"
+                style={{ background: T.input, color: T.text, border: `1px solid ${T.border}` }}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="text-sm mb-1 block" style={{ color: T.textSecondary }}>标题</label>
+            <input
+              value={formData.title}
+              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+              placeholder="更新标题"
+              className="w-full px-3 py-2 rounded-lg outline-none text-sm"
+              style={{ background: T.input, color: T.text, border: `1px solid ${T.border}` }}
+            />
+          </div>
+          <div>
+            <label className="text-sm mb-1 block" style={{ color: T.textSecondary }}>内容</label>
+            <textarea
+              value={formData.content}
+              onChange={(e) => setFormData({ ...formData, content: e.target.value })}
+              placeholder="更新内容，支持多行"
+              rows={6}
+              className="w-full px-3 py-2 rounded-lg outline-none text-sm resize-none"
+              style={{ background: T.input, color: T.text, border: `1px solid ${T.border}` }}
+            />
+          </div>
+          <div className="flex justify-end">
+            <DButton onClick={handleAdd} disabled={submitting}>
+              {submitting ? '提交中...' : '提交'}
+            </DButton>
+          </div>
+        </DCard>
+      )}
+
+      {loading ? (
+        <DLoading />
+      ) : logs.length === 0 ? (
+        <DCard className="p-8 text-center" style={{ color: T.textSecondary }}>
+          暂无更新日志
+        </DCard>
+      ) : (
+        <div className="space-y-3">
+          {logs.map((log: any) => (
+            <DCard key={log.id} className="p-5">
+              <div className="flex items-start justify-between mb-2">
+                <div className="flex items-center gap-3">
+                  <span className="px-2.5 py-1 rounded-md text-sm font-medium" style={{ background: T.blueBg, color: T.blue }}>
+                    v{log.version}
+                  </span>
+                  <h3 className="text-base font-medium" style={{ color: T.text }}>{log.title}</h3>
+                </div>
+                <button
+                  onClick={() => handleDelete(log.id)}
+                  className="p-1.5 rounded-md hover:bg-opacity-100 transition-colors"
+                  style={{ color: T.textSecondary }}
+                  onMouseEnter={(e) => (e.currentTarget.style.color = T.red)}
+                  onMouseLeave={(e) => (e.currentTarget.style.color = T.textSecondary)}
+                >
+                  <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="3 6 5 6 21 6"></polyline>
+                    <path d="M19 6l-2 14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L5 6"></path>
+                    <path d="M10 11v6M14 11v6"></path>
+                    <path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"></path>
+                  </svg>
+                </button>
+              </div>
+              <p className="text-xs mb-3" style={{ color: T.textMuted }}>{log.date}</p>
+              <pre className="text-sm whitespace-pre-wrap font-sans" style={{ color: T.textSecondary }}>
+                {log.content}
+              </pre>
+            </DCard>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ===== Main App =====
+export default function AdminApp() {
+  const { auth, loading, login, logout } = useAuth();
+  useAdminThemeHook(); // Subscribe to theme changes - triggers re-render
+  const [page, setPage] = useState('dashboard');
+  const [bgTimestamp, setBgTimestamp] = useState(Date.now());
+  const [showUserMenu, setShowUserMenu] = useState(false);
+  // 站点级管理：后台可切换管理目标站点（数据/内容/设置按站点隔离）
+  const [sites, setSites] = useState<Array<{ id: string; domain: string; title: string; template: string; default: boolean }>>([]);
+  const [siteId, setSiteId] = useState<string>(() => localStorage.getItem('admin_site_id') || '');
+
+  const handleNav = useCallback((p: string) => setPage(p), []);
+
+  useEffect(() => {
+    (window as any).__adminNav = handleNav;
+    return () => { delete (window as any).__adminNav; };
+  }, [handleNav]);
+
+  // 登录后拉取站点清单（站点切换器数据源）
+  useEffect(() => {
+    if (!auth?.ok) return;
+    api('/admin/sites/list/')
+      .then((d) => {
+        if (!d?.success) return;
+        const list = Array.isArray(d.sites) ? d.sites : [];
+        setSites(list);
+        const stored = localStorage.getItem('admin_site_id') || '';
+        // 已选站点不再存在时清掉，回落到当前域名站点
+        if (stored && !list.some((s: any) => s.id === stored)) {
+          localStorage.removeItem('admin_site_id');
+          setSiteId('');
+        }
+      })
+      .catch(() => {});
+  }, [auth?.ok]);
+
+  // 点击空白处关闭用户菜单
+  useEffect(() => {
+    if (!showUserMenu) return;
+    const close = () => setShowUserMenu(false);
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, [showUserMenu]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center" style={{ background: T.bg }}>
+        <div className="text-center">
+          <div
+            className="h-8 w-8 mx-auto animate-spin rounded-full"
+            style={{ border: `3px solid ${T.border}`, borderTopColor: T.red }}
+          />
+          <p className="mt-3 text-sm" style={{ color: T.textSecondary }}>Loading...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // 等待认证检查完成
+  if (loading) return <div style={{display:'flex',justifyContent:'center',alignItems:'center',height:'100vh',color:'#fff',background:'#000'}}>加载中...</div>;
+
+  // 未登录则跳转到登录页（已在登录页则不跳）
+  if (!auth?.ok && !window.location.pathname.startsWith('/login')) {
+    window.location.href = '/login/';
+    return null;
+  }
+
+  // 在登录页但未登录，显示登录页面
+  if (!auth?.ok) return <LoginPage onLogin={login} />;
+
+  const pages: Record<string, React.ReactNode> = {
+    dashboard: <DashboardPage bgTimestamp={bgTimestamp} onBgUpdate={() => setBgTimestamp(Date.now())} />,
+    posts: <PostsPage />,
+    comments: <CommentsPage />,
+    movies: <CollectionPage type="movies" label="电影" />,
+    games: <CollectionPage type="games" label="游戏" />,
+    projects: <CollectionPage type="projects" label="项目" />,
+    links: <CollectionPage type="links" label="友情链接" />,
+    products: <CollectionPage type="products" label="周边" />,
+    diary: <DiaryPage />,
+    media: <MediaPage />,
+    tags: <TagsPage />,
+    users: <UsersPage />,
+    stats: <StatsPage />,
+    backup: <BackupPage />,
+    settings: <SettingsPage />,
+    changelog: <ChangelogPage />,
+  };
+
+  return (
+    <div className="flex h-screen" style={{ background: T.bg, fontFamily: F.body }}>
+      {/* Sidebar */}
+      <aside
+        className="w-[180px] flex flex-col py-4 shrink-0"
+        style={{ background: T.sidebar, borderRight: `1px solid ${T.border}`, backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)' }}
+      >
+        {/* Logo */}
+        <div className="px-4 mb-4 flex items-center gap-3">
+          <div
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-base font-bold shrink-0"
+            style={{ background: T.red, color: '#fff' }}
+          >
+            N
+          </div>
+          <span className="text-sm font-semibold" style={{ color: T.text }}>管理后台</span>
+        </div>
+
+        {/* 站点切换器（一个引擎管理多个站点） */}
+        {sites.length > 1 && (
+          <div className="px-3 mb-3">
+            <label className="block mb-1" style={{ fontSize: 11, color: T.textMuted }}>管理站点</label>
+            <select
+              value={siteId}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v) localStorage.setItem('admin_site_id', v); else localStorage.removeItem('admin_site_id');
+                setSiteId(v);
+                window.location.reload();
+              }}
+              className="w-full rounded-lg outline-none"
+              style={{ background: T.input, color: T.text, border: `1px solid ${T.border}`, padding: '6px 8px', fontSize: 12 }}
+              title="切换要管理的站点（内容、媒体、设置按站点隔离）"
+            >
+              <option value="">当前域名站点</option>
+              {sites.map(s => (
+                <option key={s.id} value={s.id}>{s.title}（{s.template}）</option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* Navigation */}
+        <nav className="flex-1 flex flex-col gap-0.5 px-2">
+          {NAV.map(n => (
+            <button
+              key={n.id}
+              onClick={() => handleNav(n.id)}
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all text-left"
+              style={{
+                background: page === n.id ? T.redBg : 'transparent',
+                color: page === n.id ? T.red : T.textSecondary,
+              }}
+            >
+              <Icon path={n.path} size={18} color={page === n.id ? T.red : T.textSecondary} />
+              <span className="text-sm">{n.label}</span>
+            </button>
+          ))}
+        </nav>
+
+        {/* Theme Toggle */}
+        <div className="px-2 mt-auto">
+          <button
+            onClick={cycleAdminTheme}
+            className="w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all text-left hover:bg-white/[0.05]"
+            style={{ color: T.textSecondary }}
+            title={_adminTheme === 'light' ? '日间模式' : _adminTheme === 'dark' ? '夜间模式' : '跟随系统'}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              {_adminTheme === 'dark' ? (
+                <>
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </>
+              ) : _adminTheme === 'light' ? (
+                <>
+                  <circle cx="12" cy="12" r="5" />
+                  <line x1="12" y1="1" x2="12" y2="3" />
+                  <line x1="12" y1="21" x2="12" y2="23" />
+                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+                  <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                  <line x1="1" y1="12" x2="3" y2="12" />
+                  <line x1="21" y1="12" x2="23" y2="12" />
+                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+                  <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+                </>
+              ) : (
+                <>
+                  <circle cx="12" cy="12" r="4" />
+                  <line x1="12" y1="2" x2="12" y2="4" />
+                  <line x1="12" y1="20" x2="12" y2="22" />
+                  <line x1="2" y1="12" x2="4" y2="12" />
+                  <line x1="20" y1="12" x2="22" y2="12" />
+                </>
+              )}
+            </svg>
+            <span className="text-sm">{_adminTheme === 'light' ? '日间' : _adminTheme === 'dark' ? '夜间' : '自动'}</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col overflow-hidden">
+        {/* Header */}
+        <header
+          className="h-14 flex items-center justify-end px-6 shrink-0"
+          style={{ borderBottom: `1px solid ${T.border}`, paddingTop: '8px', paddingBottom: '8px' }}
+        >
+          <div className="flex items-center gap-3 relative">
+            <span className="text-sm" style={{ color: T.textSecondary }}>{auth.username}</span>
+            <button
+              className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold cursor-pointer transition-transform hover:scale-110"
+              style={{ background: T.red, color: '#fff' }}
+              onClick={(e) => { e.stopPropagation(); setShowUserMenu(!showUserMenu); }}
+            >
+              {auth.username[0]?.toUpperCase()}
+            </button>
+            {showUserMenu && (
+              <div className="absolute top-full right-0 mt-2 w-36 rounded-lg shadow-xl z-50"
+                style={{ background: T.card, border: `1px solid ${T.border}`, backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)' }}>
+                <div className="px-3 py-2" style={{ borderBottom: `1px solid ${T.border}` }}>
+                  <p className="text-sm font-medium" style={{ color: T.text }}>{auth.username}</p>
+                </div>
+                <button
+                  onClick={() => { logout(); setShowUserMenu(false); }}
+                  className="w-full px-3 py-2 text-left text-sm transition-colors hover:bg-white/[0.05]"
+                  style={{ color: T.textSecondary }}
+                >
+                  退出登录
+                </button>
+              </div>
+            )}
+          </div>
+        </header>
+
+        {/* Page Content */}
+        <main className="flex-1 overflow-y-auto p-6">
+          {pages[page] || <DashboardPage bgTimestamp={bgTimestamp} onBgUpdate={() => setBgTimestamp(Date.now())} />}
+        </main>
+      </div>
+    </div>
+  );
+}
