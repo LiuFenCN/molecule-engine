@@ -101,8 +101,8 @@ enum SiteCommands {
         #[arg(long, value_name = "DOMAIN")]
         domain: String,
 
-        /// 预设模板（见 templates/ 目录：blog、nav）
-        #[arg(long, default_value = "blog", value_name = "TEMPLATE")]
+        /// 预设模板（见 templates/ 目录：blank、blog、nav；默认 blank 空白站点）
+        #[arg(long, default_value = "blank", value_name = "TEMPLATE")]
         template: String,
 
         /// 站点标题（默认取模板显示名）
@@ -791,6 +791,12 @@ async fn handle_site(config_path: PathBuf, action: SiteCommands) -> molecule_eng
             default,
         } => {
             validate_site_id(&id)?;
+            // 模板可选：留空等同于空白站点模板。
+            let template = if template.trim().is_empty() {
+                "blank".to_string()
+            } else {
+                template.trim().to_string()
+            };
             validate_template_name(&template)?;
             let domain = domain.trim().trim_end_matches('/').to_ascii_lowercase();
             if domain.is_empty() {

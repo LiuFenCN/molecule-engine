@@ -22,7 +22,9 @@
       showError('未在 templates/ 目录发现任何模板');
       return;
     }
-    selectedTemplate = templates[0].id;
+    // 模板不强制选择：默认空白站点（blank），用户也可以改选博客/导航。
+    const hasBlank = templates.some(function (tpl) { return tpl.id === 'blank'; });
+    selectedTemplate = hasBlank ? 'blank' : '';
     templates.forEach(function (tpl) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -83,10 +85,6 @@
   form.addEventListener('submit', async function (ev) {
     ev.preventDefault();
     showError('');
-    if (!selectedTemplate) {
-      showError('请选择站点模板');
-      return;
-    }
     const payload = {
       site_title: document.getElementById('site-title').value.trim(),
       site_description: document.getElementById('site-description').value.trim(),

@@ -1,0 +1,3 @@
+name = "blank"
+display_name = "空白站点"
+description = "仅包含一个简洁的静态页面，不套用博客或导航模板"

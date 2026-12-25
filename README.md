@@ -12,10 +12,11 @@
 
 ## 当前自带的预设模板
 
-模板是 `templates/<name>/` 下的一份预设（`template.toml` + `site/` 简单页面 + `content/` 初始内容）；站点本身没有类型，`[[sites]].template` 只是选用哪份预设。
+模板是 `templates/<name>/` 下的一份预设（`template.toml` + `site/` 简单页面 + `content/` 初始内容）；站点本身没有类型，`[[sites]].template` 只是选用哪份预设。模板不是必选项：不选模板即使用 `blank` 空白站点，只提供一个静态页面。
 
 | 模板 | 状态 | 说明 |
 | --- | --- | --- |
+| `blank` | 可用 | 空白站点：只有一个静态页面，可后续再换模板 |
 | `blog` | 可用 | 简洁博客：文章列表 + 文章详情（Markdown 正文），读取引擎内容接口 |
 | `nav` | 可用 | 简洁导航：分组书签 + 搜索过滤，读取 `/index/all` |
 | 论坛 / 商城等 | 规划中 | 作为新的模板目录扩展，不引入新的站点"类型"概念 |
@@ -42,7 +43,7 @@ src/                Rust 服务端（axum）：路由、多站点、内容、评
 frontend/           React SPA（Vite + TypeScript + Tailwind + zustand），构建到 frontend/dist（完整前端/后台）
 public/navcathi/    完整前端导航页使用的静态资源与微应用
 public/setup/       首次部署初始化向导页面（/setup-assets/）
-templates/          预设模板：blog/、nav/（template.toml + site/ 简单页面 + content/ 初始内容）
+templates/          预设模板：blank/、blog/、nav/（template.toml + site/ 简单页面 + content/ 初始内容）
 themes/             早期主题脚手架（如 themes/suya）
 content/            站点内容（Markdown）
 data/               运行时数据：用户、评论、统计、上传、备份等（含隐私，已 gitignore）
@@ -71,7 +72,7 @@ cp config.example.toml config.toml
 ./target/release/molecule-engine --config config.toml serve
 ```
 
-默认监听 `127.0.0.1:3002`（以 `config.toml` 的 `[server]` 为准）。示例配置带 `setup_completed = false`，首次启动后浏览器访问根路径会先进入**初始化向导**：填写站点标题/描述/域名、选择模板（简单博客 / 简单导航）并创建管理员账号；提交后配置会写入 `config.toml`（`setup_completed = true` + `[[sites]]`）并提示重启，重启后即可看到站点，`/admin` 进入管理后台。也可以在 `.env` 中设置 `ADMIN_BOOTSTRAP_USERNAME` / `ADMIN_BOOTSTRAP_PASSWORD` / `ADMIN_BOOTSTRAP_EMAIL` 引导管理员（适用于非交互部署）。忘记口令可在服务器上执行：
+默认监听 `127.0.0.1:3002`（以 `config.toml` 的 `[server]` 为准）。示例配置带 `setup_completed = false`，首次启动后浏览器访问根路径会先进入**初始化向导**：填写站点标题/描述/域名并创建管理员账号；模板可选，默认空白站点，也可选简单博客 / 简单导航；提交后配置会写入 `config.toml`（`setup_completed = true` + `[[sites]]`）并提示重启，重启后即可看到站点，`/admin` 进入管理后台。也可以在 `.env` 中设置 `ADMIN_BOOTSTRAP_USERNAME` / `ADMIN_BOOTSTRAP_PASSWORD` / `ADMIN_BOOTSTRAP_EMAIL` 引导管理员（适用于非交互部署）。忘记口令可在服务器上执行：
 
 ```bash
 ADMIN_BOOTSTRAP_PASSWORD='新口令' molecule-engine admin reset --username <用户名> --email <邮箱>
@@ -86,7 +87,7 @@ molecule-engine [--config FILE] <build|dev|serve|new|init|site|theme|plugin|admi
 - `serve` / `dev`：启动 HTTP 服务（`--port`、`--host` 可临时覆盖配置）。
 - `site list`：列出配置里的全部站点（id / 域名 / 模板 / 是否默认 / 标题）。
 - `site templates`：列出 `templates/` 下可用的模板（含第三方放入的模板包）及其 `spa_dir` 与说明。
-- `site new <id> --domain <域名> [--template blog|nav] [--title ...] [--default]`：在现有 `config.toml` 中追加 `[[sites]]`（保留注释），自动创建 `content-<id>/` 并复制模板内容骨架，非默认站点同时建好 `data/sites/<id>/`。例：
+- `site new <id> --domain <域名> [--template blank|blog|nav] [--title ...] [--default]`：在现有 `config.toml` 中追加 `[[sites]]`（保留注释），自动创建 `content-<id>/` 并复制模板内容骨架，非默认站点同时建好 `data/sites/<id>/`；不指定 `--template` 时默认创建空白站点。例：
   ```bash
   molecule-engine --config config.toml site new nav2 --domain nav2.example.com --template nav --title "我的导航"
   ```
@@ -110,7 +111,7 @@ default = true                # Host 未命中时回退到该站点
 title = "我的博客"
 content_dir = "content"
 theme = "suya"
-template = "blog"             # 预设模板：blog / nav（决定前端根路径落地页）
+template = "blog"             # 预设模板：blank / blog / nav（决定前端根路径落地页；blank 为空白静态页）
 # admin_enabled = true        # 可选：不写则博客模板或默认站点开放 /admin
 # spa_dir = "frontend/dist-blog"  # 可选：站点专属前端构建目录
 ```

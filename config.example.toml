@@ -4,7 +4,7 @@
 #   1. 复制本文件为 config.toml
 #   2. 启动 `molecule-engine --config config.toml serve`
 #   3. 浏览器打开 http://127.0.0.1:3002 ，会先进入「初始化站点」配置界面：
-#      填写站点标题/描述/域名、选择模板、创建管理员账号
+#      填写站点标题/描述/域名、按需选择模板（默认空白站点）、创建管理员账号
 #   4. 配置保存后重启引擎，即可看到新站点（/admin 进入管理后台）
 # 初始化完成后引擎会把下面的 setup_completed 改为 true 并自动追加 [[sites]] 条目。
 setup_completed = false
@@ -128,7 +128,7 @@ themes_dir = "themes"
 # 每个站点可单独指定：
 #   content_dir  内容根目录（文章位于 <content_dir>/posts/）
 #   theme         主题名（themes/<name>/）
-#   template      预设模板（templates/<name>/，默认 blog、nav；根路径展示该模板的简单页面）
+#   template      可选预设模板（templates/<name>/：blank、blog、nav；根路径展示该模板的简单页面）
 #   spa_dir       可选：本站专属前端构建目录。不写则使用模板自带页面
 #                 templates/<template>/site；想使用仓库完整前端（含 3D 首页/完整导航）
 #                 可显式写 spa_dir = "frontend/dist"

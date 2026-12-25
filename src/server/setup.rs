@@ -157,6 +157,7 @@ fn write_setup_config(
     site_id: &str,
     domain: &str,
     url: &str,
+    template: &str,
 ) -> crate::Result<()> {
     use toml_edit::{value, ArrayOfTables, DocumentMut, Item, Table};
 
@@ -179,7 +180,7 @@ fn write_setup_config(
     table["content_dir"] = value("content");
     table["theme"] = value(state.config.theme.active.clone());
     table["themes_dir"] = value(state.config.theme.themes_dir.to_string_lossy().to_string());
-    table["template"] = value(req.template.trim());
+    table["template"] = value(template);
     table["admin_enabled"] = value(true);
 
     if let Some(existing) = doc.as_table_mut().get_mut("sites") {
@@ -217,7 +218,12 @@ pub(super) async fn handle_setup_complete(
     }
 
     let site_title = req.site_title.trim().to_string();
-    let template = req.template.trim().to_string();
+    // 模板不强制选择：留空即创建空白站点（blank 模板只提供一个静态页面）。
+    let template = if req.template.trim().is_empty() {
+        "blank".to_string()
+    } else {
+        req.template.trim().to_string()
+    };
     let username = req.username.trim().to_string();
     let email = req.email.trim().to_string();
     let password = req.password.clone();
@@ -314,7 +320,7 @@ pub(super) async fn handle_setup_complete(
     } else {
         format!("https://{}", domain.trim_start_matches("*.").trim_start_matches('.'))
     };
-    if let Err(e) = write_setup_config(&config_path, &state, &req, site_id, &domain, &url) {
+    if let Err(e) = write_setup_config(&config_path, &state, &req, site_id, &domain, &url, &template) {
         return setup_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("保存配置失败: {}", e));
     }
 

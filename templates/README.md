@@ -4,8 +4,11 @@
 
 每个模板自带页面，默认是**简洁通用**的站点界面，不包含任何个人站点的定制内容：
 
+- `blank`：空白站点，仅一个静态页面（`site/index.html` + `site/assets/template-blank.css`），不套用任何预设功能
 - `blog`：简洁博客（文章列表 + 文章详情，读取 `/api/posts` 与 `/api/post/:slug`）
 - `nav`：简洁导航（分组书签 + 搜索过滤，读取 `/index/all`）
+
+模板不是必选项：初始化向导留空 / 不选模板、`site new` 不指定 `--template` 时都落到 `blank` 空白站点。
 
 ## 目录结构
 
@@ -42,7 +45,7 @@ molecule-engine --config config.toml site templates
 molecule-engine --config config.toml site new demo --domain demo.example.com --template <name>
 ```
 
-首次部署启动后访问根路径会先进入初始化向导，直接选择模板即可。
+首次部署启动后访问根路径会先进入初始化向导，可按需选择模板；不选模板即创建空白站点。
 
 ## 运行时行为
 
