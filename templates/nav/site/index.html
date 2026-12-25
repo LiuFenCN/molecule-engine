@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#fbfbfd" />
+  <title>导航</title>
+  <link rel="stylesheet" href="/assets/template-nav.css" />
+  <script src="/assets/template-nav.js" defer></script>
+</head>
+<body>
+  <div class="nav-page">
+    <header class="nav-header">
+      <h1 id="site-title">导航</h1>
+      <p id="site-desc" class="site-desc"></p>
+      <div class="search-wrap">
+        <input id="search" type="search" placeholder="搜索书签…" autocomplete="off" spellcheck="false" aria-label="搜索书签" />
+      </div>
+    </header>
+
+    <main id="groups" class="groups" aria-live="polite">
+      <div class="state">正在加载书签…</div>
+    </main>
+
+    <footer class="nav-footer">Powered by Molecule Engine</footer>
+  </div>
+</body>
+</html>

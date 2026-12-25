@@ -7,23 +7,55 @@ use super::*;
 // Helper functions
 // ============================================================================
 
-/// 站点 SPA 构建目录：优先站点专属 `spa_dir`，否则回退全局 `frontend/dist`。
-pub(super) fn spa_dist_dir(state: &AppState, site: &SiteEntry) -> std::path::PathBuf {
+/// 引擎项目根目录（由 `build.public_dir` 的父目录推导；通常就是当前工作目录）。
+pub(super) fn project_root(state: &AppState) -> std::path::PathBuf {
     let parent = state.config.build.public_dir.parent();
-    let base = parent.unwrap_or_else(|| std::path::Path::new("."));
+    parent
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .to_path_buf()
+}
+
+/// 模板自带的独立静态站点目录：`templates/<template>/site/`（含 index.html）。
+/// 模板站点是通用简单模板；个人定制站点通过显式 `spa_dir` 指向自己的前端构建。
+pub(super) fn template_site_dir(state: &AppState, site: &SiteEntry) -> Option<std::path::PathBuf> {
+    let name = site.template.trim().to_ascii_lowercase();
+    if !crate::server::setup::validate_setup_template_name(&name) {
+        return None;
+    }
+    let dir = project_root(state).join("templates").join(&name).join("site");
+    if dir.join("index.html").is_file() {
+        Some(dir)
+    } else {
+        None
+    }
+}
+
+/// 站点 SPA 构建目录：优先站点专属 `spa_dir`，其次模板自带静态站点
+/// `templates/<template>/site`，最后回退全局 `frontend/dist`。
+pub(super) fn spa_dist_dir(state: &AppState, site: &SiteEntry) -> std::path::PathBuf {
     match &site.spa_dir {
         Some(d) => d.clone(),
-        None => base.join("frontend").join("dist"),
+        None => template_site_dir(state, site)
+            .unwrap_or_else(|| global_spa_dist_dir(state)),
     }
 }
 
 /// 全局默认的 `frontend/dist` 目录（供站点专属构建目录缺失时回退共享资源）。
 pub(super) fn global_spa_dist_dir(state: &AppState) -> std::path::PathBuf {
-    let parent = state.config.build.public_dir.parent();
-    parent
-        .unwrap_or_else(|| std::path::Path::new("."))
-        .join("frontend")
-        .join("dist")
+    project_root(state).join("frontend").join("dist")
+}
+
+/// 当前站点可用的静态资源目录列表（按优先级）：
+/// 显式 `spa_dir/assets` 或模板自带 `templates/<name>/site/assets`，再回退全局前端资源。
+fn asset_dirs(state: &AppState, site: &SiteEntry) -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if site.spa_dir.is_some() {
+        dirs.push(spa_dist_dir(state, site).join("assets"));
+    } else if let Some(d) = template_site_dir(state, site) {
+        dirs.push(d.join("assets"));
+    }
+    dirs.push(global_spa_dist_dir(state).join("assets"));
+    dirs
 }
 
 /// 按扩展名给出静态资源 Content-Type（站点专属 / 全局 SPA 构建产物共用）。
@@ -67,12 +99,7 @@ pub(super) async fn handle_spa_asset(
 ) -> impl IntoResponse {
     let host = host_of(&headers);
     let site = state.resolve_site(&host);
-    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-    if site.spa_dir.is_some() {
-        dirs.push(spa_dist_dir(&state, site).join("assets"));
-    }
-    dirs.push(global_spa_dist_dir(&state).join("assets"));
-    for dir in dirs {
+    for dir in asset_dirs(&state, site) {
         if let Some(file) = crate::fs_util::safe_join(&dir, &path) {
             if file.is_file() {
                 if let Ok(bytes) = tokio::fs::read(&file).await {
@@ -90,19 +117,15 @@ pub(super) async fn handle_spa_asset(
     StatusCode::NOT_FOUND.into_response()
 }
 
-pub(super) async fn handle_react_spa(state: &AppState, host: Option<&str>) -> axum::response::Response {
-    // 解析当前站点（无 host 时回退到首个站点，用于 /admin 等全局页面）。
-    let site = match host {
-        Some(h) => state.resolve_site(h),
-        None => state.sites.first().unwrap(),
-    };
-
-    let frontend_dist = spa_dist_dir(state, site);
-
+async fn serve_spa_index(
+    _state: &AppState,
+    site: &SiteEntry,
+    frontend_dist: &std::path::Path,
+) -> axum::response::Response {
     if let Ok(html) = tokio::fs::read_to_string(frontend_dist.join("index.html")).await {
         // 注入当前站点标题与站点信息（模板名等），使前端不再硬编码任何域名。
         let html = inject_site_title(&html, &site.title);
-        let html = inject_site_boot(&html, site);
+        let html = inject_site_boot(&html);
         let mut response = Html(html).into_response();
         response.headers_mut().insert(
             axum::http::header::CACHE_CONTROL,
@@ -112,6 +135,17 @@ pub(super) async fn handle_react_spa(state: &AppState, host: Option<&str>) -> ax
     } else {
         (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
     }
+}
+
+pub(super) async fn handle_react_spa(state: &AppState, host: Option<&str>) -> axum::response::Response {
+    // 解析当前站点（无 host 时回退到首个站点，用于 /admin 等全局页面）。
+    let site = match host {
+        Some(h) => state.resolve_site(h),
+        None => state.sites.first().unwrap(),
+    };
+
+    let frontend_dist = spa_dist_dir(state, site);
+    serve_spa_index(state, site, &frontend_dist).await
 }
 
 
@@ -127,9 +161,10 @@ pub(super) fn host_of(headers: &HeaderMap) -> String {
 
 
 
-/// 将站点信息注入 HTML（`window.__SITE__`），前端据 `template` 决定落地页，
-/// 不再通过域名判断站点类型。
-pub(super) fn inject_site_boot(html: &str, site: &SiteEntry) -> String {
+/// 当前站点 boot JSON（`window.__SITE__` 的数据体）。
+/// 前端据 `template` 决定落地页、据 `title` / `description` / `author` 渲染站点品牌，
+/// 不再通过域名或硬编码判断站点类型。
+pub(super) fn site_boot_json(site: &SiteEntry) -> String {
     let boot = serde_json::json!({
         "id": site.id,
         "title": site.title,
@@ -141,13 +176,39 @@ pub(super) fn inject_site_boot(html: &str, site: &SiteEntry) -> String {
         "template": site.template,
         "default": site.default,
     });
-    // 防止 JSON 中的 `</script>` 提前闭合内联脚本
-    let json = boot.to_string().replace("</", "<\\/");
-    let script = format!("<script>window.__SITE__={};</script>", json);
+    // 防止 JSON 中出现 `</script>` 之类的结束标签序列
+    boot.to_string().replace("</", "<\\/")
+}
+
+/// `GET /site-boot.js`：以同源外链脚本下发当前站点的 `window.__SITE__`。
+/// 之前把 boot 内联写在 index.html 里，会被 CSP `script-src 'self'` 拦截，
+/// 导致站点标题/模板配置全部失效；改为外链脚本后保持 CSP 严格策略且配置生效。
+pub(super) async fn handle_site_boot_js(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let host = host_of(&headers);
+    let site = state.resolve_site(&host);
+    let js = format!("window.__SITE__={};", site_boot_json(site));
+    let mut resp = Response::new(Body::from(js));
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/javascript; charset=utf-8"),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-cache"),
+    );
+    resp
+}
+
+/// 在 HTML 的 `</head>` 之前插入同源启动脚本引用；真正的站点数据由 `/site-boot.js` 下发。
+pub(super) fn inject_site_boot(html: &str) -> String {
+    let script = "<script src=\"/site-boot.js\"></script>";
     if let Some(pos) = html.find("</head>") {
         let mut s = String::with_capacity(html.len() + script.len());
         s.push_str(&html[..pos]);
-        s.push_str(&script);
+        s.push_str(script);
         s.push_str(&html[pos..]);
         return s;
     }
@@ -179,6 +240,27 @@ pub(super) async fn handle_frontend_spa_or_404(
 ) -> impl IntoResponse {
     let path = request.uri().path();
 
+    if path.starts_with("/api/") {
+        // 未注册的 API 必须返回 JSON 404，绝不返回 SPA HTML / 初始化页。
+        return (
+            StatusCode::NOT_FOUND,
+            [("content-type", "application/json; charset=utf-8")],
+            serde_json::json!({
+                "success": false,
+                "code": 404,
+                "error": "API not found",
+                "path": path,
+            })
+            .to_string(),
+        )
+            .into_response();
+    }
+
+    // 首次部署：所有页面入口都先进入初始化向导，不展示任何模板页面。
+    if !state.config.setup_completed {
+        return handle_setup_page(State(state)).await.into_response();
+    }
+
     if path == "/articles" || path == "/articles/" {
         // Redirect /articles to /blog/articles
         Response::builder()
@@ -196,22 +278,8 @@ pub(super) async fn handle_frontend_spa_or_404(
             .body(Body::empty())
             .unwrap()
     } else if path.starts_with("/api/") {
-        // 改进1：未注册的 API 必须返回 JSON 404，绝不返回 SPA HTML。
-        // 否则前端的 JSON.parse 会炸（白屏/转圈/吞异常），调试困难。
-        // 注意：前端 fetch fetch 拿到 404 时 res.ok=false，res.json() 是合法的 404 JSON 不会崩。
-        (
-            StatusCode::NOT_FOUND,
-            [("content-type", "application/json; charset=utf-8")],
-            serde_json::json!({
-                "success": false,
-                "code": 404,
-                "error": "API not found",
-                // 用 serde_json 序列化：手拼字符串在路径含反斜杠/引号/控制字符时会产出非法 JSON。
-                "path": path,
-            })
-            .to_string(),
-        )
-            .into_response()
+        // 已在上方统一拦截，这里不会到达。
+        StatusCode::NOT_FOUND.into_response()
     } else {
         let host = request
             .headers()
@@ -225,7 +293,14 @@ pub(super) async fn handle_frontend_spa_or_404(
 
 
 pub(super) async fn handle_admin_spa(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    // /admin 页面按当前 Host 解析站点（注入对应站点信息）；已过域名闸门。
-    handle_react_spa(&state, Some(&host_of(&headers))).await
+    // 首次部署未初始化时后台入口也走初始化向导
+    if !state.config.setup_completed {
+        return handle_setup_page(State(state)).await;
+    }
+    // /admin 始终使用全局管理前端（frontend/dist），不受站点模板影响。
+    // 仍按当前 Host 解析站点以注入对应站点信息。
+    let site = state.resolve_site(&host_of(&headers));
+    let dist = global_spa_dist_dir(&state);
+    serve_spa_index(&state, site, &dist).await
 }
 

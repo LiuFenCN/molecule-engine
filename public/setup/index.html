@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f5f5f7" />
+  <title>初始化站点 · 分子引擎</title>
+  <link rel="stylesheet" href="/setup-assets/setup.css" />
+  <script src="/setup-assets/setup.js" defer></script>
+</head>
+<body>
+  <main class="setup-shell">
+    <header class="setup-head">
+      <div class="brand-mark" aria-hidden="true">
+        <span></span><span></span><span></span>
+      </div>
+      <div class="brand-name">Molecule Engine</div>
+    </header>
+
+    <section id="setup-card" class="card">
+      <div id="view-form">
+        <p class="eyebrow">首次部署</p>
+        <h1>创建你的第一个站点</h1>
+        <p class="lede">选择模板、填写站点信息并创建管理员账号。配置保存后，重启引擎即可访问站点。</p>
+
+        <form id="setup-form" novalidate>
+          <div class="section">
+            <h2>站点信息</h2>
+            <div class="field">
+              <label for="site-title">站点标题</label>
+              <input id="site-title" name="site_title" type="text" maxlength="80" placeholder="例如：我的博客" autocomplete="off" required />
+            </div>
+            <div class="field">
+              <label for="site-description">站点描述 <span class="optional">可选</span></label>
+              <input id="site-description" name="site_description" type="text" maxlength="160" placeholder="一句话介绍这个站点" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="site-domain">站点域名 <span class="optional">可选</span></label>
+              <input id="site-domain" name="site_domain" type="text" placeholder="例如：blog.example.com（留空表示匹配所有域名）" autocomplete="off" spellcheck="false" />
+            </div>
+          </div>
+
+          <div class="section">
+            <h2>模板</h2>
+            <p class="hint">站点本身就是站点，模板只决定初始页面样式与示例内容，之后可以在后台管理。</p>
+            <div id="template-list" class="template-list" role="radiogroup" aria-label="选择模板"></div>
+          </div>
+
+          <div class="section">
+            <h2>管理员账号</h2>
+            <div class="field">
+              <label for="admin-username">用户名</label>
+              <input id="admin-username" name="username" type="text" maxlength="32" placeholder="3–32 位字母、数字、_ 或 -" autocomplete="username" required />
+            </div>
+            <div class="field">
+              <label for="admin-email">邮箱</label>
+              <input id="admin-email" name="email" type="email" maxlength="120" placeholder="admin@example.com" autocomplete="email" required />
+            </div>
+            <div class="field">
+              <label for="admin-password">密码</label>
+              <input id="admin-password" name="password" type="password" minlength="8" maxlength="128" placeholder="至少 8 位" autocomplete="new-password" required />
+            </div>
+          </div>
+
+          <p id="form-error" class="error" role="alert" hidden></p>
+          <button id="submit-btn" class="primary" type="submit">创建站点并保存配置</button>
+          <p class="footnote">配置保存在本机 <code>config.toml</code>，管理员凭据保存在本机 <code>data/users.json</code>；之后可在后台修改。</p>
+        </form>
+      </div>
+
+      <div id="view-success" hidden>
+        <div class="success-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        </div>
+        <h1>初始化完成</h1>
+        <p class="lede">配置已写入 <code>config.toml</code>，管理员账号已创建。重启分子引擎后生效：</p>
+        <pre class="code-block"><code>molecule-engine --config config.toml serve</code></pre>
+        <p class="hint">重启后访问该站点根路径即可看到新站点；管理后台入口为 <code>/admin</code>。</p>
+      </div>
+
+      <div id="view-pending" hidden>
+        <div class="success-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline></svg>
+        </div>
+        <h1>配置已保存，等待重启</h1>
+        <p class="lede">初始化已经提交过了。请重启分子引擎后访问站点：</p>
+        <pre class="code-block"><code>molecule-engine --config config.toml serve</code></pre>
+      </div>
+    </section>
+
+    <footer class="setup-foot">Molecule Engine · 一个引擎创建并管理多个网站</footer>
+  </main>
+</body>
+</html>

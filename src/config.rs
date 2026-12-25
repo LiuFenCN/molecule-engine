@@ -12,6 +12,15 @@ pub struct Config {
     #[serde(default)]
     pub sites: Vec<SiteEntry>,
 
+    /// 首次部署标记。`false` 时服务器只提供初始化向导，不展示任何站点页面；
+    /// 初始化完成后写回 `true` 并重启生效。缺省为 true（兼容已有部署）。
+    #[serde(default = "default_true")]
+    pub setup_completed: bool,
+
+    /// 配置来源文件路径（运行期信息，不写入配置文件），初始化向导保存时使用。
+    #[serde(skip)]
+    pub config_path: Option<PathBuf>,
+
     #[serde(default)]
     pub database: DatabaseConfig,
 
@@ -412,6 +421,8 @@ impl Default for Config {
         Self {
             site: default_site(),
             sites: Vec::new(),
+            setup_completed: true,
+            config_path: None,
             database: DatabaseConfig::default(),
             cache: CacheConfig::default(),
             server: default_server(),
@@ -443,6 +454,7 @@ impl Config {
             ));
         };
         let mut config = config;
+        config.config_path = Some(path.to_path_buf());
         config.resolve_env_secrets();
         Ok(config)
     }
@@ -590,6 +602,10 @@ fn default_site() -> SiteConfig {
         favicon: None,
         social: HashMap::new(),
     }
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_title() -> String {

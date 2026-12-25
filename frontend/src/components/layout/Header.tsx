@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useUIStore } from '@/stores/uiStore';
+import { getSiteBoot } from '@/lib/site';
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   '/blog': Home,
@@ -60,13 +61,13 @@ export function Header() {
   const { themeMode, cycleTheme, sidebarOpen, toggleSidebar, setSearchOpen } =
     useUIStore();
   const [hovered, setHovered] = useState<string | null>(null);
+  const site = getSiteBoot();
 
   return (
     <header className="sticky top-0 z-50 glass">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4">
         <Link to="/" className="flex items-center gap-2 font-bold text-xl">
-          <span className="text-gradient">YinQin</span>
-          <span className="hidden sm:inline">Blog</span>
+          <span className="text-gradient truncate max-w-[12rem]">{site.title}</span>
         </Link>
 
         <nav className="hidden lg:flex items-center gap-1">

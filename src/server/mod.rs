@@ -96,6 +96,7 @@ mod content;
 mod auth_api;
 mod interactions;
 mod admin;
+mod setup;
 use spa::*;
 use guards::*;
 use nav::*;
@@ -105,6 +106,7 @@ use content::*;
 use auth_api::*;
 use interactions::*;
 use admin::*;
+use setup::*;
 
 pub struct Server {
     pub config: Arc<Config>,
@@ -145,6 +147,8 @@ pub struct AppState {
     pub config: Arc<Config>,
     /// 生效的站点清单，用于按请求 Host 解析当前站点。
     pub sites: Vec<SiteEntry>,
+    /// 初始化向导已提交、等待重启生效（与 config.setup_completed 配合，避免同进程刷新重复提交）。
+    pub setup_pending_restart: Arc<std::sync::atomic::AtomicBool>,
     pub sessions: auth::ActiveSessions,
     pub gallery_stores: HashMap<String, Arc<GalleryStore>>,
     pub diary_stores: HashMap<String, Arc<crate::diary::DiaryStore>>,
@@ -277,6 +281,7 @@ impl Server {
             renderer: self.renderer.clone(),
             config: self.config.clone(),
             sites: self.sites.clone(),
+            setup_pending_restart: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             sessions: self.sessions.clone(),
             gallery_stores: self.gallery_stores.clone(),
             diary_stores: self.diary_stores.clone(),
@@ -456,6 +461,11 @@ impl Server {
             .route("/api/auth/login", post(handle_api_login))
             .route("/api/auth/logout", post(handle_api_logout))
             .route("/api/auth/check", get(handle_api_auth_check))
+            // 首次部署初始化向导（仅 setup_completed = false 时开放）
+            .route("/api/setup/status", get(handle_setup_status))
+            .route("/api/setup/complete", post(handle_setup_complete))
+            .route("/setup", get(handle_setup_page))
+            .route("/setup-assets/{*path}", get(handle_setup_asset))
             .route("/api/captcha", get(handle_captcha))
             .route("/api/csrf-token", get(handle_csrf_token))
             .route("/api/send-email-code", post(handle_send_email_code))
@@ -482,6 +492,7 @@ impl Server {
             .route("/icon-512.png", get(handle_navcathi_favicon))
             .route("/apple-touch-icon.png", get(handle_navcathi_favicon))
             .route("/assets/{*path}", get(handle_spa_asset))
+            .route("/site-boot.js", get(handle_site_boot_js))
             // ★ 2026-11-08：彻底移除对 free.中国（free.xn--fiqs8s）上游 API 的反向代理。
             //   背景：导航数据里大量站点链接是 https://free.中国/go/?url=<base64> 的跳转
             //   包裹，点开就落到该域名的安全警告页；同时 /Api、/user、/apps.json 等代理
@@ -981,13 +992,14 @@ template = "blog"
             ..Default::default()
         };
         let html = "<html><head><title>t</title></head><body></body></html>";
-        let out = inject_site_boot(html, &site);
-        assert!(out.contains("<script>window.__SITE__="));
-        assert!(out.contains("\"template\":\"nav\""));
-        // JSON 里的 `</script>` 必须转义，不能提前闭合脚本标签
-        assert_eq!(out.matches("</script>").count(), 1);
-        assert!(out.contains("<\\/script>"));
-        // 注入位置在 </head> 之前
-        assert!(out.find("window.__SITE__").unwrap() < out.find("</head>").unwrap());
+        let out = inject_site_boot(html);
+        // boot 改由同源外链脚本下发，避免被 CSP script-src 'self' 拦截
+        assert!(out.contains("<script src=\"/site-boot.js\"></script>"));
+        assert!(out.find("site-boot.js").unwrap() < out.find("</head>").unwrap());
+        // JSON 里的结束标签序列必须转义
+        let json = site_boot_json(&site);
+        assert!(json.contains("\"template\":\"nav\""));
+        assert!(!json.contains("</script>"));
+        assert!(json.contains("<\\/script>"));
     }
 }

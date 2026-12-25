@@ -1,8 +1,10 @@
 import { Link } from 'react-router-dom';
 import { Rss } from 'lucide-react';
+import { getSiteBoot } from '@/lib/site';
 
 export function Footer() {
   const currentYear = new Date().getFullYear();
+  const site = getSiteBoot();
 
   return (
     <footer className="border-t bg-muted/30">
@@ -10,10 +12,10 @@ export function Footer() {
         <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
           <div>
             <Link to="/" className="text-xl font-bold text-gradient">
-              YinQin Blog
+              {site.title}
             </Link>
             <p className="mt-2 text-sm text-muted-foreground">
-              记录生活，探索技术，分享灵感。
+              {site.description || '由分子引擎驱动。'}
             </p>
           </div>
 
@@ -68,14 +70,14 @@ export function Footer() {
           <div>
             <h3 className="mb-3 text-sm font-semibold">关于</h3>
             <p className="text-sm text-muted-foreground">
-              Powered by React + Rust
+              Powered by Molecule Engine
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              &copy; {currentYear} YinQin Blog. All rights reserved.
+              &copy; {currentYear} {site.title}. All rights reserved.
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              闽ICP备023019911号-1
-            </p>
+            {site.author && (
+              <p className="mt-1 text-xs text-muted-foreground">作者：{site.author}</p>
+            )}
             <a
               href="/rss.xml"
               target="_blank"

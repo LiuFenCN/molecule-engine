@@ -1,3 +1,3 @@
 name = "nav"
-display_name = "导航"
-description = "图标网格、多页面、壁纸、小组件与搜索框的书签导航"
+display_name = "简单导航"
+description = "分组书签 + 搜索过滤的简洁导航模板"

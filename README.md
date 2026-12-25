@@ -12,17 +12,17 @@
 
 ## 当前自带的预设模板
 
-模板是 `templates/<name>/` 下的一份预设（`template.toml` + 初始内容骨架）；站点本身没有类型，`[[sites]].template` 只是选用哪份预设。
+模板是 `templates/<name>/` 下的一份预设（`template.toml` + `site/` 简单页面 + `content/` 初始内容）；站点本身没有类型，`[[sites]].template` 只是选用哪份预设。
 
 | 模板 | 状态 | 说明 |
 | --- | --- | --- |
-| `blog` | 可用 | Markdown 文章、标签、搜索、评论、相册、日记、独立页面、RSS/Sitemap、管理后台 |
-| `nav` | 可用 | 图标网格、多页面、壁纸、小组件、搜索框（静态数据在 `public/navcathi/`） |
+| `blog` | 可用 | 简洁博客：文章列表 + 文章详情（Markdown 正文），读取引擎内容接口 |
+| `nav` | 可用 | 简洁导航：分组书签 + 搜索过滤，读取 `/index/all` |
 | 论坛 / 商城等 | 规划中 | 作为新的模板目录扩展，不引入新的站点"类型"概念 |
 
-站点模板会随 `index.html` 注入给前端（`window.__SITE__`），前端据此决定根路径落地页，不再硬编码任何域名。模板也可以配置专属前端构建目录：`[[sites]].spa_dir`（不写则用全局 `frontend/dist`）；配置后 `/assets/*` 会优先从该站点的 `spa_dir/assets/` 读取，未命中再回退全局构建产物。
+模板页面位于 `templates/<name>/site/`（`index.html` + `assets/`），是通用简洁页面，不包含个人站点定制内容。站点页面选择顺序：`[[sites]].spa_dir`（显式指定前端构建）→ `templates/<template>/site`（模板页面）→ 全局 `frontend/dist`。想使用仓库内置的完整前端（含 3D 首页与完整导航）时，在站点配置 `spa_dir = "frontend/dist"` 即可。
 
-新增模板只需在 `templates/<name>/` 放入 `template.toml` 与 `content/`，无需改引擎代码；字段与运行时行为见 [`templates/README.md`](templates/README.md)。
+新增模板只需在 `templates/<name>/` 放入 `template.toml`、`site/` 与 `content/`，无需改引擎代码；字段与运行时行为见 [`templates/README.md`](templates/README.md)。
 
 ## 目录结构
 
@@ -38,9 +38,11 @@ src/                Rust 服务端（axum）：路由、多站点、内容、评
   server/auth_api.rs 登录、登出、验证码、CSRF、邮箱验证码
   server/interactions.rs 日记/收藏/评论/统计等写入与列表接口
   server/admin.rs   管理后台接口（文章、媒体、备份、用户、设置、定时任务等）
-frontend/           React SPA（Vite + TypeScript + Tailwind + zustand），构建到 frontend/dist
-public/navcathi/    导航模板使用的静态资源与微应用
-templates/          预设模板：blog/、nav/（template.toml + 初始内容骨架）
+  server/setup.rs   首次部署初始化向导接口（站点与管理员创建）
+frontend/           React SPA（Vite + TypeScript + Tailwind + zustand），构建到 frontend/dist（完整前端/后台）
+public/navcathi/    完整前端导航页使用的静态资源与微应用
+public/setup/       首次部署初始化向导页面（/setup-assets/）
+templates/          预设模板：blog/、nav/（template.toml + site/ 简单页面 + content/ 初始内容）
 themes/             早期主题脚手架（如 themes/suya）
 content/            站点内容（Markdown）
 data/               运行时数据：用户、评论、统计、上传、备份等（含隐私，已 gitignore）
@@ -62,17 +64,14 @@ cd ..
 # 2. 构建服务端
 cargo build --release
 
-# 3. 准备配置与凭据
-cp config.example.toml config.toml   # 按需修改站点、域名、SMTP
-cp .env.example .env                 # 按需填写 SMTP 与首个管理员
+# 3. 准备配置
+cp config.example.toml config.toml
 
 # 4. 启动
 ./target/release/molecule-engine --config config.toml serve
 ```
 
-默认监听 `127.0.0.1:3002`（以 `config.toml` 的 `[server]` 为准）。首次部署时在 `.env` 中设置
-`ADMIN_BOOTSTRAP_USERNAME` / `ADMIN_BOOTSTRAP_PASSWORD` / `ADMIN_BOOTSTRAP_EMAIL`，服务启动后会创建第一个管理员，
-之后到 `/admin` 登录并修改口令。忘记口令可在服务器上执行：
+默认监听 `127.0.0.1:3002`（以 `config.toml` 的 `[server]` 为准）。示例配置带 `setup_completed = false`，首次启动后浏览器访问根路径会先进入**初始化向导**：填写站点标题/描述/域名、选择模板（简单博客 / 简单导航）并创建管理员账号；提交后配置会写入 `config.toml`（`setup_completed = true` + `[[sites]]`）并提示重启，重启后即可看到站点，`/admin` 进入管理后台。也可以在 `.env` 中设置 `ADMIN_BOOTSTRAP_USERNAME` / `ADMIN_BOOTSTRAP_PASSWORD` / `ADMIN_BOOTSTRAP_EMAIL` 引导管理员（适用于非交互部署）。忘记口令可在服务器上执行：
 
 ```bash
 ADMIN_BOOTSTRAP_PASSWORD='新口令' molecule-engine admin reset --username <用户名> --email <邮箱>

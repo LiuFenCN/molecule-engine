@@ -7,6 +7,7 @@ import { CATHI_THEMES, CATHI_THEME_MAP } from '@/theme/cathiThemes';
 import { getCustomIcons, setCustomIcons, notifyChange, safeReadLS, openExternalUrl } from '@/lib/storage';
 import { createNavSnapshot, listNavSnapshots, restoreNavSnapshot, deleteNavSnapshot, formatSnapshotTime } from '@/lib/navSnapshot';
 import { isNavSelectOpen } from './NavSelect';
+import { getSiteBoot } from '@/lib/site';
 
 interface NavSettingsProps {
   open: boolean;
@@ -1681,9 +1682,9 @@ export function NavSettings({ open, onClose, onOpenWallpaper }: NavSettingsProps
             <div className="flex flex-col h-full text-sm overflow-y-auto" style={{ color: tc.textSecondary }}>
               <div className="flex flex-col items-center text-center pt-2">
                 <div className="mb-3 text-2xl">🏷️</div>
-                <p className="font-medium" style={{ color: tc.textPrimary }}>YinQin Blog 导航</p>
+                <p className="font-medium" style={{ color: tc.textPrimary }}>{getSiteBoot().title}</p>
                 <p className="mt-1">版本: 2.0.0</p>
-                <p className="mt-1">基于 React + Rust 构建</p>
+                <p className="mt-1">基于分子引擎构建</p>
                 <p className="mt-4 text-xs" style={{ color: tc.textMuted }}>一个现代化的书签导航页面</p>
               </div>
 

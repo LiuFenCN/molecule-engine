@@ -3,10 +3,12 @@ import { Container } from '@/components/layout/Container';
 import { SlideUp, StaggerChildren, StaggerItem } from '@/components/animations/PageTransition';
 import { PostGrid } from '@/components/public/PostGrid';
 import type { Post } from '@/types';
+import { getSiteBoot } from '@/lib/site';
 
 export default function Home() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
+  const site = getSiteBoot();
 
   useEffect(() => {
     fetch('/api/posts')
@@ -21,8 +23,10 @@ export default function Home() {
   return (
     <Container>
       <SlideUp className="py-12">
-        <h1 className="text-3xl font-bold">欢迎来到 YinQin Blog</h1>
-        <p className="mt-2 text-muted-foreground">记录生活，探索技术</p>
+        <h1 className="text-3xl font-bold">欢迎来到 {site.title}</h1>
+        <p className="mt-2 text-muted-foreground">
+          {site.description || '记录生活，探索技术'}
+        </p>
       </SlideUp>
 
       {loading ? (

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { getSiteBoot } from '@/lib/site';
 
 // ===== Design System =====
 // ===== Apple Liquid Glass Theme =====
@@ -519,7 +520,7 @@ function DashboardPage({ bgTimestamp, onBgUpdate }: { bgTimestamp: number; onBgU
         <div className="relative z-10 flex items-center justify-between">
           <div>
             <h1 className="text-xl font-bold" style={{ color: T.text }}>{greeting}</h1>
-            <p className="mt-1 text-sm" style={{ color: T.textSecondary }}>欢迎回到 YinQin Blog 管理面板</p>
+            <p className="mt-1 text-sm" style={{ color: T.textSecondary }}>欢迎回到 {getSiteBoot().title} 管理面板</p>
           </div>
           <div className="flex gap-6">
             <div className="text-right">
