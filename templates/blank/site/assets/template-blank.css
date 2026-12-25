@@ -1,21 +1,27 @@
 :root {
   color-scheme: light;
-  --bg: #fbfbfd;
+  --bg: #f5f5f7;
+  --surface: rgba(255, 255, 255, 0.8);
   --text: #1d1d1f;
   --secondary: #6e6e73;
   --tertiary: #86868b;
+  --border: rgba(0, 0, 0, 0.08);
   --accent: #0071e3;
   --accent-hover: #0077ed;
+  --accent-soft: rgba(0, 113, 227, 0.09);
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
     --bg: #000000;
+    --surface: rgba(28, 28, 30, 0.8);
     --text: #f5f5f7;
     --secondary: #a1a1a6;
     --tertiary: #86868b;
-    --accent: #2997ff;
-    --accent-hover: #47a7ff;
+    --border: rgba(255, 255, 255, 0.1);
+    --accent: #0a84ff;
+    --accent-hover: #2492ff;
+    --accent-soft: rgba(10, 132, 255, 0.16);
   }
 }
 * { box-sizing: border-box; }
@@ -26,60 +32,106 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 40px 24px;
-  background: var(--bg);
+  padding: 48px 24px;
+  background:
+    radial-gradient(760px 440px at 50% -8%, rgba(0, 113, 227, 0.13), transparent 68%),
+    radial-gradient(520px 320px at 88% 18%, rgba(175, 82, 222, 0.06), transparent 72%),
+    var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Microsoft YaHei UI", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC",
+    "Helvetica Neue", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   text-align: center;
 }
 .blank-page {
-  max-width: 520px;
+  max-width: 560px;
   display: flex;
   flex-direction: column;
   align-items: center;
+  animation: blank-in 0.5s cubic-bezier(0.22, 0.8, 0.24, 1) both;
+}
+@keyframes blank-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 .badge {
-  padding: 4px 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border: 1px solid rgba(0, 113, 227, 0.14);
   border-radius: 999px;
-  background: rgba(0, 113, 227, 0.08);
+  background: var(--accent-soft);
   color: var(--accent);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
 }
+.badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.13);
+}
 h1 {
-  margin: 18px 0 0;
-  font-size: clamp(30px, 5vw, 44px);
-  line-height: 1.12;
-  letter-spacing: -0.03em;
+  margin: 20px 0 0;
+  font-size: clamp(34px, 6vw, 54px);
+  line-height: 1.08;
+  letter-spacing: -0.04em;
   font-weight: 700;
 }
 .desc {
-  margin: 14px auto 0;
+  margin: 16px auto 0;
+  max-width: 480px;
   color: var(--secondary);
-  font-size: 16px;
+  font-size: 17px;
   line-height: 1.65;
 }
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin-top: 28px;
-  padding: 0 22px;
-  height: 44px;
+  margin-top: 30px;
+  padding: 0 24px;
+  height: 46px;
   border-radius: 999px;
   background: var(--accent);
   color: #ffffff;
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   text-decoration: none;
-  transition: background 0.16s ease, transform 0.16s ease;
+  box-shadow: 0 8px 22px rgba(0, 113, 227, 0.22);
+  transition: background 0.16s ease, transform 0.1s ease;
 }
 .button:hover { background: var(--accent-hover); }
 .button:active { transform: scale(0.98); }
 .blank-footer {
-  margin-top: 64px;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 26px;
   color: var(--tertiary);
   font-size: 12px;
+  letter-spacing: -0.005em;
+}
+@media (max-width: 560px) {
+  body { padding: 36px 20px 72px; }
+  .desc { font-size: 16px; }
+  .blank-footer { bottom: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .blank-page { animation: none; }
+}
+@media (prefers-color-scheme: dark) {
+  body {
+    background:
+      radial-gradient(760px 440px at 50% -8%, rgba(10, 132, 255, 0.2), transparent 68%),
+      radial-gradient(520px 320px at 88% 18%, rgba(191, 90, 242, 0.08), transparent 72%),
+      var(--bg);
+  }
+  .badge { border-color: rgba(10, 132, 255, 0.24); }
+  .button { box-shadow: 0 8px 22px rgba(10, 132, 255, 0.28); }
 }

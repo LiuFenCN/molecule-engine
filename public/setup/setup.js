@@ -1,132 +1,428 @@
 (function () {
   'use strict';
 
-  const form = document.getElementById('setup-form');
-  const templateList = document.getElementById('template-list');
-  const errorBox = document.getElementById('form-error');
-  const submitBtn = document.getElementById('submit-btn');
-  const viewForm = document.getElementById('view-form');
-  const viewSuccess = document.getElementById('view-success');
-  const viewPending = document.getElementById('view-pending');
+  var form = document.getElementById('setup-form');
+  if (!form) return;
 
-  let selectedTemplate = '';
+  var stepper = document.getElementById('stepper');
+  var stepEls = Array.prototype.slice.call(document.querySelectorAll('.step'));
+  var views = Array.prototype.slice.call(document.querySelectorAll('.step-view'));
+  var errorBox = document.getElementById('form-error');
+  var successView = document.getElementById('view-success');
+  var pendingView = document.getElementById('view-pending');
+  var templateList = document.getElementById('template-list');
+  var summaryTitle = document.getElementById('summary-title');
+  var summaryTemplate = document.getElementById('summary-template');
+  var submitBtn = document.getElementById('submit-btn');
 
-  function showError(message) {
-    errorBox.textContent = message || '';
-    errorBox.hidden = !message;
+  var titleInput = document.getElementById('site-title');
+  var descInput = document.getElementById('site-description');
+  var domainInput = document.getElementById('site-domain');
+  var usernameInput = document.getElementById('admin-username');
+  var emailInput = document.getElementById('admin-email');
+  var passwordInput = document.getElementById('admin-password');
+
+  var templates = [];
+  var selectedTemplate = '';
+  var currentStep = 1;
+  var submitting = false;
+
+  var CHECK_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
+  var TEMPLATE_ICONS = {
+    blank: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"></rect><path d="M8 8h8M8 12h8M8 16h5"></path></svg>',
+    blog: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6h14M5 11h14M5 16h9"></path><circle cx="19" cy="18" r="2"></circle></svg>',
+    nav: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="7" height="7" rx="2"></rect><rect x="14" y="4" width="7" height="7" rx="2"></rect><rect x="3" y="14" width="7" height="6" rx="2"></rect><rect x="14" y="14" width="7" height="6" rx="2"></rect></svg>'
+  };
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
   }
 
-  function renderTemplates(templates) {
-    templateList.innerHTML = '';
-    if (!templates || templates.length === 0) {
-      showError('未在 templates/ 目录发现任何模板');
+  function iconFor(id) {
+    return TEMPLATE_ICONS[id] || TEMPLATE_ICONS.blank;
+  }
+
+  function readCookie(name) {
+    var prefix = name + '=';
+    var parts = document.cookie ? document.cookie.split('; ') : [];
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].indexOf(prefix) === 0) {
+        try { return decodeURIComponent(parts[i].slice(prefix.length)); } catch (e) { return parts[i].slice(prefix.length); }
+      }
+    }
+    return '';
+  }
+
+  function currentView() {
+    for (var i = 0; i < views.length; i++) {
+      if (Number(views[i].dataset.stepView) === currentStep) return views[i];
+    }
+    return null;
+  }
+
+  function mountError() {
+    if (!errorBox) return;
+    var view = currentView();
+    var actions = view ? view.querySelector('.step-actions') : null;
+    if (view && actions) {
+      view.insertBefore(errorBox, actions);
+    } else {
+      form.appendChild(errorBox);
+    }
+  }
+
+  function setError(message) {
+    if (!errorBox) return;
+    if (!message) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
       return;
     }
-    // 模板不强制选择：默认空白站点（blank），用户也可以改选博客/导航。
-    const hasBlank = templates.some(function (tpl) { return tpl.id === 'blank'; });
-    selectedTemplate = hasBlank ? 'blank' : '';
-    templates.forEach(function (tpl) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'template-option';
-      btn.setAttribute('role', 'radio');
-      btn.setAttribute('aria-checked', tpl.id === selectedTemplate ? 'true' : 'false');
-      btn.dataset.templateId = tpl.id;
+    errorBox.textContent = message;
+    errorBox.hidden = false;
+  }
 
-      const name = document.createElement('div');
-      name.className = 'tpl-name';
-      const dot = document.createElement('span');
-      dot.className = 'tpl-dot';
-      dot.setAttribute('aria-hidden', 'true');
-      name.appendChild(dot);
-      name.appendChild(document.createTextNode(tpl.name || tpl.id));
-
-      const desc = document.createElement('div');
-      desc.className = 'tpl-desc';
-      desc.textContent = tpl.description || '';
-
-      btn.appendChild(name);
-      btn.appendChild(desc);
-      btn.addEventListener('click', function () {
-        selectedTemplate = tpl.id;
-        Array.prototype.forEach.call(templateList.children, function (el) {
-          el.setAttribute('aria-checked', el.dataset.templateId === selectedTemplate ? 'true' : 'false');
-        });
-      });
-      templateList.appendChild(btn);
+  function updateStepper() {
+    if (!stepper) return;
+    stepEls.forEach(function (stepEl) {
+      var n = Number(stepEl.dataset.step);
+      var done = n < currentStep;
+      var active = n === currentStep;
+      stepEl.classList.toggle('is-active', active);
+      stepEl.classList.toggle('is-done', done);
+      if (active) {
+        stepEl.setAttribute('aria-current', 'step');
+      } else {
+        stepEl.removeAttribute('aria-current');
+      }
+      var idx = stepEl.querySelector('.step-index');
+      if (idx) idx.textContent = done ? '✓' : String(n);
     });
   }
 
-  async function loadStatus() {
-    try {
-      const res = await fetch('/api/setup/status', { credentials: 'same-origin' });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        showError(data.error || '无法读取初始化状态');
-        return;
+  function updateSummary() {
+    if (summaryTitle) {
+      summaryTitle.textContent = titleInput.value.trim() || '未命名站点';
+    }
+    if (summaryTemplate) {
+      var chosen = selectedTemplate || '';
+      var found = null;
+      for (var i = 0; i < templates.length; i++) {
+        if ((templates[i].id || '') === chosen) { found = templates[i]; break; }
       }
-      if (data.pending_restart) {
-        viewForm.hidden = true;
-        viewPending.hidden = false;
-        return;
-      }
-      if (!data.needs_setup) {
-        // 已完成初始化：直接显示已完成说明
-        viewForm.hidden = true;
-        viewSuccess.hidden = false;
-        return;
-      }
-      renderTemplates(data.templates || []);
-    } catch (e) {
-      showError('无法连接服务：' + (e && e.message ? e.message : e));
+      summaryTemplate.textContent = found
+        ? (found.name || found.id || '模板')
+        : (chosen === '' ? '空白站点' : chosen);
     }
   }
 
-  form.addEventListener('submit', async function (ev) {
-    ev.preventDefault();
-    showError('');
-    const payload = {
-      site_title: document.getElementById('site-title').value.trim(),
-      site_description: document.getElementById('site-description').value.trim(),
-      site_domain: document.getElementById('site-domain').value.trim(),
-      template: selectedTemplate,
-      username: document.getElementById('admin-username').value.trim(),
-      email: document.getElementById('admin-email').value.trim(),
-      password: document.getElementById('admin-password').value,
-    };
-    if (!payload.site_title) { showError('请填写站点标题'); return; }
-    if (!payload.username) { showError('请填写管理员用户名'); return; }
-    if (!payload.email) { showError('请填写管理员邮箱'); return; }
-    if (payload.password.length < 8) { showError('管理员密码至少 8 位'); return; }
+  function selectTemplate(id) {
+    selectedTemplate = id || '';
+    Array.prototype.forEach.call(templateList.querySelectorAll('.template-option'), function (btn) {
+      btn.setAttribute('aria-checked', String((btn.dataset.templateId || '') === selectedTemplate));
+    });
+    updateSummary();
+  }
 
-    submitBtn.disabled = true;
-    submitBtn.textContent = '正在创建…';
-    try {
-      const csrfMatch = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
-      const csrfToken = csrfMatch ? decodeURIComponent(csrfMatch[1]) : '';
-      const res = await fetch('/api/setup/complete', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRF-Token': csrfToken,
-        },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        showError(data.error || '初始化失败，请重试');
-        return;
-      }
-      viewForm.hidden = true;
-      viewSuccess.hidden = false;
-    } catch (e) {
-      showError('提交失败：' + (e && e.message ? e.message : e));
-    } finally {
-      submitBtn.disabled = false;
-      submitBtn.textContent = '创建站点并保存配置';
+  function renderTemplates(list) {
+    templates = Array.isArray(list) ? list : [];
+    templateList.innerHTML = '';
+
+    if (!templates.length) {
+      templateList.appendChild(el('p', 'tpl-empty', '当前没有可用模板，将继续使用默认的空白站点。'));
+      selectedTemplate = '';
+      updateSummary();
+      return;
     }
+
+    var ids = templates.map(function (t) { return t.id || ''; });
+    if (ids.indexOf(selectedTemplate) === -1) {
+      selectedTemplate = ids.indexOf('blank') !== -1 ? 'blank' : '';
+    }
+
+    templates.forEach(function (tpl) {
+      var id = tpl.id || '';
+      var card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'template-option';
+      card.setAttribute('role', 'radio');
+      card.setAttribute('aria-checked', String(id === selectedTemplate));
+      card.dataset.templateId = id;
+
+      var icon = el('span', 'tpl-icon');
+      icon.setAttribute('aria-hidden', 'true');
+      icon.innerHTML = iconFor(id);
+
+      var name = el('span', 'tpl-name', tpl.name || id || '模板');
+      var desc = el('span', 'tpl-desc', tpl.description || '');
+      var check = el('span', 'tpl-check');
+      check.setAttribute('aria-hidden', 'true');
+      check.innerHTML = CHECK_SVG;
+
+      card.appendChild(icon);
+      card.appendChild(name);
+      card.appendChild(desc);
+      card.appendChild(check);
+      card.addEventListener('click', function () { selectTemplate(id); });
+      templateList.appendChild(card);
+    });
+
+    updateSummary();
+  }
+
+  function goStep(step) {
+    step = Math.max(1, Math.min(3, Number(step) || 1));
+    if (step === currentStep) return;
+    currentStep = step;
+    setError('');
+
+    views.forEach(function (view) {
+      var n = Number(view.dataset.stepView);
+      var show = n === step;
+      view.hidden = !show;
+      if (show) {
+        view.classList.remove('is-entering');
+        void view.offsetWidth;
+        view.classList.add('is-entering');
+      }
+    });
+
+    mountError();
+    updateStepper();
+    if (step === 3) updateSummary();
+
+    var view = currentView();
+    var heading = view ? view.querySelector('h1') : null;
+    if (heading) {
+      if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+      heading.focus({ preventScroll: true });
+    }
+  }
+
+  function validateStep1() {
+    var title = titleInput.value.trim();
+    if (!title) {
+      setError('请先填写站点标题。');
+      titleInput.focus();
+      return false;
+    }
+    if (Array.from(title).length > 80) {
+      setError('站点标题不能超过 80 个字符。');
+      titleInput.focus();
+      return false;
+    }
+
+    var domain = domainInput.value.trim().toLowerCase();
+    domain = domain.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    if (domain && !/^[a-z0-9.\-*_]+$/.test(domain)) {
+      setError('站点域名只支持主机名，例如 blog.example.com；不要包含路径、空格或中文。');
+      domainInput.focus();
+      return false;
+    }
+    return true;
+  }
+
+  function validateStep3() {
+    var username = usernameInput.value.trim();
+    if (!/^[A-Za-z0-9_-]{3,32}$/.test(username)) {
+      setError('用户名需要 3–32 位，只能包含字母、数字、下划线和短横线。');
+      usernameInput.focus();
+      return false;
+    }
+
+    var email = emailInput.value.trim();
+    if (!email || email.length > 120 || /\s/.test(email) || !/^[^\s@]+@[^\s@]+$/.test(email)) {
+      setError('请填写有效的邮箱地址。');
+      emailInput.focus();
+      return false;
+    }
+
+    var password = passwordInput.value;
+    if (password.length < 8 || password.length > 128) {
+      setError('密码长度需要在 8–128 位之间。');
+      passwordInput.focus();
+      return false;
+    }
+    return true;
+  }
+
+  function showResult(kind) {
+    if (stepper) stepper.hidden = true;
+    form.hidden = true;
+    successView.hidden = true;
+    pendingView.hidden = true;
+    if (kind === 'success') {
+      successView.hidden = false;
+    } else {
+      pendingView.hidden = false;
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function configureAlreadySetup() {
+    var title = document.getElementById('success-title');
+    var lede = document.getElementById('success-lede');
+    var command = document.getElementById('success-command');
+    var footnote = document.getElementById('success-footnote');
+    if (title) title.textContent = '站点已经初始化完成';
+    if (lede) lede.innerHTML = '配置已存在，无需再次初始化。可以直接访问站点，或进入 <code>/admin</code> 管理后台。';
+    if (command) command.hidden = true;
+    if (footnote) footnote.textContent = '如需调整配置，请编辑 config.toml；修改后重启分子引擎。';
+  }
+
+  function submitSetup() {
+    if (submitting) return;
+    submitting = true;
+    setError('');
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = '正在创建…';
+    }
+
+    var payload = {
+      site_title: titleInput.value.trim(),
+      site_description: descInput.value.trim(),
+      site_domain: domainInput.value.trim(),
+      template: selectedTemplate || '',
+      username: usernameInput.value.trim(),
+      email: emailInput.value.trim(),
+      password: passwordInput.value
+    };
+
+    fetch('/api/setup/complete', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': readCookie('csrf_token')
+      },
+      body: JSON.stringify(payload)
+    })
+      .then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          return { ok: res.ok, data: data };
+        });
+      })
+      .then(function (result) {
+        if (!result.ok || result.data.success === false) {
+          setError(result.data.error || result.data.message || '初始化失败，请稍后再试。');
+          submitting = false;
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = '创建站点';
+          }
+          return;
+        }
+        submitting = false;
+        showResult('success');
+      })
+      .catch(function () {
+        setError('无法连接服务器，请检查网络后重试。');
+        submitting = false;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '创建站点';
+        }
+      });
+  }
+
+  function bindCopy(buttonId) {
+    var btn = document.getElementById(buttonId);
+    if (!btn) return;
+    var command = 'molecule-engine --config config.toml serve';
+    btn.addEventListener('click', function () {
+      var finish = function (ok) {
+        btn.textContent = ok ? '已复制' : '请手动复制';
+        window.setTimeout(function () { btn.textContent = '复制'; }, 1600);
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(command).then(function () { finish(true); }, function () { fallbackCopy(); });
+      } else {
+        fallbackCopy();
+      }
+      function fallbackCopy() {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = command;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.top = '-1000px';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          var ok = document.execCommand('copy');
+          document.body.removeChild(ta);
+          finish(ok);
+        } catch (e) {
+          finish(false);
+        }
+      }
+    });
+  }
+
+  function loadStatus() {
+    fetch('/api/setup/status', {
+      credentials: 'same-origin',
+      headers: { 'Accept': 'application/json' }
+    })
+      .then(function (res) {
+        if (!res.ok) throw new Error('status');
+        return res.json();
+      })
+      .then(function (data) {
+        if (data.pending_restart) {
+          showResult('pending');
+          return;
+        }
+        if (!data.needs_setup) {
+          configureAlreadySetup();
+          showResult('success');
+          return;
+        }
+        renderTemplates(data.templates || []);
+      })
+      .catch(function () {
+        templateList.innerHTML = '';
+        templateList.appendChild(el('p', 'tpl-empty', '模板列表加载失败，将继续使用默认的空白站点。'));
+        selectedTemplate = '';
+        updateSummary();
+        setError('无法获取初始化状态，请刷新页面重试。');
+      });
+  }
+
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if (submitting) return;
+    if (currentStep === 1) {
+      if (validateStep1()) goStep(2);
+      return;
+    }
+    if (currentStep === 2) {
+      goStep(3);
+      return;
+    }
+    if (validateStep3()) submitSetup();
   });
 
+  Array.prototype.forEach.call(document.querySelectorAll('[data-back]'), function (btn) {
+    btn.addEventListener('click', function () {
+      goStep(Number(btn.dataset.back) || 1);
+    });
+  });
+
+  form.addEventListener('input', function () {
+    if (errorBox && !errorBox.hidden) setError('');
+  });
+
+  titleInput.addEventListener('input', updateSummary);
+
+  mountError();
+  updateStepper();
+  bindCopy('copy-cmd');
+  bindCopy('copy-cmd-pending');
   loadStatus();
 })();

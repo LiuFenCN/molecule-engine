@@ -26,8 +26,9 @@
     document.title = site.title || '博客';
     app.innerHTML = '';
     const hero = el('div', 'hero');
+    hero.appendChild(el('p', 'hero-eyebrow', '最新文章'));
     hero.appendChild(el('h1', '', site.title || '博客'));
-    if (site.description) hero.appendChild(el('p', '', site.description));
+    if (site.description) hero.appendChild(el('p', 'hero-desc', site.description));
     app.appendChild(hero);
 
     if (!posts || posts.length === 0) {
@@ -39,16 +40,21 @@
     posts.forEach(function (post) {
       const link = el('a', 'post-card');
       link.href = '#/post/' + encodeURIComponent(post.slug || '');
-      link.appendChild(el('h2', '', post.title || '未命名文章'));
+
+      const titleRow = el('div', 'post-title-row');
+      titleRow.appendChild(el('h2', '', post.title || '未命名文章'));
+      titleRow.appendChild(el('span', 'post-arrow', '→'));
+      link.appendChild(titleRow);
 
       const meta = el('div', 'post-meta');
-      if (post.date) meta.appendChild(el('span', '', String(post.date).slice(0, 10)));
+      if (post.date) meta.appendChild(el('span', 'post-date', String(post.date).slice(0, 10)));
       (post.tags || []).forEach(function (tag) {
         meta.appendChild(el('span', 'tag', '#' + tag));
       });
-      link.appendChild(meta);
+      if (meta.childNodes.length) link.appendChild(meta);
 
       if (post.excerpt) link.appendChild(el('p', 'post-excerpt', post.excerpt));
+      link.appendChild(el('span', 'post-more', '阅读全文'));
       list.appendChild(link);
     });
     app.appendChild(list);
@@ -67,17 +73,21 @@
     app.innerHTML = '';
     const article = el('article', 'article');
 
-    const back = el('a', 'back-link', '← 返回文章列表');
+    const back = el('a', 'back-link');
     back.href = '#/';
+    back.appendChild(el('span', 'back-arrow', '←'));
+    back.appendChild(el('span', '', '文章列表'));
     article.appendChild(back);
 
-    article.appendChild(el('h1', '', post.title || '未命名文章'));
+    const header = el('header', 'article-header');
+    header.appendChild(el('h1', '', post.title || '未命名文章'));
     const meta = el('div', 'post-meta');
-    if (post.date) meta.appendChild(el('span', '', String(post.date).slice(0, 10)));
+    if (post.date) meta.appendChild(el('span', 'post-date', String(post.date).slice(0, 10)));
     (post.tags || []).forEach(function (tag) {
       meta.appendChild(el('span', 'tag', '#' + tag));
     });
-    article.appendChild(meta);
+    if (meta.childNodes.length) header.appendChild(meta);
+    article.appendChild(header);
 
     const body = el('div', 'article-body');
     // /api/post/:slug 返回服务端渲染后的 HTML 正文（来自本站 Markdown 内容）

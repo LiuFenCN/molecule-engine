@@ -88,7 +88,10 @@
       matched += visibleLinks.length;
 
       const section = el('section', 'group');
-      if (group.name && group.name !== '未分组') section.appendChild(el('h2', 'group-title', group.name));
+      const head = el('div', 'group-head');
+      if (group.name && group.name !== '未分组') head.appendChild(el('h2', 'group-title', group.name));
+      head.appendChild(el('span', 'group-count', String(visibleLinks.length)));
+      section.appendChild(head);
       const grid = el('div', 'link-grid');
       visibleLinks.forEach(function (l) { grid.appendChild(buildLinkCard(l)); });
       section.appendChild(grid);
