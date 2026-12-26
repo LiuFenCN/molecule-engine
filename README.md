@@ -19,7 +19,8 @@
 | `blank` | 可用 | 空白站点：只有一个静态页面，可后续再换模板 |
 | `blog` | 可用 | 简洁博客：文章列表 + 文章详情（Markdown 正文），读取引擎内容接口 |
 | `nav` | 可用 | 简洁导航：分组书签 + 搜索过滤，读取 `/index/all` |
-| 论坛 / 商城等 | 规划中 | 作为新的模板目录扩展，不引入新的站点"类型"概念 |
+| `forum` | 可用 | 社区论坛：话题/回复/楼中楼、标签、通知与举报，积分/猫猫币任务、装扮、商城订单；收藏合集与浏览历史、关注、学习中心、评价中心（主题与商品）、内嵌投票、自定义表情、旧 Flarum 社会数据导入 |
+| 商城等 | 规划中 | 作为新的模板目录扩展，不引入新的站点"类型"概念 |
 
 模板页面位于 `templates/<name>/site/`（`index.html` + `assets/`），是通用简洁页面，不包含个人站点定制内容。站点页面选择顺序：`[[sites]].spa_dir`（显式指定前端构建）→ `templates/<template>/site`（模板页面）→ 全局 `frontend/dist`。想使用仓库内置的完整前端（含 3D 首页与完整导航）时，在站点配置 `spa_dir = "frontend/dist"` 即可。
 
@@ -118,6 +119,55 @@ template = "blog"             # 预设模板：blank / blog / nav（决定前端
 
 删除 `[[sites]]` 时，引擎会从 `[site]` / `[build]` / `[theme]` 推导出单站点，保持向后兼容。
 
+## 社区论坛模板（P2-5）
+
+`template = "forum"` 提供完整的社区能力，前端位于 `templates/forum/site/`（外链 `assets/template-forum.js` / `template-forum.css`，遵循 CSP `script-src 'self'`）。所有接口都在 `/api/forum/` 下，写接口需要登录 Cookie 与 `X-CSRF-Token`。
+
+### 功能范围
+
+- **内容与互动**：话题/回复/编辑、标签、点赞、收藏、通知、举报、版主管理、发帖/回复支持自定义表情。
+- **收藏与社交**：话题收藏与合集（每用户最多 20 个合集、每合集 200 条）、浏览历史、用户资料卡、关注用户、关注标签（API 已提供，暂未接入页面）。
+- **学习中心**：教程卡片、分类筛选、教程步骤勾选与学习进度保存。
+- **评价中心**：支持游戏/影视/企业/硬件/软件/课程六类条目，1–10 分总评与分维度评分；商城商品支持 1–5 星评价，订单项显示「评价商品/查看评价」。
+- **内嵌投票**：发帖时附带投票（2–20 个选项），详情页内嵌投票卡片，可改票，结果实时统计。
+- **自定义表情**：上传 PNG/JPG/GIF/WebP（≤1MB），按内容 SHA-256 去重，仅本人可删除；插入回复时以 Markdown 图片渲染。
+- **积分/猫猫币/任务/装扮/商城**：任务与进度、装扮中心、猫猫币商城、下单与人工付款确认、管理员发货、投币、商品评价、身份徽章与旧 Flarum 资历展示。
+- **楼中楼**：回复可指定父楼层，展示 `↪ 回复 #N` 引用；跨话题父楼层会被拒绝。
+- **旧 Flarum 社会数据导入**：教程、评价条目、评分、徽章/旧等级/旧经验、旧 rank、楼中楼关系。
+
+### 旧数据导入
+
+```bash
+molecule-engine -c config.toml forum import-flarum-social --site forum --json-file path/to/flarum-social.json
+```
+
+导入文件为 JSON，顶层字段包括 `tutorials`、`subjects`、`ratings`、`legacy`（内含 `levels`、`exp`、`badges`、`badge_users`）与 `reply_parents`。教程、评价条目按 `id` 幂等更新；同一用户对同一条目只保留一条评分；`reply_parents` 中父楼层或所属话题不存在的关系会被跳过；导入结束后输出各类数量统计。
+
+### P2-5 主要接口
+
+| 模块 | 接口 |
+| --- | --- |
+| 收藏 | `POST /api/forum/discussions/{id}/bookmark`、`GET /api/forum/me/bookmarks`、`GET/DELETE /api/forum/me/history` |
+| 合集 | `GET/POST /api/forum/me/collections`、`GET/PATCH/DELETE /api/forum/collections/{id}`、`POST /api/forum/collections/{id}/items`、`DELETE /api/forum/collections/{cid}/items/{did}` |
+| 用户与关注 | `GET /api/forum/users/{id}`、`/connections?type=followers|following`、`/collections`、`POST /api/forum/users/{id}/follow`、`POST /api/forum/tags/{id}/follow`、`GET /api/forum/me/tag-follows` |
+| 学习 | `GET /api/forum/learn/tutorials`、`GET /api/forum/learn/tutorials/{id}`、`POST /api/forum/learn/tutorials/{id}/progress` |
+| 评价 | `GET /api/forum/reviews/subjects?type=&q=&sort=score|new|count`、`GET /api/forum/reviews/subjects/{key}`、`POST /api/forum/reviews/subjects/{key}/rating`、`GET/POST /api/forum/shop/reviews` |
+| 投票 | `POST /api/forum/polls`、`GET /api/forum/polls/{id}`、`POST /api/forum/polls/{id}/vote` |
+| 自定义表情 | `GET/POST /api/forum/me/emojis`、`DELETE /api/forum/me/emojis/{id}`、公开访问 `GET /forum-emojis/{hash}.{ext}` |
+| 荣誉 | `GET /api/forum/honors`（徽章与旧等级） |
+
+### 前端路由
+
+`/favorites`（收藏/浏览历史/合集）、`/learn`、`/learn/:id`、`/reviews`、`/reviews/:type`、`/reviews/:type/:slug`；导航桌面端与移动端均提供学习/评价/收藏入口（收藏需登录）。
+
+### 设计边界与取舍
+
+- **只吸收功能，不照搬旧 PHP 实现**：旧 fcl 等级/经验/任务不另建系统，融入现有任务与荣誉体系；旧 rank 作为徽章展示。
+- **自定义表情用于回复与评论**，不另建聊天室。
+- **不按评论 IP 做属地展示**（隐私考虑）。
+- **支付**：当前仍为下单后人工确认付款与管理员发货流程；真实支付宝在线支付与回调尚未接入（需要商户凭证后在后续版本补充）。
+- **评价封面**：`templates/forum/site/assets/review-covers/` 下的示例封面来自原站静态资源，仅作为模板演示，版权归各自权利人所有；部署公开站点时请替换为自有素材或删除。
+
 ## 开源协议
 
 本项目采用 **GNU Affero General Public License v3.0（AGPL-3.0-only）**，全文见 [`LICENSE`](LICENSE)，版权声明见 [`NOTICE`](NOTICE)。
@@ -128,4 +178,5 @@ template = "blog"             # 预设模板：blank / blog / nav（决定前端
 
 - 资源核查记录见 [`docs/ASSETS_AUDIT.md`](docs/ASSETS_AUDIT.md)：个人收款码、个人导航书签数据与来源未确认的角色模型已取消跟踪并加入 `.gitignore`。
 - 导航资源目录中的站点图标与搜索引擎图标用于对应链接的展示，相关商标与图标版权归各自权利人所有。
+- 论坛模板 `templates/forum/site/assets/review-covers/` 中的示例封面来自原站静态资源，仅作模板演示用途，相关作品/商标版权归各自权利人所有，可自行替换或删除。
 - 前端 npm 依赖的许可证以各包声明为准，可发布时通过 `license-checker` 生成第三方许可证清单。

@@ -167,6 +167,8 @@ fn collect_users(included: &[Value], users: &mut HashMap<i64, ForumUser>) {
                 catcoins: opt_i64(&a, "catcoins"),
                 join_time: opt_str(&a, "joinTime"),
                 equipped: std::collections::HashMap::new(),
+                legacy_title: String::new(),
+                badges: Vec::new(),
             },
         );
     }

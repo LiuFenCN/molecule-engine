@@ -135,6 +135,16 @@ enum ForumCommands {
         #[arg(long, value_name = "FILE")]
         json_file: PathBuf,
     },
+    /// 导入原站 Flarum 社区扩展数据（学习 / 评价 / 旧版徽章资历 / 楼中楼）
+    ImportFlarumSocial {
+        /// 目标站点 id
+        #[arg(long, value_name = "SITE_ID")]
+        site: String,
+
+        /// 社区扩展数据 JSON 文件（tutorials / subjects / ratings / legacy / reply_parents）
+        #[arg(long, value_name = "FILE")]
+        json_file: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -646,6 +656,41 @@ async fn handle_forum(config_path: PathBuf, action: ForumCommands) -> molecule_e
                 s.coin_ledger,
                 s.settings,
                 s.synced_users
+            );
+        }
+        ForumCommands::ImportFlarumSocial { site, json_file } => {
+            let data_dir = data_dir_for(&site)?;
+            println!(
+                "==> 导入社区扩展数据 {} 到站点 {}（{}）",
+                json_file.display(),
+                site,
+                data_dir.join("forum.db").display()
+            );
+            let raw = std::fs::read_to_string(&json_file).map_err(|e| {
+                molecule_engine::Error::Config(format!(
+                    "读取社区扩展数据文件失败 {}: {e}",
+                    json_file.display()
+                ))
+            })?;
+            let value: serde_json::Value = serde_json::from_str(&raw).map_err(|e| {
+                molecule_engine::Error::Config(format!(
+                    "解析社区扩展数据文件失败 {}: {e}",
+                    json_file.display()
+                ))
+            })?;
+            let store = molecule_engine::forum::ForumStore::new(&data_dir);
+            let s = molecule_engine::forum::social::import_social_json(&store, &value)
+                .await
+                .map_err(|e| molecule_engine::Error::Config(e.to_string()))?;
+            println!(
+                "社区扩展数据导入完成：教程 {}、评价主体 {}、评价 {}、徽章 {}、徽章授予 {}、旧版资历 {}、楼中楼 {}",
+                s.tutorials,
+                s.subjects,
+                s.ratings,
+                s.badges,
+                s.badge_users,
+                s.legacy_profiles,
+                s.reply_parents
             );
         }
     }

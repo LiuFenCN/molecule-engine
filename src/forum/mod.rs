@@ -17,6 +17,7 @@ use tokio::sync::OnceCell;
 pub mod economy;
 pub mod flarum;
 pub mod flarum_users;
+pub mod social;
 pub use economy::{
     AchievementQuest, BuyResult, ClaimResult, DailyQuests, Decoration, EconomyImportSummary,
     EconomyMe, EconomyStats, EquipResult, LedgerEntry, QuestCenter, ShopOrder, ShopOrderItem,
@@ -131,6 +132,12 @@ pub struct ForumUser {
     /// 已装备的装饰：槽位 -> 装饰 id（avatar_frame / head_accessory / name_card）。
     #[serde(default)]
     pub equipped: HashMap<String, i64>,
+    /// 旧版 fcl 资历称号（吸收为荣誉展示，不参与新等级计算）。
+    #[serde(default)]
+    pub legacy_title: String,
+    /// 旧版 rank 等荣誉徽章。
+    #[serde(default)]
+    pub badges: Vec<social::Badge>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -191,6 +198,13 @@ pub struct ForumPost {
     pub voted: bool,
     #[serde(default)]
     pub user: ForumUser,
+    /// 楼中楼：被回复楼层的 id、楼层号与作者昵称。
+    #[serde(default)]
+    pub reply_to_post_id: Option<i64>,
+    #[serde(default)]
+    pub reply_to_number: Option<i64>,
+    #[serde(default)]
+    pub reply_to_author: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -267,6 +281,9 @@ impl From<crate::Error> for WriteError {
 pub struct DiscussionDetail {
     pub discussion: DiscussionCard,
     pub posts: Vec<ForumPost>,
+    /// 当前查看者是否已收藏该话题（未登录 false）。
+    #[serde(default)]
+    pub bookmarked: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -575,10 +592,19 @@ impl ForumStore {
             }
         }
         let eq = economy::equipped_map(pool, &ids).await?;
+        let ident = social::identity_map(pool, &ids).await.unwrap_or_default();
         for c in &mut cards {
             c.user.equipped = eq.get(&c.user.id).cloned().unwrap_or_default();
+            if let Some(i) = ident.get(&c.user.id) {
+                c.user.legacy_title = i.legacy_title.clone();
+                c.user.badges = i.badges.clone();
+            }
             if let Some(lu) = &mut c.last_user {
                 lu.equipped = eq.get(&lu.id).cloned().unwrap_or_default();
+                if let Some(i) = ident.get(&lu.id) {
+                    lu.legacy_title = i.legacy_title.clone();
+                    lu.badges = i.badges.clone();
+                }
             }
         }
         Ok((cards, total))
@@ -615,8 +641,21 @@ impl ForumStore {
         let mut discussion = self.row_to_card(&row, true).await?;
 
         let mut disc_voted = false;
+        let mut bookmarked = false;
         let mut post_voted: HashSet<i64> = HashSet::new();
         if let Some(auth_id) = viewer_auth_id {
+            let bm: i64 = sqlx::query(
+                "SELECT COUNT(*) AS n FROM forum_bookmarks b
+                   JOIN forum_users u ON u.id = b.user_id
+                  WHERE u.auth_user_id = ? AND b.discussion_id = ?",
+            )
+            .bind(auth_id)
+            .bind(id)
+            .fetch_one(pool)
+            .await?
+            .try_get("n")
+            .unwrap_or(0);
+            bookmarked = bm > 0;
             disc_voted = sqlx::query(
                 "SELECT 1 FROM forum_discussion_votes WHERE discussion_id = ? AND auth_user_id = ?",
             )
@@ -669,6 +708,9 @@ impl ForumStore {
                     is_first: row.try_get::<i64, _>("is_first").unwrap_or(0) != 0,
                     updated_at: row.try_get("updated_at").unwrap_or_default(),
                     user: row_to_user(row, "u"),
+                    reply_to_post_id: None,
+                    reply_to_number: None,
+                    reply_to_author: String::new(),
                 }
             })
             .collect();
@@ -680,14 +722,33 @@ impl ForumStore {
             ids.push(p.user.id);
         }
         let eq = economy::equipped_map(pool, &ids).await?;
+        let ident = social::identity_map(pool, &ids).await.unwrap_or_default();
+        let apply_ident = |u: &mut ForumUser, ident: &HashMap<i64, social::UserIdentity>| {
+            if let Some(i) = ident.get(&u.id) {
+                u.legacy_title = i.legacy_title.clone();
+                u.badges = i.badges.clone();
+            }
+        };
         discussion.user.equipped = eq.get(&discussion.user.id).cloned().unwrap_or_default();
+        apply_ident(&mut discussion.user, &ident);
         if let Some(lu) = &mut discussion.last_user {
             lu.equipped = eq.get(&lu.id).cloned().unwrap_or_default();
+            apply_ident(lu, &ident);
         }
         for p in &mut posts {
             p.user.equipped = eq.get(&p.user.id).cloned().unwrap_or_default();
+            apply_ident(&mut p.user, &ident);
         }
-        Ok(Some(DiscussionDetail { discussion, posts }))
+        let post_ids: Vec<i64> = posts.iter().map(|p| p.id).collect();
+        let parents = self.post_parents_map(pool, &post_ids).await.unwrap_or_default();
+        for p in &mut posts {
+            if let Some((pid, num, author)) = parents.get(&p.id) {
+                p.reply_to_post_id = Some(*pid);
+                p.reply_to_number = Some(*num);
+                p.reply_to_author = author.clone();
+            }
+        }
+        Ok(Some(DiscussionDetail { discussion, posts, bookmarked }))
     }
 
     async fn tags_for_discussion(&self, discussion_id: i64) -> crate::Result<Vec<ForumTag>> {
@@ -791,6 +852,10 @@ impl ForumStore {
             let mut user = plain_user_from_row(&row);
             let eq = self::economy::equipped_map(pool, &[user.id]).await.unwrap_or_default();
             user.equipped = eq.get(&user.id).cloned().unwrap_or_default();
+            if let Some(i) = self::social::identity_map(pool, &[user.id]).await.unwrap_or_default().get(&user.id) {
+                user.legacy_title = i.legacy_title.clone();
+                user.badges = i.badges.clone();
+            }
             return Ok(user);
         }
 
@@ -855,6 +920,10 @@ impl ForumStore {
         let mut user = plain_user_from_row(&row);
         let eq = self::economy::equipped_map(pool, &[user.id]).await.unwrap_or_default();
         user.equipped = eq.get(&user.id).cloned().unwrap_or_default();
+        if let Some(i) = self::social::identity_map(pool, &[user.id]).await.unwrap_or_default().get(&user.id) {
+            user.legacy_title = i.legacy_title.clone();
+            user.badges = i.badges.clone();
+        }
         Ok(user)
     }
 
@@ -976,6 +1045,19 @@ impl ForumStore {
         content: &str,
         can_bypass_lock: bool,
     ) -> Result<(i64, i64), WriteError> {
+        self.create_reply_ex(discussion_id, user_id, content, can_bypass_lock, None)
+            .await
+    }
+
+    /// 带楼中楼回复目标的发帖入口（P2-5）。
+    pub async fn create_reply_ex(
+        &self,
+        discussion_id: i64,
+        user_id: i64,
+        content: &str,
+        can_bypass_lock: bool,
+        parent_post_id: Option<i64>,
+    ) -> Result<(i64, i64), WriteError> {
         let pool = self.pool().await?;
         let row = sqlx::query(
             "SELECT is_locked, is_deleted, title, user_id FROM forum_discussions WHERE id = ?",
@@ -1027,6 +1109,31 @@ impl ForumStore {
         .execute(&mut *tx)
         .await?;
         let post_id = res.last_insert_rowid();
+        if let Some(parent_id) = parent_post_id {
+            if parent_id > 0 && parent_id != post_id {
+                let ok: i64 = sqlx::query(
+                    "SELECT COUNT(*) AS n FROM forum_posts WHERE id = ? AND discussion_id = ? AND is_deleted = 0",
+                )
+                .bind(parent_id)
+                .bind(discussion_id)
+                .fetch_one(&mut *tx)
+                .await?
+                .try_get("n")
+                .unwrap_or(0);
+                if ok == 0 {
+                    return Err(WriteError::BadRequest("被回复的楼层不存在".into()));
+                }
+                sqlx::query(
+                    "INSERT INTO forum_post_parents (post_id, parent_post_id, created_at) VALUES (?, ?, ?)
+                     ON CONFLICT(post_id) DO UPDATE SET parent_post_id = excluded.parent_post_id",
+                )
+                .bind(post_id)
+                .bind(parent_id)
+                .bind(&iso)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
         sqlx::query(
             "UPDATE forum_discussions
                 SET comment_count = (SELECT COUNT(*) FROM forum_posts
@@ -2148,6 +2255,7 @@ async fn init_schema(pool: &SqlitePool) -> crate::Result<()> {
     .execute(pool)
     .await?;
     economy::init_economy_schema(pool).await?;
+    social::init_social_schema(pool).await?;
     Ok(())
 }
 
@@ -2273,9 +2381,12 @@ async fn validate_leaf_tags(pool: &SqlitePool, tag_ids: &[i64]) -> Result<Vec<i6
 }
 
 fn excerpt_from_text(text: &str) -> String {
-    let clean = text.trim();
+    // 内嵌投票在正文中是 [poll=ID] 标记，摘要里去掉标记、折叠空白，避免列表页露出原始标记
+    static POLL_MARK_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\[poll=\d+\]").unwrap());
+    let stripped = POLL_MARK_RE.replace_all(text, " ");
+    let clean = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
     if clean.chars().count() <= 160 {
-        return clean.to_string();
+        return clean;
     }
     let mut out: String = clean.chars().take(160).collect();
     out.push('…');
@@ -2492,6 +2603,8 @@ fn plain_user_from_row(row: &sqlx::sqlite::SqliteRow) -> ForumUser {
         catcoins: row.try_get("catcoins").unwrap_or(0),
         join_time: row.try_get("join_time").unwrap_or_default(),
         equipped: HashMap::new(),
+        legacy_title: String::new(),
+        badges: Vec::new(),
     }
 }
 
@@ -2534,6 +2647,8 @@ fn row_to_user(row: &sqlx::sqlite::SqliteRow, prefix: &str) -> ForumUser {
         catcoins: get_i64("catcoins"),
         join_time: String::new(),
         equipped: HashMap::new(),
+        legacy_title: String::new(),
+        badges: Vec::new(),
     }
 }
 

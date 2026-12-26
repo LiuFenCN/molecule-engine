@@ -688,16 +688,17 @@ pub(super) async fn handle_forum_discussion(
     let Ok(id) = id_part.parse::<i64>() else {
         return json_error(StatusCode::BAD_REQUEST, "invalid discussion id");
     };
-    let viewer = resolve_actor(&state, &headers)
-        .await
-        .ok()
-        .flatten()
-        .map(|a| a.auth_id);
+    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let viewer = actor.as_ref().map(|a| a.auth_id.clone());
+    if let Some(a) = &actor {
+        let _ = store.record_view(a.forum_user.id, id).await;
+    }
     match store.discussion_for(id, viewer.as_deref()).await {
         Ok(Some(detail)) => Json(serde_json::json!({
             "ok": true,
             "discussion": detail.discussion,
             "posts": detail.posts,
+            "bookmarked": detail.bookmarked,
         }))
         .into_response(),
         Ok(None) => json_error(StatusCode::NOT_FOUND, "discussion not found"),
@@ -753,12 +754,16 @@ pub(super) async fn handle_forum_reply(
         .and_then(|v| v.as_str())
         .or_else(|| body.get("content_md").and_then(|v| v.as_str()))
         .unwrap_or("");
+    let parent_id = body_i64(&body, "parent_post_id")
+        .or_else(|| body_i64(&body, "reply_to_post_id"))
+        .filter(|id| *id > 0);
     match store
-        .create_reply(
+        .create_reply_ex(
             discussion_id,
             actor.forum_user.id,
             content,
             actor.role.can_moderate(),
+            parent_id,
         )
         .await
     {
@@ -1536,4 +1541,758 @@ pub(super) async fn handle_forum_shop_settings(
         "pay_name": settings.get("cathi_shop_pay_name").cloned().unwrap_or_default(),
     }))
     .into_response()
+}
+
+/* ============================================================================ */
+/* P2-5 社区扩展：收藏 / 合集 / 历史 / 关注 / 学习 / 评价 / 投票 / 表情 / 楼中楼     */
+/* ============================================================================ */
+
+fn opt_viewer_id(actor: &Option<ForumActor>) -> Option<i64> {
+    actor.as_ref().map(|a| a.forum_user.id)
+}
+
+pub(super) async fn handle_forum_bookmark_toggle(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(discussion_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid discussion id");
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.toggle_bookmark(actor.forum_user.id, discussion_id).await {
+        Ok(bookmarked) => Json(serde_json::json!({ "ok": true, "bookmarked": bookmarked })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_bookmarks(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, false).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let page = params.get("page").and_then(|v| v.parse::<i64>().ok()).unwrap_or(1);
+    let limit = params.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(50);
+    let store = state.forum_store(&host_of(&headers));
+    match store.list_bookmarks(actor.forum_user.id, page, limit).await {
+        Ok((items, total)) => Json(serde_json::json!({ "ok": true, "items": items, "total": total })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_history(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, false).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.list_history(actor.forum_user.id, 100).await {
+        Ok(items) => Json(serde_json::json!({ "ok": true, "items": items, "total": items.len() })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_history_clear(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.clear_history(actor.forum_user.id).await {
+        Ok(()) => Json(serde_json::json!({ "ok": true })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_collections_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, false).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.list_collections(actor.forum_user.id, Some(actor.forum_user.id)).await {
+        Ok(items) => Json(serde_json::json!({ "ok": true, "items": items, "total": items.len() })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_user_collections(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let Ok(owner_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid user id");
+    };
+    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let store = state.forum_store(&host_of(&headers));
+    match store.list_collections(owner_id, opt_viewer_id(&actor)).await {
+        Ok(items) => Json(serde_json::json!({ "ok": true, "items": items, "total": items.len() })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_collection_create(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let store = state.forum_store(&host_of(&headers));
+    let is_public = body.get("is_public").and_then(|v| v.as_bool()).unwrap_or(false);
+    match store
+        .create_collection(
+            actor.forum_user.id,
+            body_str(&body, "title"),
+            body_str(&body, "description"),
+            is_public,
+            body_str(&body, "kind"),
+        )
+        .await
+    {
+        Ok(c) => Json(serde_json::json!({ "ok": true, "collection": c })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_collection_get(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let Ok(collection_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid collection id");
+    };
+    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let store = state.forum_store(&host_of(&headers));
+    match store.collection_detail(opt_viewer_id(&actor), collection_id).await {
+        Ok(c) => Json(serde_json::json!({ "ok": true, "collection": c })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_collection_update(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(collection_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid collection id");
+    };
+    let is_public = body.get("is_public").and_then(|v| v.as_bool()).unwrap_or(false);
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .update_collection(
+            actor.forum_user.id,
+            collection_id,
+            body_str(&body, "title"),
+            body_str(&body, "description"),
+            is_public,
+        )
+        .await
+    {
+        Ok(c) => Json(serde_json::json!({ "ok": true, "collection": c })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_collection_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(collection_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid collection id");
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.delete_collection(actor.forum_user.id, collection_id).await {
+        Ok(()) => Json(serde_json::json!({ "ok": true })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_collection_add_item(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(collection_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid collection id");
+    };
+    let Some(discussion_id) = body_i64(&body, "discussion_id") else {
+        return json_error(StatusCode::BAD_REQUEST, "缺少 discussion_id");
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .add_collection_item(
+            actor.forum_user.id,
+            collection_id,
+            discussion_id,
+            body_str(&body, "note"),
+        )
+        .await
+    {
+        Ok(c) => Json(serde_json::json!({ "ok": true, "collection": c })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_collection_remove_item(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((raw_cid, raw_did)): Path<(String, String)>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let (Ok(cid), Ok(did)) = (raw_cid.parse::<i64>(), raw_did.parse::<i64>()) else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid id");
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.remove_collection_item(actor.forum_user.id, cid, did).await {
+        Ok(c) => Json(serde_json::json!({ "ok": true, "collection": c })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_user_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let Ok(target_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid user id");
+    };
+    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let store = state.forum_store(&host_of(&headers));
+    match store.user_profile(opt_viewer_id(&actor), target_id).await {
+        Ok(p) => Json(serde_json::json!({ "ok": true, "profile": p })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_user_connections(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    Query(params): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    let Ok(target_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid user id");
+    };
+    let kind = params.get("type").map(String::as_str).unwrap_or("followers");
+    let store = state.forum_store(&host_of(&headers));
+    match store.user_connections(target_id, kind).await {
+        Ok(items) => Json(serde_json::json!({ "ok": true, "items": items, "total": items.len() })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_user_follow(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(target_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid user id");
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.toggle_follow(actor.forum_user.id, target_id).await {
+        Ok((following, followers)) => {
+            Json(serde_json::json!({ "ok": true, "following": following, "followers": followers })).into_response()
+        }
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_tag_follow(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(tag_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid tag id");
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.toggle_tag_follow(actor.forum_user.id, tag_id).await {
+        Ok((following, followers)) => {
+            Json(serde_json::json!({ "ok": true, "following": following, "followers": followers })).into_response()
+        }
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_my_tag_follows(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, false).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let store = state.forum_store(&host_of(&headers));
+    let ids = store.user_followed_tag_ids(actor.forum_user.id).await.unwrap_or_default();
+    Json(serde_json::json!({ "ok": true, "tag_ids": ids })).into_response()
+}
+
+pub(super) async fn handle_forum_learn_tutorials(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .learn_tutorials(
+            opt_viewer_id(&actor),
+            params.get("cat").map(String::as_str),
+            params.get("q").map(String::as_str),
+        )
+        .await
+    {
+        Ok(items) => Json(serde_json::json!({ "ok": true, "items": items, "total": items.len() })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_learn_tutorial(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let Ok(id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid tutorial id");
+    };
+    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let store = state.forum_store(&host_of(&headers));
+    match store.learn_tutorial(opt_viewer_id(&actor), id).await {
+        Ok(t) => Json(serde_json::json!({ "ok": true, "tutorial": t })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_learn_progress(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid tutorial id");
+    };
+    let steps: Vec<i64> = body
+        .get("steps_done")
+        .and_then(|v| v.as_array())
+        .map(|arr| arr.iter().filter_map(|v| v.as_i64()).collect())
+        .unwrap_or_default();
+    let store = state.forum_store(&host_of(&headers));
+    match store.save_learn_progress(actor.forum_user.id, id, &steps).await {
+        Ok(p) => Json(serde_json::json!({ "ok": true, "progress": p })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_review_subjects(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .review_subjects(
+            params.get("type").map(String::as_str),
+            params.get("q").map(String::as_str),
+            params.get("sort").map(String::as_str),
+        )
+        .await
+    {
+        Ok(items) => Json(serde_json::json!({ "ok": true, "items": items, "total": items.len() })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_review_subject(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(key): Path<String>,
+) -> axum::response::Response {
+    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let store = state.forum_store(&host_of(&headers));
+    match store.review_subject_detail(opt_viewer_id(&actor), &key).await {
+        Ok(detail) => Json(serde_json::json!({
+            "ok": true,
+            "subject": detail.subject,
+            "ratings": detail.ratings,
+            "my_rating": detail.my_rating,
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_review_rate(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(key): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Some(overall) = body_i64(&body, "overall") else {
+        return json_error(StatusCode::BAD_REQUEST, "请选择总评分数（1-10）");
+    };
+    let mut scores: HashMap<String, i64> = HashMap::new();
+    if let Some(obj) = body.get("scores").and_then(|v| v.as_object()) {
+        for (k, v) in obj {
+            if let Some(n) = v.as_i64() {
+                scores.insert(k.clone(), n);
+            }
+        }
+    }
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .save_review_rating(
+            actor.forum_user.id,
+            &key,
+            overall,
+            &scores,
+            body_str(&body, "content"),
+            body_str(&body, "region"),
+            body_str(&body, "age_band"),
+            body_str(&body, "gender"),
+        )
+        .await
+    {
+        Ok(detail) => Json(serde_json::json!({
+            "ok": true,
+            "subject": detail.subject,
+            "ratings": detail.ratings,
+            "my_rating": detail.my_rating,
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_shop_reviews(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    let Some(product_id) = params.get("product_id").and_then(|v| v.parse::<i64>().ok()) else {
+        return json_error(StatusCode::BAD_REQUEST, "缺少 product_id");
+    };
+    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let store = state.forum_store(&host_of(&headers));
+    match store.shop_reviews(product_id, opt_viewer_id(&actor)).await {
+        Ok(summary) => Json(serde_json::json!({
+            "ok": true,
+            "items": summary.items,
+            "total": summary.total,
+            "avg": summary.avg,
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_shop_review_create(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Some(order_id) = body_i64(&body, "order_id") else {
+        return json_error(StatusCode::BAD_REQUEST, "缺少 order_id");
+    };
+    let Some(product_id) = body_i64(&body, "product_id") else {
+        return json_error(StatusCode::BAD_REQUEST, "缺少 product_id");
+    };
+    let Some(rating) = body_i64(&body, "rating") else {
+        return json_error(StatusCode::BAD_REQUEST, "请选择 1-5 星评分");
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .save_shop_review(actor.forum_user.id, order_id, product_id, rating, body_str(&body, "content"))
+        .await
+    {
+        Ok(review) => Json(serde_json::json!({ "ok": true, "review": review })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_poll_create(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let options: Vec<String> = body
+        .get("options")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let store = state.forum_store(&host_of(&headers));
+    match store.create_poll(actor.forum_user.id, body_str(&body, "question"), &options).await {
+        Ok(poll) => Json(serde_json::json!({ "ok": true, "poll": poll })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_poll_get(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let Ok(poll_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid poll id");
+    };
+    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let store = state.forum_store(&host_of(&headers));
+    match store.get_poll(opt_viewer_id(&actor), poll_id).await {
+        Ok(poll) => Json(serde_json::json!({ "ok": true, "poll": poll })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_poll_vote(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(poll_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid poll id");
+    };
+    let Some(option) = body_i64(&body, "option").or_else(|| body_i64(&body, "option_idx")) else {
+        return json_error(StatusCode::BAD_REQUEST, "缺少选项");
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.vote_poll(actor.forum_user.id, poll_id, option).await {
+        Ok(poll) => Json(serde_json::json!({ "ok": true, "poll": poll })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_emojis_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, false).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.list_chat_emojis(actor.forum_user.id).await {
+        Ok(items) => Json(serde_json::json!({ "ok": true, "items": items, "total": items.len() })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_emoji_upload(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    mut multipart: axum::extract::Multipart,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let mut name = String::new();
+    let mut bytes: Option<Vec<u8>> = None;
+    loop {
+        match multipart.next_field().await {
+            Ok(Some(field)) => {
+                let field_name = field.name().unwrap_or("").to_string();
+                let file_name = field.file_name().map(|s| s.to_string());
+                if field_name == "name" {
+                    if let Ok(txt) = field.text().await {
+                        name = txt.trim().to_string();
+                    }
+                    continue;
+                }
+                if file_name.is_none() && field_name != "file" {
+                    continue;
+                }
+                match field.bytes().await {
+                    Ok(data) => {
+                        if data.len() > crate::forum::social::MAX_EMOJI_BYTES {
+                            return json_error(StatusCode::PAYLOAD_TOO_LARGE, "表情图片不能超过 1MB");
+                        }
+                        if name.is_empty() && file_name.is_some() {
+                            let fname = file_name.unwrap_or_default();
+                            let stem = std::path::Path::new(&fname)
+                                .file_stem()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or("表情");
+                            name = stem.chars().take(32).collect();
+                        }
+                        bytes = Some(data.to_vec());
+                        break;
+                    }
+                    Err(_) => return json_error(StatusCode::BAD_REQUEST, "表情上传失败：文件过大或内容不完整"),
+                }
+            }
+            Ok(None) => break,
+            Err(_) => return json_error(StatusCode::BAD_REQUEST, "上传内容解析失败"),
+        }
+    }
+    let Some(data) = bytes else {
+        return json_error(StatusCode::BAD_REQUEST, "请选择要上传的表情图片");
+    };
+    let (ext, hash) = match crate::forum::social::validate_emoji_image(&data) {
+        Ok(v) => v,
+        Err(msg) => return json_error(StatusCode::BAD_REQUEST, msg),
+    };
+    let dir = state.forum_emojis_dir(&host_of(&headers));
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("表情目录创建失败: {e}"));
+    }
+    let path = dir.join(format!("{hash}.{ext}"));
+    if !path.exists() {
+        if let Err(e) = std::fs::write(&path, &data) {
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("表情写入失败: {e}"));
+        }
+    }
+    let store = state.forum_store(&host_of(&headers));
+    let emoji_name = if name.trim().is_empty() { "表情".to_string() } else { name };
+    match store.add_chat_emoji(actor.forum_user.id, &emoji_name, &hash, ext).await {
+        Ok(emoji) => Json(serde_json::json!({ "ok": true, "emoji": emoji })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_emoji_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(emoji_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid emoji id");
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.delete_chat_emoji(actor.forum_user.id, emoji_id).await {
+        Ok(file_to_remove) => {
+            if let Some(file) = file_to_remove {
+                let dir = state.forum_emojis_dir(&host_of(&headers));
+                let _ = std::fs::remove_file(dir.join(file));
+            }
+            Json(serde_json::json!({ "ok": true })).into_response()
+        }
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_emoji_file(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(path): Path<String>,
+) -> axum::response::Response {
+    if path.is_empty()
+        || path.contains('/')
+        || path.contains('\\')
+        || path.contains("..")
+        || !path
+            .rsplit_once('.')
+            .map(|(h, ext)| {
+                h.len() == 64
+                    && h.chars().all(|c| c.is_ascii_hexdigit())
+                    && matches!(ext, "png" | "jpg" | "gif" | "webp")
+            })
+            .unwrap_or(false)
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let base = state.forum_emojis_dir(&host_of(&headers));
+    let base_str = base.to_string_lossy().into_owned();
+    let Some(file_path) = crate::fs_util::safe_join(&base_str, &path) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    if let Ok(content) = tokio::fs::read(&file_path).await {
+        let mime = mime_guess::from_path(&file_path).first_or_octet_stream();
+        return axum::response::Response::builder()
+            .header(header::CONTENT_TYPE, mime.as_ref())
+            .header(axum::http::header::CACHE_CONTROL, "public, max-age=31536000, immutable")
+            .header(axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .body(axum::body::Body::from(content))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
+    StatusCode::NOT_FOUND.into_response()
+}
+
+pub(super) async fn handle_forum_honors(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let store = state.forum_store(&host_of(&headers));
+    let badges = store.badge_catalog().await.unwrap_or_default();
+    let levels = store.legacy_levels().await.unwrap_or_default();
+    Json(serde_json::json!({ "ok": true, "badges": badges, "legacy_levels": levels })).into_response()
 }

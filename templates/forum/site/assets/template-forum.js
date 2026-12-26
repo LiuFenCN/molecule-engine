@@ -55,6 +55,8 @@
     shopSettings: null,
     shopCart: {},
     adminOrderStatus: '',
+    replyTarget: null,
+    emojiCache: null,
   };
 
   const decorState = { loaded: false, promise: null, items: [], map: {} };
@@ -308,6 +310,10 @@
       else if (key === 'quests') active = location.pathname === '/quests';
       else if (key === 'dress') active = location.pathname === '/dress';
       else if (key === 'shop') active = /^\/shop\/?$/.test(location.pathname);
+      else if (key === 'orders') active = /^\/orders\/?$/.test(location.pathname);
+      else if (key === 'favorites') active = /^\/favorites\/?$/.test(location.pathname);
+      else if (key === 'learn') active = /^\/learn(?:\/|$)/.test(location.pathname);
+      else if (key === 'reviews') active = /^\/reviews(?:\/|$)/.test(location.pathname);
       if (active) node.classList.add('pill-active');
       else if (node.classList.contains('pill')) node.classList.remove('pill-active');
     });
@@ -1158,6 +1164,49 @@
     form.appendChild(makeField('发布到版块（必选 1–5 个）', picker.node));
     const contentArea = makeTextarea('content', '写下正文… 支持 Markdown：**加粗**、列表、链接、代码块', '', 10);
     form.appendChild(makeField('正文', contentArea, 'Markdown 语法；原始 HTML 不会被执行'));
+
+    // P2-5：在正文里插入内嵌投票 [poll=ID]
+    const pollTools = el('div', 'composer-tools');
+    const pollToggle = el('button', 'btn btn-ghost btn-sm', '📊 插入投票');
+    pollToggle.type = 'button';
+    pollTools.appendChild(pollToggle);
+    pollTools.appendChild(el('span', 'muted small', '创建后可插入正文，读者直接点选项投票'));
+    form.appendChild(pollTools);
+    const pollBuilder = el('div', 'poll-builder');
+    pollBuilder.hidden = true;
+    const pollQ = makeInput('poll_question', 'text', '投票题目，例如：你最想先看哪篇教程？');
+    pollBuilder.appendChild(makeField('投票题目', pollQ));
+    const pollOpts = makeTextarea('poll_options', '每行一个选项（2-20 个）', '', 4);
+    pollBuilder.appendChild(makeField('选项', pollOpts));
+    const pollBuildRow = el('div', 'form-actions');
+    const pollCreateBtn = el('button', 'btn btn-primary btn-sm', '创建并插入正文');
+    pollCreateBtn.type = 'button';
+    pollBuildRow.appendChild(pollCreateBtn);
+    pollBuilder.appendChild(pollBuildRow);
+    form.appendChild(pollBuilder);
+    pollToggle.addEventListener('click', function () { pollBuilder.hidden = !pollBuilder.hidden; });
+    pollCreateBtn.addEventListener('click', async function () {
+      const question = pollQ.value.trim();
+      const options = pollOpts.value.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+      if (!question) { showToast('请填写投票题目', true); return; }
+      if (options.length < 2 || options.length > 20) { showToast('投票需要 2-20 个选项', true); return; }
+      pollCreateBtn.disabled = true;
+      pollCreateBtn.textContent = '创建中…';
+      try {
+        const res = await apiRequest('POST', '/api/forum/polls', { question: question, options: options });
+        const marker = '\n\n[poll=' + res.poll.id + ']\n\n';
+        contentArea.value = (contentArea.value || '').replace(/\s*$/, '') + marker;
+        pollBuilder.hidden = true;
+        pollQ.value = '';
+        pollOpts.value = '';
+        showToast('投票已插入正文（#' + res.poll.id + '）');
+      } catch (e) {
+        showToast(e.message || '创建投票失败', true);
+      }
+      pollCreateBtn.disabled = false;
+      pollCreateBtn.textContent = '创建并插入正文';
+    });
+
     const submit = modalFormButtons(form, '发布话题');
 
     form.addEventListener('submit', async function (ev) {
@@ -1290,7 +1339,10 @@
     title.href = '/d/' + d.id;
     card.appendChild(title);
 
-    if (d.excerpt) card.appendChild(el('p', 'feed-excerpt', d.excerpt));
+    if (d.excerpt) {
+      const ex = cleanExcerpt(d.excerpt);
+      if (ex) card.appendChild(el('p', 'feed-excerpt', ex));
+    }
 
     const footer = el('div', 'feed-footer');
     footer.appendChild(el('span', 'metric', '💬 ' + compactNumber(d.comment_count || 0) + ' 回复'));
@@ -1582,14 +1634,20 @@
     const d = (state.currentDetail && state.currentDetail.discussion) || {};
     const card = el('article', 'card post-card');
     if (p.is_first) card.classList.add('post-first');
+    if (p.id) card.id = 'post-' + p.id;
     const head = el('div', 'post-head');
     head.appendChild(makeAvatar(p.user, 'avatar-sm'));
     const author = el('div', 'post-author');
     const name = (p.user && (p.user.display_name || p.user.username)) || '匿名同好';
-    const nameEl = el('strong', '', name);
+    const nameEl = el('strong', 'author-link', name);
+    if (p.user && p.user.id) {
+      nameEl.title = '查看资料卡';
+      nameEl.addEventListener('click', function () { openUserProfileModal(p.user.id); });
+    }
     const nc = nameCardDeco(p.user);
     if (nc) nameEl.appendChild(el('span', 'name-card-deco', ' ' + nc));
     author.appendChild(nameEl);
+    appendIdentityChips(author, p.user);
     const sub = [];
     if (p.user && p.user.username) sub.push('@' + p.user.username);
     if (p.user && p.user.level > 0) sub.push('Lv.' + p.user.level);
@@ -1597,6 +1655,15 @@
     const subEl = el('span', '', sub.join(' · '));
     subEl.title = formatFull(p.created_at);
     author.appendChild(subEl);
+    if (p.reply_to_post_id) {
+      const ref = el('span', 'reply-ref', '↪ 回复 #' + (p.reply_to_number || '?') + ' ' + (p.reply_to_author || '同好'));
+      ref.title = '点击查看被回复的楼层';
+      ref.addEventListener('click', function () {
+        const target = document.getElementById('post-' + p.reply_to_post_id);
+        if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+      author.appendChild(ref);
+    }
     head.appendChild(author);
     const isOp = p.is_first || p.number === 1 || (topicAuthorId && p.user && p.user.id === topicAuthorId);
     const floor = el('span', 'floor-badge' + (isOp ? ' op' : ''), isOp ? ('#' + (p.number || 1) + ' · 楼主') : ('#' + (p.number || index + 1)));
@@ -1614,6 +1681,7 @@
           a.rel = 'noopener noreferrer nofollow';
         }
       });
+      hydratePostContent(body);
     } else {
       body.appendChild(el('p', 'muted', '（这层楼没有可显示的正文）'));
     }
@@ -1640,6 +1708,14 @@
     const showReport = isAuthed() && !owner;
     if (canEdit || canDelete || showReport) {
       const actions = el('div', 'post-actions');
+      if (isAuthed() && (!locked || mod)) {
+        const replyBtn = el('button', 'btn-mini', '回复');
+        replyBtn.type = 'button';
+        replyBtn.addEventListener('click', function () {
+          setReplyTarget({ postId: p.id, number: p.number || (index + 1), author: name });
+        });
+        actions.appendChild(replyBtn);
+      }
       if (canEdit) {
         const editBtn = el('button', 'btn-mini', '编辑');
         editBtn.type = 'button';
@@ -1791,8 +1867,135 @@
     const err = el('div', 'form-error');
     err.hidden = true;
     form.appendChild(err);
+    const targetBar = el('div', 'reply-target');
+    targetBar.hidden = true;
+    function syncTargetBar() {
+      clear(targetBar);
+      const t = state.replyTarget;
+      if (!t) { targetBar.hidden = true; return; }
+      targetBar.hidden = false;
+      targetBar.appendChild(el('span', 'reply-target-text', '↪ 回复 #' + t.number + ' ' + t.author));
+      const clearBtn = el('button', 'btn-mini', '取消回复');
+      clearBtn.type = 'button';
+      clearBtn.addEventListener('click', function () {
+        state.replyTarget = null;
+        syncTargetBar();
+      });
+      targetBar.appendChild(clearBtn);
+    }
+    syncTargetBar();
+    form.appendChild(targetBar);
     const area = makeTextarea('content', '写下你的回复… 支持 Markdown', '', 5);
     form.appendChild(area);
+
+    // P2-5：自定义表情库 + 快捷表情
+    const emojiTools = el('div', 'composer-tools');
+    const emojiToggle = el('button', 'btn btn-ghost btn-sm', '😊 表情');
+    emojiToggle.type = 'button';
+    emojiTools.appendChild(emojiToggle);
+    emojiTools.appendChild(el('span', 'muted small', '支持自定义表情图片，插入为 Markdown 图片'));
+    form.appendChild(emojiTools);
+    const emojiPanel = el('div', 'emoji-panel');
+    emojiPanel.hidden = true;
+    form.appendChild(emojiPanel);
+    function insertAtCursor(text) {
+      const start = typeof area.selectionStart === 'number' ? area.selectionStart : area.value.length;
+      const end = typeof area.selectionEnd === 'number' ? area.selectionEnd : area.value.length;
+      area.value = area.value.slice(0, start) + text + area.value.slice(end);
+      const pos = start + text.length;
+      try { area.setSelectionRange(pos, pos); } catch (e) { /* noop */ }
+      area.focus();
+    }
+    const DEFAULT_EMOJIS = ['😀', '😂', '🥹', '😎', '🤔', '😭', '😡', '👍', '👏', '❤️', '🔥', '🎉', '🐱', '✨', '💡', '🙏'];
+    function renderEmojiPanel() {
+      clear(emojiPanel);
+      const quick = el('div', 'emoji-grid');
+      DEFAULT_EMOJIS.forEach(function (ch) {
+        const b = el('button', 'emoji-btn', ch);
+        b.type = 'button';
+        b.addEventListener('click', function () { insertAtCursor(ch); });
+        quick.appendChild(b);
+      });
+      emojiPanel.appendChild(quick);
+      const customHead = el('div', 'emoji-custom-head');
+      customHead.appendChild(el('span', 'muted small', '我的自定义表情'));
+      const uploadLabel = el('label', 'btn btn-ghost btn-sm emoji-upload-btn', '＋ 上传表情');
+      const uploadInput = document.createElement('input');
+      uploadInput.type = 'file';
+      uploadInput.accept = 'image/png,image/jpeg,image/gif,image/webp';
+      uploadInput.hidden = true;
+      uploadLabel.appendChild(uploadInput);
+      uploadInput.addEventListener('change', async function () {
+        const file = uploadInput.files && uploadInput.files[0];
+        if (!file) return;
+        if (file.size > 1024 * 1024) { showToast('表情图片不能超过 1MB', true); uploadInput.value = ''; return; }
+        try {
+          const em = await uploadEmojiFile(file);
+          insertAtCursor('![' + (em.name || '表情').replace(/[\[\]]/g, '') + '](' + em.url + ')');
+          showToast('表情已插入');
+          await loadEmojiPanelCustom();
+        } catch (e) { showToast(e.message || '上传表情失败', true); }
+        uploadInput.value = '';
+      });
+      customHead.appendChild(uploadLabel);
+      emojiPanel.appendChild(customHead);
+      const customGrid = el('div', 'emoji-grid emoji-custom-grid');
+      emojiPanel.appendChild(customGrid);
+      loadEmojiPanelCustom(customGrid);
+    }
+    let emojisLoaded = false;
+    async function loadEmojiPanelCustom(grid) {
+      const target = grid || emojiPanel.querySelector('.emoji-custom-grid');
+      if (!target) return;
+      if (!emojisLoaded || !state.emojiCache) {
+        try {
+          const res = await api('/api/forum/me/emojis');
+          state.emojiCache = res.items || [];
+          emojisLoaded = true;
+        } catch (e) { state.emojiCache = []; }
+      }
+      const items = state.emojiCache || [];
+      if (!items.length) {
+        clear(target);
+        target.appendChild(el('span', 'muted small', '还没有自定义表情，点右上角上传一张（PNG/JPG/GIF/WebP，≤1MB）'));
+        return;
+      }
+      clear(target);
+      items.forEach(function (em) {
+        const wrap = el('span', 'emoji-custom-item');
+        const b = el('button', 'emoji-btn emoji-img-btn');
+        b.type = 'button';
+        b.title = em.name || '表情';
+        const img = document.createElement('img');
+        img.src = em.url;
+        img.alt = em.name || '表情';
+        img.loading = 'lazy';
+        b.appendChild(img);
+        b.addEventListener('click', function () {
+          const alt = String(em.name || '表情').replace(/[\[\]]/g, '');
+          insertAtCursor('![' + alt + '](' + em.url + ')');
+        });
+        wrap.appendChild(b);
+        const del = el('button', 'emoji-del-btn', '×');
+        del.type = 'button';
+        del.title = '删除这个表情';
+        del.addEventListener('click', async function () {
+          try {
+            await apiRequest('DELETE', '/api/forum/me/emojis/' + em.id);
+            state.emojiCache = (state.emojiCache || []).filter(function (x) { return x.id !== em.id; });
+            loadEmojiPanelCustom();
+            showToast('表情已删除');
+          } catch (e) { showToast(e.message || '删除失败', true); }
+        });
+        wrap.appendChild(del);
+        target.appendChild(wrap);
+      });
+    }
+    emojiToggle.addEventListener('click', function () {
+      emojiPanel.hidden = !emojiPanel.hidden;
+      if (!emojiPanel.hidden) renderEmojiPanel();
+    });
+
     const row = el('div', 'form-actions');
     if (d.is_locked && mod) row.appendChild(el('span', 'muted small', '话题已锁定，版主仍可回复'));
     const submit = el('button', 'btn btn-primary btn-sm', '发表回复');
@@ -1807,8 +2010,11 @@
       submit.disabled = true;
       submit.textContent = '发送中…';
       try {
-        const res = await apiRequest('POST', '/api/forum/discussions/' + d.id + '/replies', { content: content });
+        const payload = { content: content };
+        if (state.replyTarget && state.replyTarget.postId) payload.parent_post_id = state.replyTarget.postId;
+        const res = await apiRequest('POST', '/api/forum/discussions/' + d.id + '/replies', payload);
         showToast('回复已发布（#' + res.number + ' 楼）');
+        state.replyTarget = null;
         await loadDetail(d.id);
         const cards = postListEl.querySelectorAll('.post-card');
         if (cards.length) {
@@ -1828,6 +2034,7 @@
   async function loadDetail(id) {
     state.currentDetailId = String(id);
     state.economyPage = '';
+    state.replyTarget = null;
     homeView.hidden = true;
     detailView.hidden = false;
     if (economyView) economyView.hidden = true;
@@ -1877,10 +2084,14 @@
 
       const meta = el('div', 'topic-meta');
       meta.appendChild(makeAvatar(d.user, 'avatar-sm'));
-      const metaAuthor = el('span', 'author', (d.user && (d.user.display_name || d.user.username)) || '匿名同好');
+      const metaAuthor = el('span', 'author author-link', (d.user && (d.user.display_name || d.user.username)) || '匿名同好');
+      metaAuthor.title = '查看资料卡';
+      if (d.user && d.user.id) metaAuthor.addEventListener('click', function () { openUserProfileModal(d.user.id); });
       const topicNc = nameCardDeco(d.user);
       if (topicNc) metaAuthor.appendChild(el('span', 'name-card-deco', ' ' + topicNc));
       meta.appendChild(metaAuthor);
+      appendIdentityChips(meta, d.user);
+      if (d.user && d.user.id) meta.appendChild(createFollowButton(d.user.id));
       meta.appendChild(timeEl(d.created_at, '发布于 '));
       if (d.comment_count) meta.appendChild(el('span', '', '· ' + d.comment_count + ' 条回复'));
       const topicVoteBtn = el('button', 'vote-btn' + (d.voted ? ' is-voted' : ''), (d.voted ? '♥ 已赞 ' : '♡ 赞 ') + (Number(d.votes) || 0));
@@ -1888,13 +2099,32 @@
       topicVoteBtn.setAttribute('aria-pressed', d.voted ? 'true' : 'false');
       topicVoteBtn.addEventListener('click', function () { toggleDiscussionVote(d.id, topicVoteBtn); });
       meta.appendChild(topicVoteBtn);
+      const bmBtn = el('button', 'vote-btn bookmark-btn' + (data.bookmarked ? ' is-voted' : ''), data.bookmarked ? '★ 已收藏' : '☆ 收藏');
+      bmBtn.type = 'button';
+      bmBtn.dataset.bookmarked = data.bookmarked ? '1' : '0';
+      bmBtn.addEventListener('click', async function () {
+        if (!isAuthed()) { showToast('登录后才能收藏话题', true); openAuthModal('login'); return; }
+        bmBtn.disabled = true;
+        try {
+          const res = await apiRequest('POST', '/api/forum/discussions/' + d.id + '/bookmark', {});
+          bmBtn.dataset.bookmarked = res.bookmarked ? '1' : '0';
+          bmBtn.textContent = res.bookmarked ? '★ 已收藏' : '☆ 收藏';
+          bmBtn.classList.toggle('is-voted', !!res.bookmarked);
+          showToast(res.bookmarked ? '已收藏，可在「收藏」中查看' : '已取消收藏');
+        } catch (e2) { showToast(e2.message || '操作失败', true); }
+        bmBtn.disabled = false;
+      });
+      meta.appendChild(bmBtn);
       topicCardEl.appendChild(meta);
       const tipBox = el('div', 'tip-bar');
       tipBox.hidden = true;
       topicCardEl.appendChild(tipBox);
       loadTipsInto(tipBox, d);
 
-      if (d.excerpt) topicCardEl.appendChild(el('p', 'topic-excerpt', d.excerpt));
+      if (d.excerpt) {
+        const ex = cleanExcerpt(d.excerpt);
+        if (ex) topicCardEl.appendChild(el('p', 'topic-excerpt', ex));
+      }
 
       clear(postListEl);
       if (!posts.length) {
@@ -2042,6 +2272,9 @@
     if (kind === 'shop') return renderShopPage(false);
     if (kind === 'orders') return renderOrdersPage();
     if (kind === 'admin-orders') return renderAdminOrdersPage();
+    if (kind === 'favorites') return renderFavoritesPage();
+    if (kind === 'learn') return renderLearnPage();
+    if (kind === 'reviews') return renderReviewsPage();
     return renderQuestsPage();
   }
 
@@ -2468,6 +2701,10 @@
     body.appendChild(metaRow);
     body.appendChild(el('h3', 'product-name', p.name || '未命名商品'));
     if (p.author) body.appendChild(el('div', 'product-author', '作者：' + p.author));
+    const ratingBtn = el('button', 'product-rating' + (Number(p.rating_count) > 0 ? ' has-rating' : ''), Number(p.rating_count) > 0 ? ('★ ' + Number(p.rating_avg || 0).toFixed(1) + ' · ' + p.rating_count + ' 条评价') : '☆ 暂无评价');
+    ratingBtn.type = 'button';
+    ratingBtn.addEventListener('click', function () { openShopReviewsModal(p); });
+    body.appendChild(ratingBtn);
     if (p.description) body.appendChild(el('p', 'product-desc', p.description));
     if ((p.features || []).length) {
       const feat = el('div', 'product-features');
@@ -2789,6 +3026,15 @@
         row.appendChild(el('span', 'order-item-name', it.name_snapshot || ('商品 #' + it.product_id)));
         row.appendChild(el('span', 'muted small', formatPrice(it.price_snapshot) + ' × ' + it.qty));
         row.appendChild(el('strong', '', formatPrice((Number(it.price_snapshot) || 0) * (Number(it.qty) || 1))));
+        if (o.status === 'paid' || o.status === 'shipped') {
+          const rvBtn = el('button', 'btn-mini order-review-btn', it.reviewed ? '查看评价' : '评价商品');
+          rvBtn.type = 'button';
+          rvBtn.addEventListener('click', function () {
+            if (it.reviewed) openShopReviewsModal({ id: it.product_id, name: it.name_snapshot });
+            else openShopReviewForm(o, it);
+          });
+          row.appendChild(rvBtn);
+        }
         itemList.appendChild(row);
       });
       card.appendChild(itemList);
@@ -3118,6 +3364,1250 @@
     return found;
   }
 
+  /* ============================================================================ */
+/* P2-5 社区扩展前端：资料卡 / 徽章 / 投票 / 表情 / 学习 / 评价 / 收藏合集 / 商品评价 */
+/* ============================================================================ */
+
+  const REVIEW_TYPE_CONFIG = {
+    game: {
+      label: '游戏', icon: '🎮', desc: '单机、网游、独立游戏，值不值得买、值不值得玩',
+      dimensions: { gameplay: '玩法', graphics: '画面', story: '剧情', audio: '音乐音效', optimize: '优化', value: '性价比' },
+    },
+    movie: {
+      label: '影视 / 番剧', icon: '🎬', desc: '电影、剧集、动画，看完值不值回票价',
+      dimensions: { story: '剧情', acting: '表演', visual: '视听', pacing: '节奏' },
+    },
+    company: {
+      label: '企业 / 雇主', icon: '🏢', desc: '真实经历分享，只写事实不写定性结论',
+      dimensions: { salary: '薪资', workload: '加班强度', management: '管理', growth: '成长空间' },
+    },
+    hardware: {
+      label: '数码硬件', icon: '🖥️', desc: 'CPU、显卡、键鼠外设、装机配件',
+      dimensions: { performance: '性能', quality: '做工', thermals: '散热噪音', value: '性价比', service: '售后' },
+    },
+    software: {
+      label: '软件 / 工具', icon: '🧩', desc: '生产力软件、开发插件、AI 工具',
+      dimensions: { features: '功能', stability: '稳定性', usability: '易用性', support: '服务支持', value: '性价比' },
+    },
+    course: {
+      label: '教程 / 课程', icon: '🎓', desc: '网课、书籍、学习路线，学完有没有用',
+      dimensions: { content: '内容质量', clarity: '讲解清晰度', depth: '深度', practice: '实操性' },
+    },
+  };
+  const REVIEW_TYPE_KEYS = Object.keys(REVIEW_TYPE_CONFIG);
+
+  function appendIdentityChips(container, user) {
+    if (!container || !user) return;
+    const row = el('span', 'honor-row');
+    const lt = String(user.legacy_title || '').trim();
+    if (lt) {
+      const chip = el('span', 'honor-chip honor-legacy', '🏅 ' + lt);
+      chip.title = '旧版社区资历称号（荣誉展示）';
+      row.appendChild(chip);
+    }
+    (user.badges || []).slice(0, 3).forEach(function (b) {
+      const chip = el('span', 'honor-chip', (b.icon || '🏅') + ' ' + (b.name || '荣誉'));
+      chip.title = b.description || '社区荣誉徽章';
+      if (b.color) chip.style.borderColor = b.color;
+      row.appendChild(chip);
+    });
+    if (row.childNodes.length) container.appendChild(row);
+  }
+
+  function createFollowButton(userId) {
+    const btn = el('button', 'follow-btn', '＋ 关注');
+    btn.type = 'button';
+    btn.dataset.following = '0';
+    btn.dataset.userId = String(userId || '');
+    const meId = currentForumUserId();
+    if (meId && meId === Number(userId)) {
+      btn.hidden = true;
+      return btn;
+    }
+    function paint(following) {
+      btn.dataset.following = following ? '1' : '0';
+      btn.textContent = following ? '已关注' : '＋ 关注';
+      btn.classList.toggle('is-following', !!following);
+    }
+    if (isAuthed() && userId) {
+      api('/api/forum/users/' + userId).then(function (res) {
+        if (res && res.profile) paint(!!res.profile.is_following);
+      }).catch(function () { /* noop */ });
+    }
+    btn.addEventListener('click', async function (ev) {
+      ev.stopPropagation();
+      if (!isAuthed()) { showToast('登录后才能关注同好', true); openAuthModal('login'); return; }
+      btn.disabled = true;
+      try {
+        const res = await apiRequest('POST', '/api/forum/users/' + userId + '/follow', {});
+        paint(!!res.following);
+        showToast(res.following ? '已关注' : '已取消关注');
+        document.querySelectorAll('.follow-btn[data-user-id="' + userId + '"]').forEach(function (b) { if (b !== btn) paint(!!res.following); });
+      } catch (e) { showToast(e.message || '操作失败', true); }
+      btn.disabled = false;
+    });
+    return btn;
+  }
+
+  function cleanExcerpt(text) {
+    return String(text || '').replace(/\[poll=\d+\]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+function renderPlainText(container, text) {
+    // 追加到容器，不清空容器已有内容（标题、作者行、评分维度等）
+    const wrap = el('div', 'plain-prose');
+    String(text || '').split(/\n{2,}/).forEach(function (block) {
+      const p = el('p', '', block);
+      p.style.whiteSpace = 'pre-wrap';
+      wrap.appendChild(p);
+    });
+    container.appendChild(wrap);
+  }
+
+  async function openConnectionsModal(userId, type) {
+    openModal(type === 'followers' ? '关注者' : '关注中', el('div', 'state small', '正在加载…'));
+    try {
+      const res = await api('/api/forum/users/' + userId + '/connections?type=' + type);
+      const box = el('div', 'connection-list');
+      const items = res.items || [];
+      if (!items.length) {
+        box.appendChild(el('div', 'state small', type === 'followers' ? '还没有关注者' : '还没有关注任何人'));
+      }
+      items.forEach(function (u) {
+        const row = el('button', 'connection-row');
+        row.type = 'button';
+        row.appendChild(makeAvatar(u, 'avatar-sm'));
+        const info = el('span', 'connection-info');
+        info.appendChild(el('strong', '', u.display_name || u.username || '同好'));
+        info.appendChild(el('span', 'muted small', '@' + (u.username || '')));
+        appendIdentityChips(info, u);
+        row.appendChild(info);
+        row.addEventListener('click', function () { openUserProfileModal(u.id); });
+        box.appendChild(row);
+      });
+      openModal(type === 'followers' ? '关注者' : '关注中', box);
+    } catch (e) {
+      openModal('加载失败', el('div', 'state', e.message || '请稍后再试'));
+    }
+  }
+
+  async function openUserProfileModal(userId) {
+    if (!userId) return;
+    openModal('资料卡', el('div', 'state small', '正在加载…'));
+    try {
+      const [res, cols] = await Promise.all([
+        api('/api/forum/users/' + userId),
+        api('/api/forum/users/' + userId + '/collections').catch(function () { return { items: [] }; }),
+      ]);
+      const p = res.profile || {};
+      const u = p.user || {};
+      const card = el('div', 'profile-card');
+      const top = el('div', 'profile-top');
+      const av = makeAvatar(u, 'avatar-lg');
+      top.appendChild(av);
+      const info = el('div', 'profile-info');
+      const nameRow = el('div', 'profile-name-row');
+      nameRow.appendChild(el('strong', 'profile-name', u.display_name || u.username || '同好'));
+      nameRow.appendChild(el('span', 'muted small', '@' + (u.username || '')));
+      if (Number(u.level) > 0) nameRow.appendChild(el('span', 'level-pill', 'Lv.' + u.level));
+      info.appendChild(nameRow);
+      const honors = el('div', 'profile-honors');
+      appendIdentityChips(honors, u);
+      if (p.legacy_exp > 0) honors.appendChild(el('span', 'muted small', '旧版经验 ' + p.legacy_exp));
+      info.appendChild(honors);
+      top.appendChild(info);
+      card.appendChild(top);
+      if (u.bio) card.appendChild(el('p', 'profile-bio', u.bio));
+      const stats = el('div', 'profile-stats');
+      function stat(n, label, onClick) {
+        const node = el(onClick ? 'button' : 'div', 'profile-stat');
+        if (onClick) node.type = 'button';
+        node.appendChild(el('strong', '', String(Number(n) || 0)));
+        node.appendChild(el('span', '', label));
+        if (onClick) node.addEventListener('click', onClick);
+        stats.appendChild(node);
+      }
+      stat(p.topics, '话题');
+      stat(p.posts, '回复');
+      stat(p.likes_received, '获赞');
+      stat(p.followers, '关注者', function () { openConnectionsModal(userId, 'followers'); });
+      stat(p.following, '关注中', function () { openConnectionsModal(userId, 'following'); });
+      card.appendChild(stats);
+      const actions = el('div', 'profile-actions');
+      if (!p.is_self) actions.appendChild(createFollowButton(userId));
+      if (p.is_self) {
+        const fa = el('a', 'btn btn-ghost btn-sm', '我的收藏与合集');
+        fa.href = '/favorites'; fa.dataset.nav = 'favorites';
+        actions.appendChild(fa);
+      }
+      if (actions.childNodes.length) card.appendChild(actions);
+      const colList = (cols && cols.items) || [];
+      if (colList.length) {
+        const sec = el('div', 'profile-collections');
+        sec.appendChild(el('div', 'muted small', '公开合集'));
+        colList.slice(0, 6).forEach(function (c) {
+          const b = el('button', 'collection-mini');
+          b.type = 'button';
+          b.appendChild(el('strong', '', c.title || '未命名合集'));
+          b.appendChild(el('span', 'muted small', (c.item_count || 0) + ' 条'));
+          b.addEventListener('click', function () { openCollectionModal(c.id); });
+          sec.appendChild(b);
+        });
+        card.appendChild(sec);
+      }
+      openModal('资料卡', card);
+    } catch (e) {
+      openModal('资料卡', el('div', 'state', e.message || '用户资料加载失败'));
+    }
+  }
+
+  async function uploadEmojiFile(file, name) {
+    const fd = new FormData();
+    fd.append('file', file, file.name || 'emoji.png');
+    if (name) fd.append('name', name);
+    const headers = { Accept: 'application/json' };
+    const csrf = getCookie('csrf_token');
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+    const res = await fetch('/api/forum/me/emojis', { method: 'POST', headers: headers, body: fd, credentials: 'same-origin' });
+    const data = await res.json().catch(function () { return null; });
+    if (!res.ok || !data || data.ok !== true) throw new Error((data && data.error) || '上传表情失败');
+    return data.emoji;
+  }
+
+  /* ----- 正文内嵌投票 / 图片表情 ----- */
+  async function loadInlinePoll(slot, pollId) {
+    slot.textContent = '正在加载投票…';
+    try {
+      const res = await api('/api/forum/polls/' + pollId);
+      renderInlinePoll(slot, res.poll);
+    } catch (e) {
+      slot.textContent = '投票加载失败：' + (e.message || '');
+    }
+  }
+
+  function renderInlinePoll(slot, poll) {
+    clear(slot);
+    const box = el('div', 'inline-poll');
+    box.appendChild(el('div', 'inline-poll-q', '📊 ' + (poll.question || '投票')));
+    const list = el('div', 'inline-poll-options');
+    const total = Number(poll.total) || 0;
+    const my = poll.my_vote;
+    (poll.options || []).forEach(function (opt, idx) {
+      const count = Number((poll.counts || [])[idx]) || 0;
+      const pct = total > 0 ? Math.round((count * 100) / total) : 0;
+      const row = el('button', 'poll-option' + (my === idx ? ' is-mine' : ''));
+      row.type = 'button';
+      row.dataset.option = String(idx);
+      if (my !== null && my !== undefined) {
+        const fill = el('span', 'poll-bar-fill');
+        fill.style.width = pct + '%';
+        row.appendChild(fill);
+      }
+      row.appendChild(el('span', 'poll-option-label', opt));
+      if (my !== null && my !== undefined) row.appendChild(el('span', 'poll-option-count', count + ' 票 · ' + pct + '%'));
+      else row.appendChild(el('span', 'poll-option-count', '点击投票'));
+      row.addEventListener('click', async function () {
+        if (!isAuthed()) { showToast('登录后才能投票', true); openAuthModal('login'); return; }
+        try {
+          const res = await apiRequest('POST', '/api/forum/polls/' + poll.id + '/vote', { option: idx });
+          renderInlinePoll(slot, res.poll);
+          showToast('投票已记录');
+        } catch (e) { showToast(e.message || '投票失败', true); }
+      });
+      list.appendChild(row);
+    });
+    box.appendChild(list);
+    box.appendChild(el('div', 'inline-poll-foot muted small', total > 0 ? ('共 ' + total + ' 人参与' + (my !== null && my !== undefined ? ' · 可改投其他选项' : '')) : '还没有人投票'));
+    slot.appendChild(box);
+  }
+
+  function hydratePostContent(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('img[src*="/forum-emojis/"]').forEach(function (img) {
+      img.classList.add('inline-emoji-img');
+      img.loading = 'lazy';
+    });
+    // 把正文里的 [poll=ID] 文本节点替换成投票容器
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const matches = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node.nodeValue && /\[poll=\d+\]/.test(node.nodeValue)) matches.push(node);
+    }
+    matches.forEach(function (node) {
+      const frag = document.createDocumentFragment();
+      node.nodeValue.split(/(\[poll=\d+\])/).forEach(function (part) {
+        const m = /^\[poll=(\d+)\]$/.exec(part);
+        if (m) {
+          const slot = el('div', 'inline-poll-slot');
+          slot.dataset.pollId = m[1];
+          frag.appendChild(slot);
+        } else if (part) {
+          frag.appendChild(document.createTextNode(part));
+        }
+      });
+      if (node.parentNode) node.parentNode.replaceChild(frag, node);
+    });
+    root.querySelectorAll('.inline-poll-slot').forEach(function (slot) {
+      loadInlinePoll(slot, Number(slot.dataset.pollId));
+    });
+  }
+
+  /* ----- 学习中心 ----- */
+  async function renderLearnPage() {
+    const wrap = openEconomyShell('学习中心', 'LEARN · 社区教程与上手指南');
+    state.learnCat = state.learnCat || '';
+    state.learnQuery = state.learnQuery || '';
+    const toolbar = el('div', 'learn-toolbar');
+    const searchBox = el('div', 'shop-search');
+    const qInput = document.createElement('input');
+    qInput.type = 'search'; qInput.placeholder = '搜索教程标题 / 分类…'; qInput.value = state.learnQuery;
+    searchBox.appendChild(qInput);
+    toolbar.appendChild(searchBox);
+    const cats = el('div', 'cat-tabs');
+    toolbar.appendChild(cats);
+    wrap.appendChild(toolbar);
+    const grid = el('div', 'learn-grid');
+    const stateBox = el('div', 'state', '正在加载教程…');
+    wrap.appendChild(stateBox);
+    wrap.appendChild(grid);
+    let allItems = [];
+    function renderCats() {
+      clear(cats);
+      const list = [''];
+      allItems.forEach(function (t) { if (t.cat && list.indexOf(t.cat) < 0) list.push(t.cat); });
+      list.forEach(function (c) {
+        const b = el('button', 'cat-tab' + (state.learnCat === c ? ' is-active' : ''), c || '全部分类');
+        b.type = 'button';
+        b.addEventListener('click', function () { state.learnCat = c; renderCats(); paint(); });
+        cats.appendChild(b);
+      });
+    }
+    function paint() {
+      clear(grid);
+      const q = state.learnQuery.trim().toLowerCase();
+      const items = allItems.filter(function (t) {
+        if (state.learnCat && t.cat !== state.learnCat) return false;
+        if (!q) return true;
+        return ((t.title || '') + ' ' + (t.summary || '') + ' ' + (t.cat || '')).toLowerCase().indexOf(q) >= 0;
+      });
+      stateBox.hidden = true;
+      if (!items.length) {
+        const empty = el('div', 'card state empty-card');
+        empty.appendChild(el('div', 'empty-title', '没有找到匹配的教程'));
+        grid.appendChild(empty);
+        return;
+      }
+      items.forEach(function (t) {
+        const card = el('a', 'card learn-card');
+        card.href = '/learn/' + t.id;
+        card.dataset.nav = 'learn-item';
+        card.addEventListener('click', function (ev) { ev.preventDefault(); go('/learn/' + t.id); });
+        const head = el('div', 'learn-card-head');
+        head.appendChild(el('span', 'learn-icon', t.icon || '📘'));
+        const meta = el('div', 'learn-meta');
+        const chips = el('div', 'learn-chips');
+        if (t.cat) chips.appendChild(el('span', 'product-cat', t.cat));
+        if (t.level) chips.appendChild(el('span', 'product-aspect', t.level));
+        if (Number(t.minutes) > 0) chips.appendChild(el('span', 'product-aspect', '约 ' + t.minutes + ' 分钟'));
+        meta.appendChild(chips);
+        meta.appendChild(el('h3', 'learn-title', t.title || '未命名教程'));
+        head.appendChild(meta);
+        card.appendChild(head);
+        if (t.summary) card.appendChild(el('p', 'learn-summary', t.summary));
+        if (isAuthed() && Number(t.percent) > 0) {
+          const bar = el('div', 'learn-progress');
+          const track = el('div', 'ach-bar');
+          const fill = el('div', 'ach-fill');
+          fill.style.width = Math.max(0, Math.min(100, Number(t.percent) || 0)) + '%';
+          track.appendChild(fill);
+          bar.appendChild(track);
+          bar.appendChild(el('span', 'muted small', (t.completed ? '已完成' : (t.percent + '%')) + ' · ' + (t.steps_done || []).length + '/' + (t.steps || []).length + ' 步'));
+          card.appendChild(bar);
+        }
+        const foot = el('div', 'learn-foot muted small');
+        foot.appendChild(el('span', '', '作者：' + (t.author || '社区')));
+        foot.appendChild(el('span', '', (t.steps || []).length + ' 个步骤'));
+        card.appendChild(foot);
+        grid.appendChild(card);
+      });
+    }
+    async function load() {
+      try {
+        const res = await api('/api/forum/learn/tutorials');
+        allItems = res.items || [];
+        renderCats();
+        paint();
+      } catch (e) {
+        stateBox.textContent = e.message || '教程加载失败';
+      }
+    }
+    let timer = null;
+    qInput.addEventListener('input', function () {
+      state.learnQuery = qInput.value;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(paint, 120);
+    });
+    await load();
+  }
+
+  async function loadLearnTutorial(id) {
+    state.economyPage = 'learn';
+    state.currentDetailId = null;
+    state.currentDetail = null;
+    homeView.hidden = true;
+    detailView.hidden = true;
+    notFoundView.hidden = true;
+    economyView.hidden = false;
+    clear(economyView);
+    economyView.appendChild(el('div', 'state', '正在加载教程…'));
+    window.scrollTo(0, 0);
+    if (!state.me) { try { await initialMePromise; } catch (e) { /* noop */ } }
+    let t = null;
+    try {
+      const res = await api('/api/forum/learn/tutorials/' + id);
+      t = res.tutorial;
+    } catch (e) {
+      const w = openEconomyShell('教程不存在', 'LEARN');
+      const card = el('div', 'card state empty-card');
+      card.appendChild(el('div', 'empty-title', '没有找到这篇教程'));
+      card.appendChild(document.createTextNode(e.message || ''));
+      const back = el('a', 'btn btn-ghost btn-sm', '返回学习中心');
+      back.href = '/learn'; back.dataset.nav = 'learn';
+      card.appendChild(back);
+      w.appendChild(card);
+      return;
+    }
+    document.title = (t.title || '教程') + ' · ' + siteTitle;
+    const wrap = openEconomyShell(t.title || '教程', 'LEARN · ' + (t.cat || '社区教程'));
+    const back = wrap.querySelector('.back-link');
+    if (back) {
+      back.textContent = '← 返回学习中心';
+      back.classList.add('learn-back');
+      back.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); go('/learn'); });
+    }
+    const top = el('section', 'card learn-detail-head');
+    top.appendChild(el('span', 'learn-detail-icon', t.icon || '📘'));
+    const topInfo = el('div', 'learn-detail-info');
+    const chips = el('div', 'learn-chips');
+    if (t.cat) chips.appendChild(el('span', 'product-cat', t.cat));
+    if (t.level) chips.appendChild(el('span', 'product-aspect', t.level));
+    if (Number(t.minutes) > 0) chips.appendChild(el('span', 'product-aspect', '约 ' + t.minutes + ' 分钟'));
+    topInfo.appendChild(chips);
+    if (t.summary) topInfo.appendChild(el('p', 'learn-detail-summary', t.summary));
+    const byline = el('div', 'muted small');
+    byline.appendChild(el('span', '', '作者：' + (t.author || '社区')));
+    if (t.topic_id) {
+      const link = el('a', 'link-inline', ' · 相关讨论 #' + t.topic_id);
+      link.href = '/d/' + t.topic_id;
+      byline.appendChild(link);
+    }
+    topInfo.appendChild(byline);
+    top.appendChild(topInfo);
+    wrap.appendChild(top);
+
+    const steps = t.steps || [];
+    const doneSet = {};
+    (t.steps_done || []).forEach(function (i) { doneSet[i] = true; });
+    const progCard = el('section', 'card learn-progress-card');
+    const progHead = el('div', 'learn-progress-head');
+    progHead.appendChild(el('strong', '', '学习进度'));
+    const progText = el('span', 'muted small');
+    progHead.appendChild(progText);
+    progCard.appendChild(progHead);
+    const track = el('div', 'ach-bar learn-progress-track');
+    const fill = el('div', 'ach-fill');
+    track.appendChild(fill);
+    progCard.appendChild(track);
+    const stepsBox = el('div', 'learn-steps');
+    if (!steps.length) stepsBox.appendChild(el('div', 'muted small', '这篇教程没有拆解步骤，直接阅读正文即可。'));
+    function paintProgress() {
+      const count = steps.filter(function (_, i) { return !!doneSet[i]; }).length;
+      const pct = steps.length ? Math.round((count * 100) / steps.length) : 0;
+      fill.style.width = pct + '%';
+      progText.textContent = isAuthed() ? (pct + '% · ' + count + '/' + steps.length + ' 步' + (pct >= 100 ? ' · 已完成 🎉' : '')) : '登录后可勾选步骤并保存进度';
+    }
+    async function saveProgress() {
+      if (!isAuthed()) return;
+      const done = steps.map(function (_, i) { return i; }).filter(function (i) { return !!doneSet[i]; });
+      try {
+        const res = await apiRequest('POST', '/api/forum/learn/tutorials/' + id + '/progress', { steps_done: done });
+        const p = res.progress || {};
+        progText.textContent = (p.percent || 0) + '% · ' + (p.steps_done || []).length + '/' + steps.length + ' 步' + (p.completed ? ' · 已完成 🎉' : '');
+        fill.style.width = Math.max(0, Math.min(100, Number(p.percent) || 0)) + '%';
+      } catch (e) { showToast(e.message || '进度保存失败', true); }
+    }
+    steps.forEach(function (step, i) {
+      const label = el('label', 'learn-step');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = !!doneSet[i];
+      cb.disabled = !isAuthed();
+      cb.addEventListener('change', function () {
+        if (cb.checked) doneSet[i] = true; else delete doneSet[i];
+        paintProgress();
+        saveProgress();
+      });
+      label.appendChild(cb);
+      label.appendChild(el('span', '', step));
+      stepsBox.appendChild(label);
+    });
+    progCard.appendChild(stepsBox);
+    if (!isAuthed()) {
+      const hint = el('div', 'learn-login-hint muted small', '登录后可以勾选步骤、记录完成百分比，下次打开自动续上。');
+      progCard.appendChild(hint);
+    }
+    paintProgress();
+    wrap.appendChild(progCard);
+
+    const contentCard = el('section', 'card learn-content-card');
+    const ch = el('div', 'card-title');
+    ch.appendChild(el('span', '', '教程正文'));
+    ch.appendChild(el('span', 'card-title-en', 'CONTENT'));
+    contentCard.appendChild(ch);
+    renderPlainText(contentCard, t.content || '');
+    wrap.appendChild(contentCard);
+  }
+
+  /* ----- 评价中心 ----- */
+  function reviewSubjectCoverPos(s) {
+    const p = String((s && s.cover_pos) || '').trim();
+    return p || '50% 50%';
+  }
+
+  async function renderReviewsPage() {
+    const wrap = openEconomyShell('评价中心', 'REVIEWS · 游戏 / 影视 / 硬件 / 软件 / 课程 / 雇主');
+    state.reviewFilter = state.reviewFilter || 'all';
+    state.reviewSort = state.reviewSort || 'score';
+    state.reviewQuery = state.reviewQuery || '';
+    const toolbar = el('div', 'reviews-toolbar');
+    const tabs = el('div', 'cat-tabs');
+    toolbar.appendChild(tabs);
+    const right = el('div', 'reviews-toolbar-right');
+    const searchBox = el('div', 'shop-search');
+    const qInput = document.createElement('input');
+    qInput.type = 'search'; qInput.placeholder = '搜索条目…'; qInput.value = state.reviewQuery;
+    searchBox.appendChild(qInput);
+    right.appendChild(searchBox);
+    const sortTabs = el('div', 'sort-tabs reviews-sort');
+    [['score', '高分优先'], ['count', '评价最多'], ['new', '最新']].forEach(function (pair) {
+      const b = el('button', 'sort-tab' + (state.reviewSort === pair[0] ? ' is-active' : ''), pair[1]);
+      b.type = 'button';
+      b.addEventListener('click', function () { state.reviewSort = pair[0]; renderReviewsPage(); });
+      sortTabs.appendChild(b);
+    });
+    right.appendChild(sortTabs);
+    toolbar.appendChild(right);
+    wrap.appendChild(toolbar);
+    const summary = el('div', 'reviews-summary muted small');
+    wrap.appendChild(summary);
+    const grid = el('div', 'review-grid');
+    wrap.appendChild(grid);
+
+    function renderTabs() {
+      clear(tabs);
+      const all = el('button', 'cat-tab' + (state.reviewFilter === 'all' ? ' is-active' : ''), '全部');
+      all.type = 'button';
+      all.addEventListener('click', function () { state.reviewFilter = 'all'; load(); });
+      tabs.appendChild(all);
+      REVIEW_TYPE_KEYS.forEach(function (key) {
+        const cfg = REVIEW_TYPE_CONFIG[key];
+        const b = el('button', 'cat-tab' + (state.reviewFilter === key ? ' is-active' : ''), cfg.icon + ' ' + cfg.label);
+        b.type = 'button';
+        b.addEventListener('click', function () { state.reviewFilter = key; load(); });
+        tabs.appendChild(b);
+      });
+    }
+    async function load() {
+      renderTabs();
+      clear(grid);
+      grid.appendChild(el('div', 'state', '正在加载评价条目…'));
+      const qs = [];
+      if (state.reviewFilter && state.reviewFilter !== 'all') qs.push('type=' + encodeURIComponent(state.reviewFilter));
+      if (state.reviewQuery.trim()) qs.push('q=' + encodeURIComponent(state.reviewQuery.trim()));
+      qs.push('sort=' + encodeURIComponent(state.reviewSort));
+      try {
+        const res = await api('/api/forum/reviews/subjects?' + qs.join('&'));
+        const items = res.items || [];
+        summary.textContent = '共 ' + items.length + ' 个条目，点开可以看详细评分和大家的真实评价';
+        clear(grid);
+        if (!items.length) {
+          const empty = el('div', 'card state empty-card');
+          empty.appendChild(el('div', 'empty-title', '这个分类还没有条目'));
+          grid.appendChild(empty);
+          return;
+        }
+        items.forEach(function (s) {
+          const cfg = REVIEW_TYPE_CONFIG[s.type] || { label: s.type || '评价', icon: '⭐', dimensions: {} };
+          const card = el('a', 'card review-card');
+          card.href = '/reviews/' + encodeURIComponent(s.type || 'item') + '/' + encodeURIComponent(s.slug || s.id);
+          card.addEventListener('click', function (ev) { ev.preventDefault(); go('/reviews/' + encodeURIComponent(s.type || 'item') + '/' + encodeURIComponent(s.slug || s.id)); });
+          const cover = el('div', 'review-cover');
+          if (s.cover) {
+            const img = document.createElement('img');
+            img.decoding = 'async';
+            img.alt = s.title || '';
+            img.src = s.cover;
+            img.style.objectPosition = reviewSubjectCoverPos(s);
+            img.addEventListener('error', function () { img.remove(); cover.classList.add('is-placeholder'); cover.textContent = cfg.icon; });
+            cover.appendChild(img);
+          } else { cover.classList.add('is-placeholder'); cover.textContent = cfg.icon; }
+          cover.appendChild(el('span', 'review-type-badge', cfg.icon + ' ' + cfg.label));
+          card.appendChild(cover);
+          const body = el('div', 'review-body');
+          body.appendChild(el('h3', 'review-title', s.title || '未命名条目'));
+          if (s.subtitle) body.appendChild(el('p', 'review-subtitle', s.subtitle));
+          const foot = el('div', 'review-foot');
+          if (Number(s.rating_count) > 0) {
+            const score = el('span', 'review-score');
+            score.appendChild(el('strong', '', Number(s.score || 0).toFixed(1)));
+            score.appendChild(el('span', 'muted small', '/10 · ' + s.rating_count + ' 条评价'));
+            foot.appendChild(score);
+          } else {
+            foot.appendChild(el('span', 'muted small', '暂无评分 · 来写第一条'));
+          }
+          body.appendChild(foot);
+          card.appendChild(body);
+          grid.appendChild(card);
+        });
+      } catch (e) {
+        clear(grid);
+        grid.appendChild(el('div', 'state', e.message || '评价条目加载失败'));
+      }
+    }
+    let timer = null;
+    qInput.addEventListener('input', function () {
+      state.reviewQuery = qInput.value;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(load, 180);
+    });
+    await load();
+  }
+
+  function openReviewsRoute(first, slug) {
+    if (slug) {
+      loadReviewSubject(slug);
+      return;
+    }
+    if (REVIEW_TYPE_CONFIG[first]) {
+      state.reviewFilter = first;
+      loadEconomyPage('reviews');
+      return;
+    }
+    loadReviewSubject(first);
+  }
+
+  async function loadReviewSubject(key) {
+    state.economyPage = 'reviews';
+    state.currentDetailId = null;
+    state.currentDetail = null;
+    homeView.hidden = true;
+    detailView.hidden = true;
+    notFoundView.hidden = true;
+    economyView.hidden = false;
+    clear(economyView);
+    economyView.appendChild(el('div', 'state', '正在加载评价…'));
+    window.scrollTo(0, 0);
+    if (!state.me) { try { await initialMePromise; } catch (e) { /* noop */ } }
+    let detail = null;
+    try {
+      detail = await api('/api/forum/reviews/subjects/' + encodeURIComponent(key));
+    } catch (e) {
+      const w = openEconomyShell('评价条目不存在', 'REVIEWS');
+      const card = el('div', 'card state empty-card');
+      card.appendChild(el('div', 'empty-title', '没有找到这个评价条目'));
+      card.appendChild(document.createTextNode(e.message || ''));
+      const back = el('a', 'btn btn-ghost btn-sm', '返回评价中心');
+      back.href = '/reviews';
+      card.appendChild(back);
+      w.appendChild(card);
+      return;
+    }
+    const s = detail.subject || {};
+    const cfg = REVIEW_TYPE_CONFIG[s.type] || { label: s.type || '评价', icon: '⭐', desc: '', dimensions: {} };
+    document.title = (s.title || '评价') + ' · ' + siteTitle;
+    const wrap = openEconomyShell('评价详情', 'REVIEWS · ' + cfg.icon + ' ' + cfg.label);
+    const back = wrap.querySelector('.back-link');
+    if (back) {
+      back.textContent = '← 返回评价中心';
+      back.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); go('/reviews'); });
+    }
+
+    const hero = el('section', 'card review-hero');
+    const cover = el('div', 'review-hero-cover');
+    if (s.cover) {
+      const img = document.createElement('img');
+      img.alt = s.title || '';
+      img.src = s.cover;
+      img.style.objectPosition = reviewSubjectCoverPos(s);
+      cover.appendChild(img);
+    } else { cover.classList.add('is-placeholder'); cover.textContent = cfg.icon; }
+    hero.appendChild(cover);
+    const heroBody = el('div', 'review-hero-body');
+    heroBody.appendChild(el('span', 'review-type-badge inline', cfg.icon + ' ' + cfg.label));
+    heroBody.appendChild(el('h2', '', s.title || '未命名条目'));
+    if (s.subtitle) heroBody.appendChild(el('p', 'review-subtitle', s.subtitle));
+    const heroScore = el('div', 'review-hero-score');
+    if (Number(s.rating_count) > 0) {
+      heroScore.appendChild(el('strong', '', Number(s.score || 0).toFixed(1)));
+      heroScore.appendChild(el('span', 'muted small', '/10 · 来自 ' + s.rating_count + ' 条评价'));
+    } else {
+      heroScore.appendChild(el('span', 'muted small', '还没有人评分，第一条评价就等你来写'));
+    }
+    heroBody.appendChild(heroScore);
+    if (s.meta && s.meta.disclaimer) heroBody.appendChild(el('p', 'review-disclaimer', 'ℹ️ ' + s.meta.disclaimer));
+    hero.appendChild(heroBody);
+    wrap.appendChild(hero);
+
+    const ratings = detail.ratings || [];
+    const ratingSec = el('section', 'review-ratings');
+    const rhead = el('div', 'section-head');
+    rhead.appendChild(el('h2', '', '大家怎么说（' + ratings.length + '）'));
+    ratingSec.appendChild(rhead);
+    if (!ratings.length) {
+      const empty = el('div', 'card state empty-card');
+      empty.appendChild(el('div', 'empty-title', '还没有评价'));
+      ratingSec.appendChild(empty);
+    }
+    ratings.forEach(function (r) {
+      const card = el('article', 'card review-item');
+      const head = el('div', 'review-item-head');
+      head.appendChild(makeAvatar(r.user, 'avatar-sm'));
+      const who = el('div', 'review-item-who');
+      const nrow = el('div', 'review-name-row');
+      nrow.appendChild(el('strong', 'author-link', r.user.display_name || r.user.username || '同好'));
+      if (r.user.id) nrow.querySelector('strong').addEventListener('click', function () { openUserProfileModal(r.user.id); });
+      appendIdentityChips(nrow, r.user);
+      who.appendChild(nrow);
+      const subParts = [];
+      if (r.user.username) subParts.push('@' + r.user.username);
+      if (Number(r.user.level) > 0) subParts.push('Lv.' + r.user.level);
+      if (r.created_at) subParts.push(formatRelative(r.created_at));
+      who.appendChild(el('span', 'muted small', subParts.join(' · ')));
+      head.appendChild(who);
+      const score = el('div', 'review-item-score');
+      score.appendChild(el('strong', '', String(r.overall || '-')));
+      score.appendChild(el('span', 'muted small', '/10'));
+      head.appendChild(score);
+      card.appendChild(head);
+      const dims = Object.keys(cfg.dimensions || {}).filter(function (k) { return r.scores && r.scores[k]; });
+      if (dims.length) {
+        const dimRow = el('div', 'review-dims');
+        dims.forEach(function (k) {
+          const chip = el('span', 'review-dim-chip');
+          chip.appendChild(el('span', 'muted small', cfg.dimensions[k]));
+          chip.appendChild(el('strong', '', String(r.scores[k])));
+          dimRow.appendChild(chip);
+        });
+        card.appendChild(dimRow);
+      }
+      if (r.content) renderPlainText(card, r.content);
+      const metaBits = [];
+      if (r.region) metaBits.push('地区：' + r.region);
+      if (r.age_band) metaBits.push('年龄段：' + r.age_band);
+      if (r.gender) metaBits.push('性别：' + (r.gender === 'male' ? '男' : (r.gender === 'female' ? '女' : r.gender)));
+      if (metaBits.length) card.appendChild(el('div', 'muted small review-meta-line', metaBits.join(' · ')));
+      ratingSec.appendChild(card);
+    });
+    wrap.appendChild(ratingSec);
+
+    // 写评价
+    const formCard = el('section', 'card review-form-card');
+    const fh = el('div', 'card-title');
+    fh.appendChild(el('span', '', detail.my_rating ? '修改我的评价' : '写一条评价'));
+    fh.appendChild(el('span', 'card-title-en', 'YOUR REVIEW'));
+    formCard.appendChild(fh);
+    if (!isAuthed()) {
+      formCard.appendChild(el('p', 'muted small', '登录后可以给这个条目打分、写评价；每个条目每人保留一份评价，可随时修改。'));
+      const login = el('button', 'btn btn-primary btn-sm', '登录后写评价');
+      login.type = 'button'; login.dataset.action = 'login';
+      formCard.appendChild(login);
+    } else {
+      const form = el('form', 'modal-form review-form');
+      const err = el('div', 'form-error');
+      err.hidden = true;
+      form.appendChild(err);
+      const mine = detail.my_rating || {};
+      const myScores = mine.scores || {};
+      function scoreSlider(label, name, initial) {
+        const field = el('div', 'score-field');
+        const top = el('div', 'score-field-top');
+        top.appendChild(el('span', 'score-field-label', label));
+        const val = el('strong', 'score-field-val', String(initial || 7));
+        top.appendChild(val);
+        field.appendChild(top);
+        const input = document.createElement('input');
+        input.type = 'range'; input.min = '1'; input.max = '10'; input.step = '1';
+        input.name = name; input.value = String(initial || 7);
+        input.addEventListener('input', function () { val.textContent = input.value; });
+        field.appendChild(input);
+        return { field: field, input: input };
+      }
+      const overallSlider = scoreSlider('总评（1-10）', 'overall', Number(mine.overall) || 7);
+      overallSlider.field.classList.add('score-field-overall');
+      form.appendChild(overallSlider.field);
+      const dimGrid = el('div', 'score-grid');
+      const dimInputs = {};
+      Object.keys(cfg.dimensions || {}).forEach(function (k) {
+        const s0 = Number(myScores[k]) || 7;
+        const s = scoreSlider(cfg.dimensions[k], 'dim_' + k, s0);
+        dimInputs[k] = s.input;
+        dimGrid.appendChild(s.field);
+      });
+      if (Object.keys(dimInputs).length) form.appendChild(dimGrid);
+      const contentArea = document.createElement('textarea');
+      contentArea.rows = 4; contentArea.maxLength = 2000;
+      contentArea.name = 'content'; contentArea.placeholder = '写写你的真实体验（可选，最多 2000 字）';
+      contentArea.value = mine.content || '';
+      form.appendChild(makeField('评价内容', contentArea));
+      const actions = el('div', 'form-actions');
+      const submit = el('button', 'btn btn-primary btn-sm', detail.my_rating ? '保存修改' : '发布评价');
+      submit.type = 'submit';
+      actions.appendChild(submit);
+      form.appendChild(actions);
+      form.addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        formError(form, '');
+        const scores = {};
+        Object.keys(dimInputs).forEach(function (k) { scores[k] = Number(dimInputs[k].value) || 1; });
+        submit.disabled = true; submit.textContent = '提交中…';
+        try {
+          await apiRequest('POST', '/api/forum/reviews/subjects/' + encodeURIComponent(String(s.id || key)) + '/rating', {
+            overall: Number(overallSlider.input.value) || 1,
+            scores: scores,
+            content: contentArea.value.trim(),
+            region: mine.region || '',
+            age_band: mine.age_band || '',
+            gender: mine.gender || '',
+          });
+          showToast('评价已保存');
+          await loadReviewSubject(String(s.id || key));
+        } catch (e2) {
+          formError(form, e2.message || '评价保存失败');
+          submit.disabled = false; submit.textContent = detail.my_rating ? '保存修改' : '发布评价';
+        }
+      });
+      formCard.appendChild(form);
+    }
+    wrap.appendChild(formCard);
+  }
+
+  /* ----- 商品评价 ----- */
+  async function openShopReviewsModal(product) {
+    openModal('商品评价 · ' + (product.name || ''), el('div', 'state small', '正在加载评价…'));
+    try {
+      const res = await api('/api/forum/shop/reviews?product_id=' + product.id);
+      const box = el('div', 'shop-reviews-box');
+      const sum = el('div', 'shop-reviews-summary');
+      if (Number(res.total) > 0) {
+        sum.appendChild(el('strong', '', Number(res.avg || 0).toFixed(1)));
+        sum.appendChild(el('span', 'muted small', '★ / 5 · 共 ' + res.total + ' 条评价'));
+      } else {
+        sum.appendChild(el('span', 'muted small', '这件商品还没有评价；购买并付款/发货后可在订单页评价。'));
+      }
+      box.appendChild(sum);
+      (res.items || []).forEach(function (r) {
+        const item = el('div', 'shop-review-item');
+        const head = el('div', 'shop-review-head');
+        head.appendChild(makeAvatar(r.user, 'avatar-sm'));
+        head.appendChild(el('strong', 'author-link', r.user.display_name || r.user.username || '同好'));
+        head.appendChild(el('span', 'shop-review-stars', '★'.repeat(Math.max(0, Math.min(5, Number(r.rating) || 0))) + '☆'.repeat(Math.max(0, 5 - (Number(r.rating) || 0)))));
+        head.appendChild(el('span', 'muted small', formatRelative(r.created_at)));
+        item.appendChild(head);
+        if (r.content) item.appendChild(el('p', 'shop-review-content', r.content));
+        box.appendChild(item);
+      });
+      openModal('商品评价 · ' + (product.name || ''), box);
+    } catch (e) {
+      openModal('商品评价', el('div', 'state', e.message || '评价加载失败'));
+    }
+  }
+
+  function openShopReviewForm(order, item) {
+    if (!isAuthed()) { showToast('请先登录', true); openAuthModal('login'); return; }
+    const form = el('form', 'modal-form');
+    const err = el('div', 'form-error');
+    err.hidden = true;
+    form.appendChild(err);
+    form.appendChild(el('p', 'muted small', '订单 ' + (order.order_no || '') + ' · ' + (item.name_snapshot || ('商品 #' + item.product_id))));
+    let rating = 5;
+    const starRow = el('div', 'star-picker');
+    const starBtns = [];
+    function paintStars() {
+      starBtns.forEach(function (b, i) {
+        b.textContent = i < rating ? '★' : '☆';
+        b.classList.toggle('is-on', i < rating);
+      });
+    }
+    for (let i = 1; i <= 5; i++) {
+      const b = el('button', 'star-btn', '★');
+      b.type = 'button';
+      b.setAttribute('aria-label', i + ' 星');
+      b.addEventListener('click', function () { rating = i; paintStars(); });
+      starBtns.push(b);
+      starRow.appendChild(b);
+    }
+    paintStars();
+    form.appendChild(makeField('评分', starRow));
+    const ta = document.createElement('textarea');
+    ta.rows = 4; ta.maxLength = 500; ta.placeholder = '说说这件商品怎么样（最多 500 字）';
+    form.appendChild(makeField('评价内容', ta));
+    const actions = el('div', 'form-actions');
+    const submit = el('button', 'btn btn-primary btn-sm', '提交评价');
+    submit.type = 'submit';
+    const cancel = el('button', 'btn btn-ghost btn-sm', '取消');
+    cancel.type = 'button'; cancel.addEventListener('click', closeModal);
+    actions.appendChild(submit); actions.appendChild(cancel);
+    form.appendChild(actions);
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      formError(form, '');
+      submit.disabled = true; submit.textContent = '提交中…';
+      try {
+        await apiRequest('POST', '/api/forum/shop/reviews', {
+          order_id: order.id,
+          product_id: item.product_id,
+          rating: rating,
+          content: ta.value.trim(),
+        });
+        closeModal();
+        showToast('商品评价已提交');
+        state.allShopProducts = [];
+        await renderOrdersPage();
+      } catch (e2) {
+        formError(form, e2.message || '评价失败');
+        submit.disabled = false; submit.textContent = '提交评价';
+      }
+    });
+    openModal('评价商品', form);
+  }
+
+  /* ----- 收藏 / 浏览历史 / 合集 ----- */
+  function savedDiscussionRow(item, actionsBuilder) {
+    const row = el('article', 'card saved-row');
+    const main = el('div', 'saved-main');
+    const title = el('a', 'saved-title', item.title || '未命名话题');
+    title.href = '/d/' + item.discussion_id;
+    title.addEventListener('click', function (ev) { ev.preventDefault(); go('/d/' + item.discussion_id); });
+    main.appendChild(title);
+    if (item.note) main.appendChild(el('p', 'saved-note', '备注：' + item.note));
+    if (item.excerpt) main.appendChild(el('p', 'saved-excerpt', item.excerpt));
+    const meta = el('div', 'muted small saved-meta');
+    const bits = [];
+    if (item.author_name) bits.push('作者：' + item.author_name);
+    bits.push((item.comment_count || 0) + ' 回复');
+    bits.push((item.votes || 0) + ' 赞');
+    if (item.saved_at) bits.push((item.category === 'history' ? '浏览于 ' : '收藏于 ') + (formatFull(item.saved_at) || formatRelative(item.saved_at)));
+    meta.textContent = bits.join(' · ');
+    main.appendChild(meta);
+    row.appendChild(main);
+    if (actionsBuilder) row.appendChild(actionsBuilder(item));
+    return row;
+  }
+
+  async function openAddToCollectionModal(discussionId, title) {
+    if (!isAuthed()) { showToast('请先登录', true); openAuthModal('login'); return; }
+    openModal('加入合集', el('div', 'state small', '正在加载合集…'));
+    let cols = [];
+    try {
+      const res = await api('/api/forum/me/collections');
+      cols = res.items || [];
+    } catch (e) { /* noop */ }
+    const box = el('div', 'collection-picker');
+    box.appendChild(el('p', 'muted small', '把「' + (title || '话题') + '」放进一个合集：'));
+    if (!cols.length) box.appendChild(el('div', 'state small', '你还没有合集，先创建一个吧。'));
+    cols.forEach(function (c) {
+      const b = el('button', 'collection-pick-row');
+      b.type = 'button';
+      b.appendChild(el('strong', '', c.title || '未命名合集'));
+      b.appendChild(el('span', 'muted small', (c.item_count || 0) + ' 条' + (c.is_public ? ' · 公开' : ' · 私密')));
+      b.addEventListener('click', async function () {
+        try {
+          await apiRequest('POST', '/api/forum/collections/' + c.id + '/items', { discussion_id: discussionId, note: '' });
+          closeModal();
+          showToast('已加入合集「' + (c.title || '') + '」');
+        } catch (e) { showToast(e.message || '加入合集失败', true); }
+      });
+      box.appendChild(b);
+    });
+    const createBtn = el('button', 'btn btn-primary btn-sm', '＋ 新建合集');
+    createBtn.type = 'button';
+    createBtn.addEventListener('click', function () { openCollectionFormModal(null, function (c) { openAddToCollectionModal(discussionId, title); }); });
+    box.appendChild(createBtn);
+    openModal('加入合集', box);
+  }
+
+  function openCollectionFormModal(existing, onSaved) {
+    const form = el('form', 'modal-form');
+    const err = el('div', 'form-error');
+    err.hidden = true;
+    form.appendChild(err);
+    const titleInput = makeInput('title', 'text', '合集标题（1-40 字）', existing ? existing.title : '');
+    titleInput.maxLength = 40;
+    form.appendChild(makeField('标题', titleInput));
+    const descArea = document.createElement('textarea');
+    descArea.rows = 2; descArea.maxLength = 200; descArea.placeholder = '简介（可选）'; descArea.value = existing ? existing.description || '' : '';
+    form.appendChild(makeField('简介', descArea));
+    const row = el('div', 'collection-form-row');
+    const kindSel = document.createElement('select');
+    kindSel.className = 'select-input';
+    [['fav', '收藏夹'], ['post', '主题合集']].forEach(function (p) {
+      const o = document.createElement('option'); o.value = p[0]; o.textContent = p[1];
+      if ((existing && existing.kind) === p[0]) o.selected = true;
+      kindSel.appendChild(o);
+    });
+    row.appendChild(makeField('类型', kindSel));
+    const pubLabel = el('label', 'check-line');
+    const pub = document.createElement('input');
+    pub.type = 'checkbox'; pub.checked = existing ? !!existing.is_public : true;
+    pubLabel.appendChild(pub);
+    pubLabel.appendChild(el('span', '', '公开（显示在资料卡的公开合集里）'));
+    row.appendChild(pubLabel);
+    form.appendChild(row);
+    const submit = modalFormButtons(form, existing ? '保存修改' : '创建合集');
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      const title = titleInput.value.trim();
+      if (!title) { formError(form, '请填写合集标题'); return; }
+      submit.disabled = true; submit.textContent = '保存中…';
+      try {
+        const payload = { title: title, description: descArea.value.trim(), is_public: !!pub.checked, kind: kindSel.value };
+        if (existing) await apiRequest('PATCH', '/api/forum/collections/' + existing.id, payload);
+        else await apiRequest('POST', '/api/forum/collections', payload);
+        closeModal();
+        showToast(existing ? '合集已更新' : '合集已创建');
+        if (onSaved) await onSaved();
+        if (state.economyPage === 'favorites') renderFavoritesPage();
+      } catch (e2) {
+        formError(form, e2.message || '保存失败');
+        submit.disabled = false; submit.textContent = existing ? '保存修改' : '创建合集';
+      }
+    });
+    openModal(existing ? '编辑合集' : '新建合集', form);
+  }
+
+  async function openCollectionModal(collectionId) {
+    openModal('合集内容', el('div', 'state small', '正在加载合集…'));
+    try {
+      const res = await api('/api/forum/collections/' + collectionId);
+      const c = res.collection || {};
+      const box = el('div', 'collection-detail');
+      const head = el('div', 'collection-detail-head');
+      const hinfo = el('div', '');
+      hinfo.appendChild(el('strong', '', c.title || '未命名合集'));
+      hinfo.appendChild(el('div', 'muted small', (c.owner_name ? 'by ' + c.owner_name + ' · ' : '') + (c.is_public ? '公开' : '私密') + ' · ' + (c.item_count || 0) + ' 条'));
+      head.appendChild(hinfo);
+      box.appendChild(head);
+      if (c.description) box.appendChild(el('p', 'muted small', c.description));
+      const items = c.items || [];
+      if (!items.length) {
+        const empty = el('div', 'state small', '这个合集还是空的；在「收藏话题」里点“加入合集”即可添加。');
+        box.appendChild(empty);
+      }
+      items.forEach(function (it) {
+        box.appendChild(savedDiscussionRow(it, function (item) {
+          if (!c.is_owner) return null;
+          const b = el('button', 'btn-mini btn-mini-danger', '移出合集');
+          b.type = 'button';
+          b.addEventListener('click', async function () {
+            try {
+              await apiRequest('DELETE', '/api/forum/collections/' + c.id + '/items/' + item.discussion_id);
+              showToast('已移出合集');
+              openCollectionModal(c.id);
+              if (state.economyPage === 'favorites') renderFavoritesPage();
+            } catch (e) { showToast(e.message || '操作失败', true); }
+          });
+          return b;
+        }));
+      });
+      if (c.is_owner) {
+        const editBtn = el('button', 'btn btn-ghost btn-sm', '编辑合集信息');
+        editBtn.type = 'button';
+        editBtn.addEventListener('click', function () { openCollectionFormModal(c, function () { openCollectionModal(c.id); }); });
+        box.appendChild(editBtn);
+      }
+      openModal(c.title || '合集内容', box);
+    } catch (e) {
+      openModal('合集内容', el('div', 'state', e.message || '合集加载失败'));
+    }
+  }
+
+  async function renderFavoritesPage() {
+    const wrap = openEconomyShell('我的收藏', 'FAVORITES · 收藏的话题、浏览历史与合集');
+    if (!isAuthed()) {
+      wrap.appendChild(loginPromptCard('登录后查看收藏与合集', '登录后可以收藏话题、建立公开/私密合集，并找回最近浏览过的讨论。'));
+      return;
+    }
+    state.favTab = state.favTab || 'bookmarks';
+    const tabs = el('div', 'cat-tabs favorites-tabs');
+    const content = el('div', 'favorites-content');
+    content.appendChild(el('div', 'state', '正在加载…'));
+    wrap.appendChild(tabs);
+    wrap.appendChild(content);
+    let bookmarks = [];
+    let history = [];
+    let collections = [];
+    function renderTabs() {
+      clear(tabs);
+      [['bookmarks', '收藏话题'], ['history', '浏览历史'], ['collections', '我的合集']].forEach(function (pair) {
+        const b = el('button', 'cat-tab' + (state.favTab === pair[0] ? ' is-active' : ''), pair[1]);
+        b.type = 'button';
+        b.addEventListener('click', async function () { state.favTab = pair[0]; await refresh(); });
+        tabs.appendChild(b);
+      });
+    }
+    async function refresh() {
+      renderTabs();
+      clear(content);
+      content.appendChild(el('div', 'state small', '正在加载…'));
+      try {
+        const [bm, cols] = await Promise.all([
+          api('/api/forum/me/bookmarks'),
+          api('/api/forum/me/collections'),
+        ]);
+        bookmarks = bm.items || [];
+        collections = cols.items || [];
+        if (state.favTab === 'history') {
+          const h = await api('/api/forum/me/history');
+          history = h.items || [];
+        }
+      } catch (e) {
+        clear(content);
+        content.appendChild(el('div', 'state', e.message || '加载失败'));
+        return;
+      }
+      clear(content);
+      if (state.favTab === 'bookmarks') {
+        if (!bookmarks.length) {
+          const empty = el('div', 'card state empty-card');
+          empty.appendChild(el('div', 'empty-title', '还没有收藏话题'));
+          empty.appendChild(document.createTextNode('在话题详情页点一下「☆ 收藏」，就会出现在这里。'));
+          content.appendChild(empty);
+          return;
+        }
+        const list = el('div', 'saved-list');
+        bookmarks.forEach(function (item) {
+          list.appendChild(savedDiscussionRow(item, function (it) {
+            const actions = el('div', 'saved-actions');
+            const addBtn = el('button', 'btn-mini', '加入合集');
+            addBtn.type = 'button';
+            addBtn.addEventListener('click', function () { openAddToCollectionModal(it.discussion_id, it.title); });
+            const rmBtn = el('button', 'btn-mini btn-mini-danger', '取消收藏');
+            rmBtn.type = 'button';
+            rmBtn.addEventListener('click', async function () {
+              try {
+                await apiRequest('POST', '/api/forum/discussions/' + it.discussion_id + '/bookmark', {});
+                showToast('已取消收藏');
+                await refresh();
+              } catch (e) { showToast(e.message || '操作失败', true); }
+            });
+            actions.appendChild(addBtn); actions.appendChild(rmBtn);
+            return actions;
+          }));
+        });
+        content.appendChild(list);
+      } else if (state.favTab === 'history') {
+        const head = el('div', 'favorites-head-row');
+        head.appendChild(el('span', 'muted small', '最近浏览的 ' + history.length + ' 条话题（最多保留 200 条）'));
+        if (history.length) {
+          const clearBtn = el('button', 'btn-mini btn-mini-danger', '清空历史');
+          clearBtn.type = 'button';
+          clearBtn.addEventListener('click', function () {
+            openConfirmModal('清空浏览历史', '确定清空全部浏览历史吗？此操作不可恢复。', '确认清空', async function () {
+              try {
+                await apiRequest('DELETE', '/api/forum/me/history');
+                closeModal();
+                showToast('浏览历史已清空');
+                await refresh();
+              } catch (e) { closeModal(); showToast(e.message || '操作失败', true); }
+            });
+          });
+          head.appendChild(clearBtn);
+        }
+        content.appendChild(head);
+        if (!history.length) {
+          const empty = el('div', 'card state empty-card');
+          empty.appendChild(el('div', 'empty-title', '还没有浏览历史'));
+          content.appendChild(empty);
+          return;
+        }
+        const list = el('div', 'saved-list');
+        history.forEach(function (item) { item.category = 'history'; list.appendChild(savedDiscussionRow(item, null)); });
+        content.appendChild(list);
+      } else {
+        const head = el('div', 'favorites-head-row');
+        head.appendChild(el('span', 'muted small', '最多可创建 20 个合集，每个合集最多 200 条讨论'));
+        const newBtn = el('button', 'btn btn-primary btn-sm', '＋ 新建合集');
+        newBtn.type = 'button';
+        newBtn.addEventListener('click', function () { openCollectionFormModal(null, refresh); });
+        head.appendChild(newBtn);
+        content.appendChild(head);
+        if (!collections.length) {
+          const empty = el('div', 'card state empty-card');
+          empty.appendChild(el('div', 'empty-title', '还没有合集'));
+          empty.appendChild(document.createTextNode('建一个合集，把同主题的讨论收在一起，可以设为公开分享给其他同好。'));
+          content.appendChild(empty);
+          return;
+        }
+        const grid = el('div', 'collection-grid');
+        collections.forEach(function (c) {
+          const card = el('article', 'card collection-card');
+          const top = el('div', 'collection-card-top');
+          top.appendChild(el('strong', '', c.title || '未命名合集'));
+          top.appendChild(el('span', 'collection-vis', c.is_public ? '公开' : '私密'));
+          card.appendChild(top);
+          if (c.description) card.appendChild(el('p', 'muted small', c.description));
+          card.appendChild(el('div', 'muted small', (c.item_count || 0) + ' 条 · 更新于 ' + (formatRelative(c.updated_at) || '未知')));
+          const actions = el('div', 'collection-card-actions');
+          const view = el('button', 'btn-mini', '查看内容');
+          view.type = 'button';
+          view.addEventListener('click', function () { openCollectionModal(c.id); });
+          const edit = el('button', 'btn-mini', '编辑');
+          edit.type = 'button';
+          edit.addEventListener('click', function () { openCollectionFormModal(c, refresh); });
+          const del = el('button', 'btn-mini btn-mini-danger', '删除');
+          del.type = 'button';
+          del.addEventListener('click', function () {
+            openConfirmModal('删除合集', '确定删除合集「' + (c.title || '') + '」吗？合集里的条目不会被删除。', '确认删除', async function () {
+              try {
+                await apiRequest('DELETE', '/api/forum/collections/' + c.id);
+                closeModal();
+                showToast('合集已删除');
+                await refresh();
+              } catch (e) { closeModal(); showToast(e.message || '删除失败', true); }
+            });
+          });
+          actions.appendChild(view); actions.appendChild(edit); actions.appendChild(del);
+          card.appendChild(actions);
+          grid.appendChild(card);
+        });
+        content.appendChild(grid);
+      }
+    }
+    await refresh();
+  }
+
+  function setReplyTarget(target) {
+    state.replyTarget = target;
+    // 不改动已输入的草稿，只更新回复框顶部的目标条
+    const bar = document.querySelector('#reply-box .reply-target');
+    if (bar) {
+      clear(bar);
+      bar.hidden = false;
+      bar.appendChild(el('span', 'reply-target-text', '↪ 回复 #' + target.number + ' ' + target.author));
+      const clearBtn = el('button', 'btn-mini', '取消回复');
+      clearBtn.type = 'button';
+      clearBtn.addEventListener('click', function () { state.replyTarget = null; clear(bar); bar.hidden = true; });
+      bar.appendChild(clearBtn);
+    }
+    const area = document.querySelector('#reply-box textarea[name="content"]');
+    if (area) {
+      area.placeholder = '回复 #' + target.number + ' ' + target.author + '…';
+      area.focus();
+      if (area.scrollIntoView) area.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
   modalClose.addEventListener('click', closeModal);
   modalRoot.addEventListener('click', function (ev) { if (ev.target === modalRoot) closeModal(); });
   document.addEventListener('keydown', function (ev) {
@@ -3126,6 +4616,8 @@
 
   /* ---------------- 路由与事件 ---------------- */
   function route() {
+    // SPA 路由切换后同步导航高亮与登录态显隐（applyAuthUI 在状态加载前不调用）
+    if (state.me) applyAuthUI();
     const path = location.pathname;
     const m = path.match(/^\/d\/(\d+)(?:[-_].*)?\/?$/);
     if (m) {
@@ -3145,6 +4637,19 @@
       loadEconomyPage('orders');
     } else if (/^\/admin\/orders\/?$/.test(path)) {
       loadEconomyPage('admin-orders');
+    } else if (/^\/favorites\/?$/.test(path)) {
+      loadEconomyPage('favorites');
+    } else if (/^\/learn\/?$/.test(path)) {
+      loadEconomyPage('learn');
+    } else if (/^\/learn\/(\d+)\/?$/.test(path)) {
+      loadLearnTutorial(path.match(/^\/learn\/(\d+)\/?$/)[1]);
+    } else if (/^\/reviews\/?$/.test(path)) {
+      loadEconomyPage('reviews');
+    } else if (/^\/reviews\/([^/]+)\/?$/.test(path)) {
+      openReviewsRoute(decodeURIComponent(path.match(/^\/reviews\/([^/]+)\/?$/)[1]), '');
+    } else if (/^\/reviews\/([^/]+)\/([^/]+)\/?$/.test(path)) {
+      const rm = path.match(/^\/reviews\/([^/]+)\/([^/]+)\/?$/);
+      openReviewsRoute(decodeURIComponent(rm[1]), decodeURIComponent(rm[2]));
     } else {
       loadHome();
     }

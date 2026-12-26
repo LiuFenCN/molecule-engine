@@ -514,6 +514,43 @@ impl Server {
             .route("/api/forum/shop/tips", get(handle_forum_shop_tips))
             .route("/api/forum/shop/ledger", get(handle_forum_coin_ledger))
             .route("/api/forum/shop/settings", get(handle_forum_shop_settings))
+            // P2-5 社区扩展
+            .route("/api/forum/discussions/{id}/bookmark", post(handle_forum_bookmark_toggle))
+            .route("/api/forum/me/bookmarks", get(handle_forum_bookmarks))
+            .route("/api/forum/me/history", get(handle_forum_history).delete(handle_forum_history_clear))
+            .route("/api/forum/me/collections", get(handle_forum_collections_list))
+            .route("/api/forum/collections", post(handle_forum_collection_create))
+            .route(
+                "/api/forum/collections/{id}",
+                get(handle_forum_collection_get)
+                    .patch(handle_forum_collection_update)
+                    .delete(handle_forum_collection_delete),
+            )
+            .route("/api/forum/collections/{id}/items", post(handle_forum_collection_add_item))
+            .route(
+                "/api/forum/collections/{cid}/items/{did}",
+                axum::routing::delete(handle_forum_collection_remove_item),
+            )
+            .route("/api/forum/users/{id}", get(handle_forum_user_profile))
+            .route("/api/forum/users/{id}/connections", get(handle_forum_user_connections))
+            .route("/api/forum/users/{id}/collections", get(handle_forum_user_collections))
+            .route("/api/forum/users/{id}/follow", post(handle_forum_user_follow))
+            .route("/api/forum/tags/{id}/follow", post(handle_forum_tag_follow))
+            .route("/api/forum/me/tag-follows", get(handle_forum_my_tag_follows))
+            .route("/api/forum/learn/tutorials", get(handle_forum_learn_tutorials))
+            .route("/api/forum/learn/tutorials/{id}", get(handle_forum_learn_tutorial))
+            .route("/api/forum/learn/tutorials/{id}/progress", post(handle_forum_learn_progress))
+            .route("/api/forum/reviews/subjects", get(handle_forum_review_subjects))
+            .route("/api/forum/reviews/subjects/{key}", get(handle_forum_review_subject))
+            .route("/api/forum/reviews/subjects/{key}/rating", post(handle_forum_review_rate))
+            .route("/api/forum/shop/reviews", get(handle_forum_shop_reviews).post(handle_forum_shop_review_create))
+            .route("/api/forum/polls", post(handle_forum_poll_create))
+            .route("/api/forum/polls/{id}", get(handle_forum_poll_get))
+            .route("/api/forum/polls/{id}/vote", post(handle_forum_poll_vote))
+            .route("/api/forum/me/emojis", get(handle_forum_emojis_list).post(handle_forum_emoji_upload))
+            .route("/api/forum/me/emojis/{id}", axum::routing::delete(handle_forum_emoji_delete))
+            .route("/forum-emojis/{*path}", get(handle_forum_emoji_file))
+            .route("/api/forum/honors", get(handle_forum_honors))
             .route("/api/search", get(handle_search_api))
             .route("/api/favicon", get(handle_favicon_proxy))
             // 图片→WebP（静态/WebP 动图统一转换；壁纸上传用）
@@ -812,6 +849,9 @@ impl AppState {
     /// 站点专属的论坛用户头像目录（P2-3 个人资料上传）。
     pub fn forum_avatars_dir(&self, host: &str) -> std::path::PathBuf {
         site_data_dir(self.resolve_site(host)).join("forum-avatars")
+    }
+    pub fn forum_emojis_dir(&self, host: &str) -> std::path::PathBuf {
+        site_data_dir(self.resolve_site(host)).join("forum-emojis")
     }
 }
 

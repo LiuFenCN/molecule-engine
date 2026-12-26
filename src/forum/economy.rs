@@ -164,6 +164,11 @@ pub struct ShopProduct {
     pub aspect: String,
     pub stock: i64,
     pub per_limit: i64,
+    /// 商品评价（P2-5）
+    #[serde(default)]
+    pub rating_count: i64,
+    #[serde(default)]
+    pub rating_avg: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -174,6 +179,9 @@ pub struct ShopOrderItem {
     pub qty: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_link: Option<String>,
+    /// 当前订单的这件商品是否已评价（P2-5）。
+    #[serde(default)]
+    pub reviewed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1067,6 +1075,11 @@ impl ForumStore {
             },
             stock: r.try_get("stock").unwrap_or(-1),
             per_limit: r.try_get("per_limit").unwrap_or(0),
+            rating_count: r.try_get("rating_count").unwrap_or(0),
+            rating_avg: {
+                let a: f64 = r.try_get("rating_avg").unwrap_or(0.0);
+                (a * 100.0).round() / 100.0
+            },
         }
     }
 
@@ -1077,21 +1090,23 @@ impl ForumStore {
     ) -> Result<Vec<ShopProduct>, WriteError> {
         let pool = self.pool().await?;
         let mut sql = String::from(
-            "SELECT id, name, cat, description, price, fmt, size, lic, author, icon,
-                    features, spec, cover, sales, sort, active, aspect, stock, per_limit
-               FROM forum_shop_products WHERE active = 1",
+            "SELECT p.id, p.name, p.cat, p.description, p.price, p.fmt, p.size, p.lic, p.author, p.icon,
+                    p.features, p.spec, p.cover, p.sales, p.sort, p.active, p.aspect, p.stock, p.per_limit,
+                    (SELECT COUNT(*) FROM forum_shop_reviews r WHERE r.product_id = p.id) AS rating_count,
+                    (SELECT COALESCE(AVG(r.rating), 0) FROM forum_shop_reviews r WHERE r.product_id = p.id) AS rating_avg
+               FROM forum_shop_products p WHERE p.active = 1",
         );
         let cat = cat.map(str::trim).unwrap_or("");
         let q = q.map(str::trim).unwrap_or("");
         let has_cat = !cat.is_empty() && cat != "all";
         let has_q = !q.is_empty();
         if has_cat {
-            sql.push_str(" AND cat = ?");
+            sql.push_str(" AND p.cat = ?");
         }
         if has_q {
-            sql.push_str(" AND (name LIKE ? OR author LIKE ?)");
+            sql.push_str(" AND (p.name LIKE ? OR p.author LIKE ?)");
         }
-        sql.push_str(" ORDER BY sort ASC, id ASC");
+        sql.push_str(" ORDER BY p.sort ASC, p.id ASC");
         let mut query = sqlx::query(&sql);
         if has_cat {
             query = query.bind(cat);
@@ -1113,7 +1128,8 @@ impl ForumStore {
         let rows = if include_file_link {
             sqlx::query(
                 "SELECT i.product_id, i.name_snapshot, i.price_snapshot, i.qty,
-                        COALESCE((SELECT file_link FROM forum_shop_products p WHERE p.id = i.product_id), '') AS file_link
+                        COALESCE((SELECT file_link FROM forum_shop_products p WHERE p.id = i.product_id), '') AS file_link,
+                        EXISTS(SELECT 1 FROM forum_shop_reviews r WHERE r.order_id = i.order_id AND r.product_id = i.product_id) AS reviewed
                    FROM forum_shop_order_items i WHERE i.order_id = ? ORDER BY i.id ASC",
             )
             .bind(order_id)
@@ -1121,8 +1137,9 @@ impl ForumStore {
             .await?
         } else {
             sqlx::query(
-                "SELECT product_id, name_snapshot, price_snapshot, qty
-                   FROM forum_shop_order_items WHERE order_id = ? ORDER BY id ASC",
+                "SELECT i.product_id, i.name_snapshot, i.price_snapshot, i.qty,
+                        EXISTS(SELECT 1 FROM forum_shop_reviews r WHERE r.order_id = i.order_id AND r.product_id = i.product_id) AS reviewed
+                   FROM forum_shop_order_items i WHERE i.order_id = ? ORDER BY i.id ASC",
             )
             .bind(order_id)
             .fetch_all(pool)
@@ -1140,6 +1157,7 @@ impl ForumStore {
                 } else {
                     None
                 },
+                reviewed: r.try_get::<i64, _>("reviewed").unwrap_or(0) != 0,
             })
             .collect())
     }
@@ -1309,6 +1327,7 @@ impl ForumStore {
                 price_snapshot,
                 qty,
                 file_link: None,
+                reviewed: false,
             })
             .collect();
         Ok(order)
