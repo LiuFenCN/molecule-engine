@@ -71,7 +71,7 @@
     const u = user || {};
     const name = u.display_name || u.username || '访';
     const url = typeof u.avatar_url === 'string' ? u.avatar_url.trim() : '';
-    if (/^https?:\/\//i.test(url)) {
+    if (/^https?:\/\//i.test(url) || /^\/forum-avatars\//.test(url)) {
       const img = document.createElement('img');
       img.alt = '';
       img.loading = 'lazy';
@@ -271,10 +271,14 @@
       const btnNew = el('button', 'btn btn-primary btn-sm', '＋ 发布新话题');
       btnNew.type = 'button';
       btnNew.dataset.action = 'new-topic';
+      const btnProfile = el('button', 'btn btn-ghost btn-sm', '个人资料');
+      btnProfile.type = 'button';
+      btnProfile.dataset.action = 'profile';
       const btnOut = el('button', 'btn btn-ghost btn-sm', '退出登录');
       btnOut.type = 'button';
       btnOut.dataset.action = 'logout';
       meActions.appendChild(btnNew);
+      meActions.appendChild(btnProfile);
       meActions.appendChild(btnOut);
     } else {
       meAvatar.textContent = '访';
@@ -726,6 +730,190 @@
       }
     });
     openModal(isLogin ? '登录社区' : '加入社区', form);
+  }
+
+  /* ---------------- 个人资料 / 头像 / 修改密码（P2-3） ---------------- */
+  async function uploadAvatarFile(file) {
+    if (!file) return '';
+    if (!/^image\/(jpeg|png|webp|gif)$/i.test(file.type || '')) {
+      throw new Error('仅支持 JPG / PNG / WebP / GIF 图片');
+    }
+    if (file.size > 2 * 1024 * 1024) throw new Error('头像文件不能超过 2MB');
+    const fd = new FormData();
+    fd.append('file', file);
+    const headers = { Accept: 'application/json' };
+    const csrf = getCookie('csrf_token');
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+    const res = await fetch('/api/forum/me/avatar', {
+      method: 'POST',
+      headers: headers,
+      credentials: 'same-origin',
+      body: fd,
+    });
+    const txt = await res.text();
+    let data = null;
+    try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = null; }
+    if (!res.ok || !data || data.ok !== true) {
+      throw new Error((data && data.error) || ('头像上传失败（HTTP ' + res.status + '）'));
+    }
+    return data.avatar_url || '';
+  }
+
+  function openProfileModal() {
+    if (!isAuthed()) {
+      openAuthModal('login', '登录后可编辑个人资料');
+      return;
+    }
+    const u = state.me.user || {};
+    const fu = state.me.forum_user || {};
+    const form = el('form', 'modal-form');
+    const err = el('div', 'form-error');
+    err.hidden = true;
+    form.appendChild(err);
+
+    const head = el('div', 'profile-head');
+    const preview = el('div', 'avatar avatar-lg profile-avatar');
+    const headInfo = el('div', 'profile-head-info');
+    const uploadBtn = el('button', 'btn btn-ghost btn-sm profile-upload-btn', '上传新头像');
+    uploadBtn.type = 'button';
+    const uploadHint = el('span', 'form-hint', 'JPG / PNG / WebP / GIF，2MB 内，自动裁剪为 256×256');
+    const fileInput = el('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'image/jpeg,image/png,image/webp,image/gif';
+    fileInput.hidden = true;
+    headInfo.appendChild(uploadBtn);
+    headInfo.appendChild(uploadHint);
+    head.appendChild(preview);
+    head.appendChild(headInfo);
+    head.appendChild(fileInput);
+    form.appendChild(head);
+
+    const displayName = makeInput('display_name', 'text', '展示给其他同好的昵称', fu.display_name || u.display_name || u.username || '');
+    displayName.maxLength = 32;
+    form.appendChild(makeField('昵称', displayName));
+    const bio = makeTextarea('bio', '介绍一下自己（可选）', fu.bio || '', 3);
+    bio.maxLength = 200;
+    form.appendChild(makeField('个人简介', bio, '最多 200 个字符，会展示在话题和回复旁'));
+    const avatarUrl = makeInput('avatar_url', 'text', 'https://… 或留空使用首字母头像', u.avatar_url || fu.avatar_url || '');
+    form.appendChild(makeField('头像链接', avatarUrl, '也可以直接上传本地图片；清空则使用昵称首字母头像'));
+
+    function refreshPreview() {
+      const url = avatarUrl.value.trim();
+      setAvatar(preview, {
+        display_name: displayName.value.trim() || u.username || '我',
+        avatar_url: (/^https?:\/\//i.test(url) || /^\/forum-avatars\//.test(url)) ? url : '',
+      });
+    }
+    refreshPreview();
+    displayName.addEventListener('input', refreshPreview);
+    avatarUrl.addEventListener('input', refreshPreview);
+
+    uploadBtn.addEventListener('click', function () { fileInput.click(); });
+    fileInput.addEventListener('change', async function () {
+      const file = fileInput.files && fileInput.files[0];
+      fileInput.value = '';
+      if (!file) return;
+      uploadBtn.disabled = true;
+      uploadBtn.textContent = '上传中…';
+      formError(form, '');
+      try {
+        const url = await uploadAvatarFile(file);
+        if (url) {
+          avatarUrl.value = url;
+          refreshPreview();
+          await loadMe();
+          showToast('头像已更新');
+        }
+      } catch (e) {
+        formError(form, e.message || '头像上传失败');
+      }
+      uploadBtn.disabled = false;
+      uploadBtn.textContent = '上传新头像';
+    });
+
+    const divider = el('hr', 'profile-divider');
+    form.appendChild(divider);
+    const footer = el('div', 'profile-footer');
+    footer.appendChild(el('span', 'form-hint', '想更换登录密码？'));
+    const pwdBtn = el('button', 'link-btn', '修改密码');
+    pwdBtn.type = 'button';
+    pwdBtn.addEventListener('click', openPasswordModal);
+    footer.appendChild(pwdBtn);
+    form.appendChild(footer);
+    const submit = modalFormButtons(form, '保存资料');
+
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      formError(form, '');
+      const payload = {
+        display_name: displayName.value.trim(),
+        bio: bio.value.trim(),
+        avatar_url: avatarUrl.value.trim(),
+      };
+      if (!payload.display_name) { formError(form, '昵称不能为空'); return; }
+      if (Array.from(payload.display_name).length > 32) { formError(form, '昵称不能超过 32 个字符'); return; }
+      submit.disabled = true;
+      submit.textContent = '保存中…';
+      try {
+        await apiRequest('POST', '/api/forum/me/profile', payload);
+        await loadMe();
+        closeModal();
+        showToast('个人资料已保存');
+        if (state.currentDetailId) {
+          await loadDetail(state.currentDetailId);
+        } else if (!homeView.hidden) {
+          await loadFeed();
+        }
+      } catch (e2) {
+        formError(form, e2.message || '保存失败');
+        submit.disabled = false;
+        submit.textContent = '保存资料';
+      }
+    });
+    openModal('个人资料', form);
+  }
+
+  function openPasswordModal() {
+    if (!isAuthed()) {
+      openAuthModal('login');
+      return;
+    }
+    const form = el('form', 'modal-form');
+    const err = el('div', 'form-error');
+    err.hidden = true;
+    form.appendChild(err);
+    const current = makeInput('current_password', 'password', '当前密码');
+    current.autocomplete = 'current-password';
+    form.appendChild(makeField('当前密码', current));
+    const next = makeInput('new_password', 'password', '至少 8 位');
+    next.autocomplete = 'new-password';
+    form.appendChild(makeField('新密码', next, '长度 8–128 位'));
+    const confirm = makeInput('confirm_password', 'password', '再输入一次新密码');
+    confirm.autocomplete = 'new-password';
+    form.appendChild(makeField('确认新密码', confirm));
+    const submit = modalFormButtons(form, '修改密码');
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      formError(form, '');
+      if (!current.value) { formError(form, '请输入当前密码'); return; }
+      if (next.value.length < 8) { formError(form, '新密码至少 8 位'); return; }
+      if (next.value !== confirm.value) { formError(form, '两次输入的新密码不一致'); return; }
+      submit.disabled = true;
+      submit.textContent = '提交中…';
+      try {
+        await apiRequest('POST', '/api/forum/me/password', {
+          current_password: current.value,
+          new_password: next.value,
+        });
+        closeModal();
+        showToast('密码已修改，下次登录请使用新密码');
+      } catch (e2) {
+        formError(form, e2.message || '修改失败');
+        submit.disabled = false;
+        submit.textContent = '修改密码';
+      }
+    });
+    openModal('修改密码', form);
   }
 
   async function doLogout() {
@@ -1614,6 +1802,13 @@
     } else if (action === 'reports') {
       ev.preventDefault();
       openReportsModal();
+    } else if (action === 'profile' || action === 'me') {
+      ev.preventDefault();
+      if (!isAuthed()) {
+        openAuthModal('login');
+      } else {
+        openProfileModal();
+      }
     }
   });
 

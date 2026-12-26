@@ -459,6 +459,14 @@ impl Server {
             .route("/api/comments/add", post(handle_comments_add))
             // 论坛：只读 + 可写 API
             .route("/api/forum/me", get(handle_forum_me))
+            .route("/api/forum/me/profile", post(handle_forum_update_profile))
+            .route("/api/forum/me/password", post(handle_forum_change_password))
+            .route(
+                "/api/forum/me/avatar",
+                post(handle_forum_upload_avatar)
+                    .layer(axum::extract::DefaultBodyLimit::max(3 * 1024 * 1024)),
+            )
+            .route("/forum-avatars/{*path}", get(handle_forum_avatar_file))
             .route("/api/forum/overview", get(handle_forum_overview))
             .route("/api/forum/tags", get(handle_forum_tags))
             .route("/api/forum/discussions", get(handle_forum_discussions).post(handle_forum_create_discussion))
@@ -766,6 +774,11 @@ impl AppState {
     /// 站点专属的收藏图片目录（用于静态资源路由按 Host 隔离）。
     pub fn collection_images_dir(&self, host: &str) -> std::path::PathBuf {
         site_data_dir(self.resolve_site(host)).join("collection-images")
+    }
+
+    /// 站点专属的论坛用户头像目录（P2-3 个人资料上传）。
+    pub fn forum_avatars_dir(&self, host: &str) -> std::path::PathBuf {
+        site_data_dir(self.resolve_site(host)).join("forum-avatars")
     }
 }
 

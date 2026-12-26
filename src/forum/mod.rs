@@ -705,6 +705,33 @@ impl ForumStore {
         })
     }
 
+    /// 登录用户在个人资料页保存昵称/简介/头像后，同步其已绑定的论坛身份。
+    /// 仅按 `auth_user_id` 更新，未绑定的历史作者不受影响。
+    pub async fn update_bound_profile(
+        &self,
+        auth_user_id: &str,
+        display_name: &str,
+        bio: &str,
+        avatar_url: &str,
+    ) -> Result<(), WriteError> {
+        let pool = self.pool().await?;
+        sqlx::query(
+            "UPDATE forum_users SET
+               display_name = CASE WHEN ? <> '' THEN ? ELSE display_name END,
+               bio = ?,
+               avatar_url = ?
+             WHERE auth_user_id = ?",
+        )
+        .bind(display_name)
+        .bind(display_name)
+        .bind(bio)
+        .bind(avatar_url)
+        .bind(auth_user_id)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
     /// 把引擎登录账号映射为论坛身份。只按 `auth_user_id` 关联，绝不按用户名
     /// 认领导入的 Flarum 作者，避免新注册用户冒用历史作者身份。
     pub async fn ensure_engine_user(

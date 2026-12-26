@@ -278,6 +278,7 @@ impl UserStore {
         let pw = updates.password.clone();
         let r = updates.role.clone();
         let b = updates.bio.clone();
+        let av = updates.avatar.clone();
 
         {
             let mut data = self.users.write().await;
@@ -288,6 +289,7 @@ impl UserStore {
             if let Some(val) = pw { user.password_hash = hash_password(&val); }
             if let Some(val) = r { user.role = val; }
             if let Some(val) = b { user.bio = Some(val); }
+            if let Some(val) = av { user.avatar = if val.trim().is_empty() { None } else { Some(val) }; }
             data.last_updated = now;
         }
 
@@ -337,6 +339,7 @@ pub struct UserUpdate {
     pub password: Option<String>,
     pub role: Option<UserRole>,
     pub bio: Option<String>,
+    pub avatar: Option<String>,
 }
 
 /// 从外部论坛（如 Flarum MySQL）批量迁入的账号。

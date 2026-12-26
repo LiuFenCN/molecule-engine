@@ -165,7 +165,295 @@ fn body_str<'a>(body: &'a serde_json::Value, key: &str) -> &'a str {
     body.get(key).and_then(|v| v.as_str()).unwrap_or("")
 }
 
+/* ---------------- P2-3 个人资料 / 头像 / 改密 ---------------- */
+
+fn valid_avatar_url(url: &str) -> bool {
+    if url.is_empty() {
+        return true;
+    }
+    if url.chars().count() > 500 || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    (url.starts_with("http://") || url.starts_with("https://"))
+        || (url.starts_with("/forum-avatars/") && !url.contains("..") && !url.contains('\\'))
+}
+
+fn avatar_file_stem(auth_id: &str) -> String {
+    let raw: String = auth_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(48)
+        .collect();
+    if raw.is_empty() {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        auth_id.hash(&mut h);
+        format!("u{:016x}", h.finish())
+    } else {
+        raw
+    }
+}
+
+/// 校验并裁剪上传的头像：仅接受位图，输出 256×256 PNG。
+fn normalize_avatar_image(data: &[u8]) -> Result<Vec<u8>, &'static str> {
+    use image::ImageFormat;
+    if data.is_empty() {
+        return Err("头像文件为空");
+    }
+    if data.len() > 2 * 1024 * 1024 {
+        return Err("头像文件不能超过 2MB");
+    }
+    match image::guess_format(data) {
+        Ok(ImageFormat::Jpeg) | Ok(ImageFormat::Png) | Ok(ImageFormat::WebP) | Ok(ImageFormat::Gif) => {}
+        _ => return Err("仅支持 JPG / PNG / WebP / GIF 头像"),
+    }
+    let img = image::load_from_memory(data).map_err(|_| "头像图片无法解析")?;
+    let resized = img.resize_to_fill(256, 256, image::imageops::FilterType::Lanczos3);
+    let mut out = Vec::new();
+    let mut cursor = std::io::Cursor::new(&mut out);
+    resized
+        .write_to(&mut cursor, ImageFormat::Png)
+        .map_err(|_| "头像图片处理失败")?;
+    Ok(out)
+}
+
+pub(super) async fn handle_forum_update_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    let display_name = body_str(&body, "display_name").trim().to_string();
+    let bio = body_str(&body, "bio").trim().to_string();
+    let avatar_url = body_str(&body, "avatar_url").trim().to_string();
+    if display_name.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "昵称不能为空");
+    }
+    if display_name.chars().count() > 32 {
+        return json_error(StatusCode::BAD_REQUEST, "昵称不能超过 32 个字符");
+    }
+    if bio.chars().count() > 200 {
+        return json_error(StatusCode::BAD_REQUEST, "个人简介不能超过 200 个字符");
+    }
+    if !valid_avatar_url(&avatar_url) {
+        return json_error(StatusCode::BAD_REQUEST, "头像地址需为 http(s) 链接或已上传的站点头像");
+    }
+    let update = crate::user::UserUpdate {
+        display_name: Some(display_name.clone()),
+        bio: Some(bio.clone()),
+        avatar: Some(avatar_url.clone()),
+        ..Default::default()
+    };
+    if let Err(e) = state.user_store.update_user(&actor.auth_id, update).await {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+    }
+    let store = state.forum_store(&host_of(&headers));
+    if let Err(e) = store
+        .update_bound_profile(&actor.auth_id, &display_name, &bio, &avatar_url)
+        .await
+    {
+        return write_error(e);
+    }
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "ok": true,
+            "display_name": display_name,
+            "bio": bio,
+            "avatar_url": avatar_url,
+        })),
+    )
+        .into_response()
+}
+
+pub(super) async fn handle_forum_change_password(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    let current_password = body_str(&body, "current_password");
+    let new_password = body_str(&body, "new_password");
+    if new_password.chars().count() < 8 || new_password.chars().count() > 128 {
+        return json_error(StatusCode::BAD_REQUEST, "新密码长度需为 8–128 位");
+    }
+    match state
+        .user_store
+        .authenticate(&actor.username, current_password)
+        .await
+    {
+        Some(user) if user.id == actor.auth_id => {}
+        _ => return json_error(StatusCode::BAD_REQUEST, "当前密码不正确"),
+    }
+    let update = crate::user::UserUpdate {
+        password: Some(new_password.to_string()),
+        ..Default::default()
+    };
+    match state.user_store.update_user(&actor.auth_id, update).await {
+        Ok(_) => (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response(),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+pub(super) async fn handle_forum_upload_avatar(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    mut multipart: axum::extract::Multipart,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
+    let mut bytes: Option<Vec<u8>> = None;
+    loop {
+        match multipart.next_field().await {
+            Ok(Some(field)) => {
+                let is_file = field.name() == Some("file") || field.file_name().is_some();
+                if !is_file {
+                    continue;
+                }
+                match field.bytes().await {
+                    Ok(data) => {
+                        if data.len() > 2 * 1024 * 1024 {
+                            return json_error(StatusCode::PAYLOAD_TOO_LARGE, "头像文件不能超过 2MB");
+                        }
+                        bytes = Some(data.to_vec());
+                        break;
+                    }
+                    Err(_) => {
+                        return json_error(StatusCode::BAD_REQUEST, "头像上传失败：文件过大或内容不完整")
+                    }
+                }
+            }
+            Ok(None) => break,
+            Err(_) => return json_error(StatusCode::BAD_REQUEST, "上传内容解析失败"),
+        }
+    }
+    let Some(data) = bytes else {
+        return json_error(StatusCode::BAD_REQUEST, "请选择要上传的头像图片");
+    };
+    let png = match normalize_avatar_image(&data) {
+        Ok(v) => v,
+        Err(msg) => return json_error(StatusCode::BAD_REQUEST, msg),
+    };
+    let dir = state.forum_avatars_dir(&host_of(&headers));
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("头像目录创建失败: {e}"),
+        );
+    }
+    let stem = avatar_file_stem(&actor.auth_id);
+    let file_name = format!("{stem}.png");
+    let path = dir.join(&file_name);
+    if let Err(e) = std::fs::write(&path, &png) {
+        return json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("头像写入失败: {e}"),
+        );
+    }
+    let stamp = chrono::Utc::now().timestamp();
+    let url = format!("/forum-avatars/{file_name}?v={stamp}");
+    let update = crate::user::UserUpdate {
+        avatar: Some(url.clone()),
+        ..Default::default()
+    };
+    if let Err(e) = state.user_store.update_user(&actor.auth_id, update).await {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+    }
+    let store = state.forum_store(&host_of(&headers));
+    let display = if actor.forum_user.display_name.trim().is_empty() {
+        actor.username.as_str()
+    } else {
+        actor.forum_user.display_name.as_str()
+    };
+    if let Err(e) = store
+        .update_bound_profile(&actor.auth_id, display, &actor.forum_user.bio, &url)
+        .await
+    {
+        return write_error(e);
+    }
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "ok": true, "avatar_url": url })),
+    )
+        .into_response()
+}
+
+pub(super) async fn handle_forum_avatar_file(
+    State(state): State<AppState>,
+    Path(path): Path<String>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let base = state.forum_avatars_dir(&host_of(&headers));
+    let base_str = base.to_string_lossy().into_owned();
+    let Some(file_path) = crate::fs_util::safe_join(&base_str, &path) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    if let Ok(content) = tokio::fs::read(&file_path).await {
+        let mime = mime_guess::from_path(&file_path).first_or_octet_stream();
+        return axum::response::Response::builder()
+            .header(header::CONTENT_TYPE, mime.as_ref())
+            .header(axum::http::header::CACHE_CONTROL, "public, max-age=31536000, immutable")
+            .header(axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .body(axum::body::Body::from(content))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
+    StatusCode::NOT_FOUND.into_response()
+}
+
 /* ---------------- 账号状态 / 注册 ---------------- */
+
+#[cfg(test)]
+mod avatar_validation_tests {
+    use super::*;
+
+    #[test]
+    fn avatar_urls_accept_http_and_uploaded_site_paths_only() {
+        assert!(valid_avatar_url(""));
+        assert!(valid_avatar_url("https://example.com/a.png"));
+        assert!(valid_avatar_url("http://example.com/a.png"));
+        assert!(valid_avatar_url("/forum-avatars/flarum-2.png?v=123"));
+        assert!(!valid_avatar_url("javascript:alert(1)"));
+        assert!(!valid_avatar_url("data:image/png;base64,AAAA"));
+        assert!(!valid_avatar_url("//evil.example/a.png"));
+        assert!(!valid_avatar_url("/forum-avatars/../users.json"));
+        assert!(!valid_avatar_url("https://example.com/a b.png"));
+    }
+
+    #[test]
+    fn avatar_stem_keeps_safe_ascii_and_hashes_empty() {
+        assert_eq!(avatar_file_stem("flarum-2"), "flarum-2");
+        assert_eq!(avatar_file_stem("u17982171983589526382"), "u17982171983589526382");
+        let hashed = avatar_file_stem("中文/../");
+        assert!(hashed.starts_with('u'));
+        assert_eq!(hashed.len(), 17);
+        assert_eq!(hashed, avatar_file_stem("中文/../"));
+    }
+
+    #[test]
+    fn normalize_avatar_image_resizes_to_256_png_and_rejects_garbage() {
+        assert!(normalize_avatar_image(b"not an image").is_err());
+        assert!(normalize_avatar_image(b"").is_err());
+        let img = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            32,
+            64,
+            image::Rgba([30, 180, 120, 255]),
+        ));
+        let mut input = Vec::new();
+        let mut cursor = std::io::Cursor::new(&mut input);
+        img.write_to(&mut cursor, image::ImageFormat::Png).unwrap();
+        let out = normalize_avatar_image(&input).expect("png should normalize");
+        let decoded = image::load_from_memory(&out).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (256, 256));
+    }
+}
 
 pub(super) async fn handle_forum_me(
     State(state): State<AppState>,
