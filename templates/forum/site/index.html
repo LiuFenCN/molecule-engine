@@ -101,16 +101,32 @@
       </section>
 
       <div class="layout">
-        <aside class="left-col card">
-          <div class="side-head">
-            <span class="side-mark">#</span>
-            <span>兴趣版块</span>
-          </div>
-          <button class="side-home is-active" id="all-tags-btn" type="button">全部话题</button>
-          <button class="side-home side-followed" id="followed-tags-btn" type="button" hidden>我关注的版块 <span class="side-count" id="followed-tags-count"></span></button>
-          <div class="tag-tree" id="tag-tree">
-            <div class="state small">正在加载版块…</div>
-          </div>
+        <aside class="left-col">
+          <section class="card side-nav-card" aria-label="社区导航">
+            <div class="rail-brand">
+              <span class="rail-mark" aria-hidden="true">猫</span>
+              <span class="rail-brand-text"><strong id="rail-brand-name">猫HI 贴吧</strong><span>CAT HI · BBS</span></span>
+            </div>
+            <nav class="rail-nav" aria-label="同好社区导航">
+              <a class="rail-link is-active" href="/" data-nav="home"><span class="rail-ico">⌂</span>首页</a>
+              <button class="rail-link" type="button" data-action="rail-profile"><span class="rail-ico">☺</span>我的</button>
+              <a class="rail-link" href="/favorites" data-nav="favorites"><span class="rail-ico">☆</span>关注的话题</a>
+              <a class="rail-link" href="/reviews" data-nav="reviews"><span class="rail-ico">✎</span>评价</a>
+              <a class="rail-link" href="/quests" data-nav="quests"><span class="rail-ico">✓</span>任务中心</a>
+              <a class="rail-link" href="/dress" data-nav="dress"><span class="rail-ico">❖</span>装扮</a>
+            </nav>
+          </section>
+          <section class="card side-tags-card" aria-label="兴趣版块">
+            <div class="side-head">
+              <span class="side-mark">#</span>
+              <span>兴趣版块</span>
+            </div>
+            <button class="side-home is-active" id="all-tags-btn" type="button">全部版块</button>
+            <button class="side-home side-followed" id="followed-tags-btn" type="button" hidden>我关注的版块 <span class="side-count" id="followed-tags-count"></span></button>
+            <div class="tag-tree" id="tag-tree">
+              <div class="state small">正在加载版块…</div>
+            </div>
+          </section>
         </aside>
 
         <section class="feed-col" id="feed">
@@ -121,15 +137,21 @@
               <span class="muted small" id="feed-count"></span>
               <button class="btn btn-ghost btn-sm feed-follow-btn" id="feed-follow-btn" type="button" hidden>☆ 关注版块</button>
             </div>
-            <div class="sort-tabs" id="sort-tabs" role="tablist" aria-label="排序">
-              <button class="sort-tab is-active" data-sort="latest" type="button">最新回复</button>
-              <button class="sort-tab" data-sort="newest" type="button">最新发布</button>
-              <button class="sort-tab" data-sort="hot" type="button">最热</button>
+            <div class="feed-tools">
+              <div class="sort-tabs" id="sort-tabs" role="tablist" aria-label="排序">
+                <button class="sort-tab is-active" data-sort="latest" type="button">最新回复</button>
+                <button class="sort-tab" data-sort="newest" type="button">最新发布</button>
+                <button class="sort-tab" data-sort="hot" type="button">最热</button>
+              </div>
+              <button class="btn btn-primary btn-sm feed-new-btn guest-action" type="button" data-action="new-topic">＋ 发帖</button>
             </div>
           </div>
           <div class="feed-cta">
-            <button class="btn btn-primary btn-sm" type="button" data-action="new-topic">＋ 写新帖子</button>
-            <span class="muted small">分享作品、提问或串门子，登录后即可发帖</span>
+            <span class="compose-avatar" aria-hidden="true">我</span>
+            <button class="compose-mock guest-action" type="button" data-action="new-topic">
+              <span>嗯？今天想说点什么…吐槽、晒图、求助都行</span>
+            </button>
+            <button class="btn btn-primary btn-sm compose-send guest-action" type="button" data-action="new-topic">发布</button>
           </div>
           <div class="feed-list" id="feed-list">
             <div class="state">正在加载话题…</div>

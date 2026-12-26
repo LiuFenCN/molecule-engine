@@ -353,7 +353,9 @@
       else if (key === 'favorites') active = /^\/favorites\/?$/.test(location.pathname);
       else if (key === 'learn') active = /^\/learn(?:\/|$)/.test(location.pathname);
       else if (key === 'reviews') active = /^\/reviews(?:\/|$)/.test(location.pathname);
-      if (active) node.classList.add('pill-active');
+      if (node.classList.contains('rail-link')) {
+        node.classList.toggle('is-active', active);
+      } else if (active) node.classList.add('pill-active');
       else if (node.classList.contains('pill')) node.classList.remove('pill-active');
     });
     document.querySelectorAll('[data-action="login"], [data-action="register"]').forEach(function (node) {
@@ -361,7 +363,7 @@
       if (node.closest('.modal') || node.closest('#me-actions')) return;
       node.hidden = authed;
     });
-    document.querySelectorAll('[data-action="logout"], [data-action="new-topic"]').forEach(function (node) {
+    document.querySelectorAll('[data-action="logout"], [data-action="new-topic"]:not(.guest-action)').forEach(function (node) {
       node.hidden = !authed;
     });
     document.querySelectorAll('[data-action="me"]').forEach(function (node) {
@@ -1395,13 +1397,36 @@
       return;
     }
     state.tagTree.forEach(function (t) {
-      const group = el('div', 'tag-group');
-      group.appendChild(makeTagRow(t, false));
+      const group = el('div', 'tag-group is-collapsed');
+      const row = makeTagRow(t, false);
+      group.appendChild(row);
       const children = t.children || [];
       if (children.length) {
         const box = el('div', 'tag-children');
         children.forEach(function (c) { box.appendChild(makeTagRow(c, true)); });
         group.appendChild(box);
+        const caret = row.querySelector('.tag-caret');
+        const syncCaret = function () {
+          if (caret) caret.textContent = group.classList.contains('is-collapsed') ? '▸' : '▾';
+        };
+        const setCollapsed = function (collapsed) {
+          group.classList.toggle('is-collapsed', !!collapsed);
+          syncCaret();
+        };
+        // 根版块默认收起，避免首屏版块树过长；点箭头展开，点整行筛选话题时也顺手展开
+        syncCaret();
+        if (caret) {
+          caret.addEventListener('click', function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            setCollapsed(!group.classList.contains('is-collapsed'));
+          });
+        }
+        row.addEventListener('click', function () { setCollapsed(false); });
+        row.addEventListener('keydown', function (ev) {
+          if (ev.key === 'ArrowRight') { ev.preventDefault(); ev.stopPropagation(); setCollapsed(false); }
+          else if (ev.key === 'ArrowLeft') { ev.preventDefault(); ev.stopPropagation(); setCollapsed(true); }
+        });
       }
       tagTreeEl.appendChild(group);
     });
@@ -1412,7 +1437,16 @@
     allTagsBtn.classList.toggle('is-active', !state.followedOnly && state.activeTag === null);
     if (followedTagsBtn) followedTagsBtn.classList.toggle('is-active', state.followedOnly);
     tagTreeEl.querySelectorAll('.tag-row').forEach(function (row) {
-      row.classList.toggle('is-active', !state.followedOnly && Number(row.dataset.tagId) === state.activeTag);
+      const active = !state.followedOnly && Number(row.dataset.tagId) === state.activeTag;
+      row.classList.toggle('is-active', active);
+      if (active) {
+        const group = row.closest('.tag-group');
+        if (group && group.classList.contains('is-collapsed')) {
+          group.classList.remove('is-collapsed');
+          const caret = group.querySelector('.tag-caret');
+          if (caret) caret.textContent = '▾';
+        }
+      }
     });
     feedHeading.textContent = state.followedOnly ? '我关注的版块' : (state.activeTag === null ? (state.q ? '搜索结果' : '全部话题') : state.activeTagName);
     syncTagFollowUI();
@@ -3595,7 +3629,7 @@
     } else if (action === 'toggle-theme') {
       ev.preventDefault();
       toggleTheme();
-    } else if (action === 'profile' || action === 'me') {
+    } else if (action === 'profile' || action === 'me' || action === 'rail-profile') {
       ev.preventDefault();
       if (!isAuthed()) {
         openAuthModal('login');
