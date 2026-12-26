@@ -21,11 +21,18 @@
   var usernameInput = document.getElementById('admin-username');
   var emailInput = document.getElementById('admin-email');
   var passwordInput = document.getElementById('admin-password');
+  var importFileInput = document.getElementById('import-file');
+  var importBtn = document.getElementById('import-btn');
+  var importErrorBox = document.getElementById('import-error');
+  var importAdminUsername = document.getElementById('import-admin-username');
+  var importAdminEmail = document.getElementById('import-admin-email');
+  var importAdminPassword = document.getElementById('import-admin-password');
 
   var templates = [];
   var selectedTemplate = '';
   var currentStep = 1;
   var submitting = false;
+  var importing = false;
 
   var CHECK_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
 
@@ -328,6 +335,127 @@
           submitBtn.textContent = '创建站点';
         }
       });
+  }
+
+  function setImportError(message) {
+    if (!importErrorBox) return;
+    if (!message) {
+      importErrorBox.hidden = true;
+      importErrorBox.textContent = '';
+      return;
+    }
+    importErrorBox.textContent = message;
+    importErrorBox.hidden = false;
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
+    });
+  }
+
+  function submitImport() {
+    if (importing || submitting) return;
+    setImportError('');
+    var file = importFileInput && importFileInput.files && importFileInput.files[0];
+    if (!file) {
+      setImportError('请先选择要导入的站点数据包（.zip）。');
+      return;
+    }
+    if (!/\.zip$/i.test(file.name)) {
+      setImportError('站点数据包需要是 .zip 文件。');
+      return;
+    }
+    var formData = new FormData();
+    formData.append('file', file, file.name);
+    if (importAdminUsername && importAdminUsername.value.trim()) {
+      formData.append('admin_username', importAdminUsername.value.trim());
+    }
+    if (importAdminEmail && importAdminEmail.value.trim()) {
+      formData.append('admin_email', importAdminEmail.value.trim());
+    }
+    if (importAdminPassword && importAdminPassword.value) {
+      formData.append('admin_password', importAdminPassword.value);
+    }
+    if (domainInput && domainInput.value.trim()) {
+      formData.append('target_domain', domainInput.value.trim());
+    }
+
+    importing = true;
+    if (importBtn) {
+      importBtn.disabled = true;
+      importBtn.textContent = '正在导入并恢复…';
+    }
+    fetch('/api/setup/import', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-CSRF-Token': readCookie('csrf_token') },
+      body: formData
+    })
+      .then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          return { ok: res.ok, data: data };
+        });
+      })
+      .then(function (result) {
+        importing = false;
+        if (importBtn) {
+          importBtn.disabled = false;
+          importBtn.textContent = '导入并恢复站点';
+        }
+        if (!result.ok || result.data.success === false) {
+          setImportError(result.data.error || result.data.message || '导入失败，请检查站点包后重试。');
+          return;
+        }
+        var data = result.data || {};
+        var site = data.site || {};
+        var restored = data.restored || {};
+        var title = document.getElementById('success-title');
+        var lede = document.getElementById('success-lede');
+        var footnote = document.getElementById('success-footnote');
+        if (title) title.textContent = '站点数据已导入';
+        if (lede) {
+          var lines = [
+            '已恢复站点「' + escapeHtml(site.title || site.id || '未命名站点') + '」',
+            '内容文件 ' + Number(restored.content_files || 0) + ' 个，数据文件 ' + Number(restored.data_files || 0) + ' 个',
+            '重启分子引擎后生效。'
+          ];
+          lede.innerHTML = lines.join('<br>');
+        }
+        if (footnote) {
+          var adminNames = Array.isArray(restored.admin_usernames) ? restored.admin_usernames : [];
+          if (restored.shared_users && adminNames.length) {
+            footnote.innerHTML = '已恢复原站点账号，可用原管理员账号 <code>' + escapeHtml(adminNames.join('、')) + '</code> 登录 <code>/admin</code>。';
+          } else if (restored.admin_created) {
+            footnote.textContent = '管理员账号已创建，重启后可用该账号登录 /admin。';
+          } else {
+            footnote.textContent = '重启后访问站点根路径查看页面，/admin 进入管理后台。';
+          }
+        }
+        showResult('success');
+      })
+      .catch(function () {
+        importing = false;
+        if (importBtn) {
+          importBtn.disabled = false;
+          importBtn.textContent = '导入并恢复站点';
+        }
+        setImportError('无法连接服务器，请检查网络后重试。');
+      });
+  }
+
+  if (importBtn) importBtn.addEventListener('click', submitImport);
+  if (importFileInput) {
+    importFileInput.addEventListener('change', function () { setImportError(''); });
+  }
+  var importPanel = document.getElementById('import-panel');
+  if (importPanel) {
+    importPanel.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && ev.target && ev.target.tagName === 'INPUT') {
+        ev.preventDefault();
+        submitImport();
+      }
+    });
   }
 
   function bindCopy(buttonId) {

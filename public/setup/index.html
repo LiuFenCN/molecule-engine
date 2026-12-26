@@ -66,6 +66,36 @@
             </div>
           </div>
 
+          <details id="import-panel" class="import-panel">
+            <summary>已有导出的站点数据？直接导入恢复</summary>
+            <div class="import-body">
+              <p class="field-hint">上传从分子引擎导出的站点包（<code>.zip</code>），会自动恢复站点配置、内容和数据库；无需重新选模板。包内没有管理员账号时，才需要填写下方管理员信息。</p>
+              <div class="field">
+                <label for="import-file">站点数据包</label>
+                <input id="import-file" type="file" accept=".zip,application/zip" />
+              </div>
+              <div class="import-admin-grid">
+                <div class="field">
+                  <label for="import-admin-username">管理员用户名 <span class="optional">包内无账号时必填</span></label>
+                  <input id="import-admin-username" type="text" maxlength="32" placeholder="3–32 位字母、数字、_ 或 -" autocomplete="off" />
+                </div>
+                <div class="field">
+                  <label for="import-admin-email">管理员邮箱 <span class="optional">包内无账号时必填</span></label>
+                  <input id="import-admin-email" type="email" maxlength="120" placeholder="admin@example.com" autocomplete="off" />
+                </div>
+                <div class="field">
+                  <label for="import-admin-password">管理员密码 <span class="optional">包内无账号时必填</span></label>
+                  <input id="import-admin-password" type="password" minlength="8" maxlength="128" placeholder="至少 8 位" autocomplete="new-password" />
+                </div>
+              </div>
+              <p id="import-error" class="error" role="alert" hidden></p>
+              <div class="import-actions">
+                <span class="field-hint">导入会写入 config.toml 并覆盖当前空实例的站点配置。</span>
+                <button id="import-btn" class="primary" type="button">导入并恢复站点</button>
+              </div>
+            </div>
+          </details>
+
           <div class="step-actions">
             <span class="action-spacer"></span>
             <button class="primary" type="submit">继续</button>

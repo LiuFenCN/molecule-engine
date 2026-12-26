@@ -3,6 +3,7 @@
 use super::*;
 use axum::extract::Path as AxumPath;
 use std::sync::atomic::Ordering;
+use tokio::io::AsyncWriteExt;
 
 #[derive(Deserialize)]
 pub struct SetupCompleteRequest {
@@ -343,6 +344,299 @@ pub(super) async fn handle_setup_complete(
         },
         "admin": { "username": username },
         "message": "配置已保存，请重启引擎后访问站点",
+    }))
+    .into_response()
+}
+
+fn local_users_summary(root: &std::path::Path) -> (usize, Vec<String>) {
+    let path = root.join("data").join("users.json");
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return (0, Vec::new());
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return (0, Vec::new());
+    };
+    let users = val
+        .get("users")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let admins = users
+        .iter()
+        .filter(|u| {
+            u.get("role")
+                .and_then(|r| r.as_str())
+                .map(|r| r.eq_ignore_ascii_case("admin"))
+                .unwrap_or(false)
+        })
+        .filter_map(|u| u.get("username").and_then(|n| n.as_str()).map(|s| s.to_string()))
+        .collect();
+    (users.len(), admins)
+}
+
+fn validate_import_admin_fields(
+    username: &str,
+    email: &str,
+    password: &str,
+) -> std::result::Result<(), String> {
+    let uname_ok = (3..=32).contains(&username.len())
+        && username
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if !uname_ok {
+        return Err("管理员用户名需为 3–32 位字母、数字、_ 或 -".to_string());
+    }
+    if !email.contains('@') || email.len() > 120 || email.contains(char::is_whitespace) {
+        return Err("管理员邮箱格式不正确".to_string());
+    }
+    if password.len() < 8 || password.len() > 128 {
+        return Err("管理员密码至少 8 位（不超过 128 位）".to_string());
+    }
+    Ok(())
+}
+
+/// 首次部署页面上传站点导出包，自动恢复站点配置、内容目录和运行数据。
+pub(super) async fn handle_setup_import(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    mut multipart: axum::extract::Multipart,
+) -> Response {
+    if state.config.setup_completed {
+        return setup_error(StatusCode::CONFLICT, "站点已经初始化完成，不能通过首次部署入口覆盖当前站点");
+    }
+    if !verify_setup_csrf(&headers) {
+        return setup_error(StatusCode::FORBIDDEN, "CSRF 校验失败，请刷新初始化页面后重试");
+    }
+    if state.setup_pending_restart.load(Ordering::Relaxed) {
+        return setup_error(StatusCode::CONFLICT, "初始化配置已保存，请重启引擎使配置生效");
+    }
+    let Some(config_path) = state.config.config_path.clone() else {
+        return setup_error(StatusCode::INTERNAL_SERVER_ERROR, "无法定位配置文件，导入失败");
+    };
+    let root = project_root(&state);
+    let upload_dir = root.join("data").join("backups");
+    if let Err(e) = std::fs::create_dir_all(&upload_dir) {
+        return setup_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("无法创建导入临时目录: {e}"),
+        );
+    }
+    let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+    let upload_path = upload_dir.join(format!(".setup-import-{stamp}.zip"));
+
+    let mut admin_username = String::new();
+    let mut admin_email = String::new();
+    let mut admin_password = String::new();
+    let mut target_id: Option<String> = None;
+    let mut target_domain: Option<String> = None;
+    let mut got_file = false;
+    let mut total_bytes: u64 = 0;
+    const MAX_UPLOAD: u64 = 1024 * 1024 * 1024;
+
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(f)) => f,
+            Ok(None) => break,
+            Err(e) => {
+                let _ = tokio::fs::remove_file(&upload_path).await;
+                return setup_error(StatusCode::BAD_REQUEST, &format!("读取上传内容失败: {e}"));
+            }
+        };
+        let name = field.name().unwrap_or_default().to_string();
+        if name == "file" {
+            got_file = true;
+            let mut out = match tokio::fs::File::create(&upload_path).await {
+                Ok(f) => f,
+                Err(e) => {
+                    return setup_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        &format!("创建临时文件失败: {e}"),
+                    );
+                }
+            };
+            let mut field = field;
+            loop {
+                match field.chunk().await {
+                    Ok(Some(chunk)) => {
+                        total_bytes = total_bytes.saturating_add(chunk.len() as u64);
+                        if total_bytes > MAX_UPLOAD {
+                            let _ = out.shutdown().await;
+                            let _ = tokio::fs::remove_file(&upload_path).await;
+                            return setup_error(
+                                StatusCode::PAYLOAD_TOO_LARGE,
+                                "站点包超过 1GB 上限，请拆分站点后再导入",
+                            );
+                        }
+                        if let Err(e) = out.write_all(&chunk).await {
+                            let _ = tokio::fs::remove_file(&upload_path).await;
+                            return setup_error(
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                &format!("写入上传文件失败: {e}"),
+                            );
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(e) => {
+                        let _ = out.shutdown().await;
+                        let _ = tokio::fs::remove_file(&upload_path).await;
+                        return setup_error(StatusCode::BAD_REQUEST, &format!("上传中断: {e}"));
+                    }
+                }
+            }
+            let _ = out.flush().await;
+        } else {
+            let value = match field.text().await {
+                Ok(v) => v,
+                Err(e) => {
+                    let _ = tokio::fs::remove_file(&upload_path).await;
+                    return setup_error(StatusCode::BAD_REQUEST, &format!("读取表单字段失败: {e}"));
+                }
+            };
+            match name.as_str() {
+                "admin_username" => admin_username = value.trim().to_string(),
+                "admin_email" => admin_email = value.trim().to_string(),
+                "admin_password" => admin_password = value,
+                "target_id" => {
+                    let v = value.trim().to_ascii_lowercase();
+                    if !v.is_empty() {
+                        target_id = Some(v);
+                    }
+                }
+                "target_domain" => {
+                    let v = value.trim().to_ascii_lowercase();
+                    if !v.is_empty() {
+                        target_domain = Some(v);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if !got_file || total_bytes == 0 {
+        let _ = tokio::fs::remove_file(&upload_path).await;
+        return setup_error(StatusCode::BAD_REQUEST, "请选择要导入的站点数据包 zip");
+    }
+
+    let inspect_path = upload_path.clone();
+    let inspection = match tokio::task::spawn_blocking(move || {
+        crate::site_archive::inspect_site_archive(&inspect_path)
+    })
+    .await
+    {
+        Ok(Ok(info)) => info,
+        Ok(Err(e)) => {
+            let _ = tokio::fs::remove_file(&upload_path).await;
+            return setup_error(StatusCode::BAD_REQUEST, &e.to_string());
+        }
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&upload_path).await;
+            return setup_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("校验站点包失败: {e}"));
+        }
+    };
+
+    let (local_users_before, _) = local_users_summary(&root);
+    let will_restore_users =
+        local_users_before == 0 && inspection.shared_users_count > 0;
+    let needs_admin = local_users_before == 0 && !will_restore_users;
+    if needs_admin {
+        if let Err(msg) =
+            validate_import_admin_fields(&admin_username, &admin_email, &admin_password)
+        {
+            let _ = tokio::fs::remove_file(&upload_path).await;
+            return setup_error(
+                StatusCode::BAD_REQUEST,
+                &format!("这个站点包不包含管理员账号，还需要填写管理员信息：{msg}"),
+            );
+        }
+    }
+    if !admin_username.is_empty()
+        && !needs_admin
+        && validate_import_admin_fields(&admin_username, &admin_email, &admin_password).is_err()
+    {
+        // 包里已有账号时表单管理员字段是可选的；填了但不完整就忽略，不阻塞导入。
+    }
+
+    let apply_root = root.clone();
+    let apply_cfg = config_path.clone();
+    let apply_zip = upload_path.clone();
+    let options = crate::site_archive::SiteImportOptions {
+        target_id,
+        target_domain,
+    };
+    let apply_res = tokio::task::spawn_blocking(move || {
+        crate::site_archive::apply_site_archive(&apply_root, &apply_cfg, &apply_zip, &options)
+    })
+    .await;
+    let _ = tokio::fs::remove_file(&upload_path).await;
+    let mut applied = match apply_res {
+        Ok(Ok(a)) => a,
+        Ok(Err(e)) => return setup_error(StatusCode::BAD_REQUEST, &e.to_string()),
+        Err(e) => {
+            return setup_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("恢复站点数据失败: {e}"),
+            );
+        }
+    };
+
+    let mut admin_created = false;
+    if needs_admin {
+        if let Err(e) = state
+            .user_store
+            .add_user(
+                &admin_username,
+                &admin_username,
+                &admin_password,
+                &admin_email,
+                crate::user::UserRole::Admin,
+            )
+            .await
+        {
+            return setup_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("站点数据已恢复，但创建管理员失败: {e}"),
+            );
+        }
+        admin_created = true;
+        let (count, admins) = local_users_summary(&root);
+        applied.local_users_count = count;
+        applied.admin_usernames = admins;
+    }
+
+    state.setup_pending_restart.store(true, Ordering::Relaxed);
+    tracing::info!(
+        "站点数据导入完成: id={}, title={}, template={}, content_files={}, data_files={}, users_restored={}, admin_created={}",
+        applied.site_id,
+        applied.title,
+        applied.template,
+        applied.content_files,
+        applied.data_files,
+        applied.shared_users_restored,
+        admin_created
+    );
+
+    Json(serde_json::json!({
+        "success": true,
+        "pending_restart": true,
+        "site": {
+            "id": applied.site_id,
+            "title": applied.title,
+            "description": applied.description,
+            "domain": applied.domain,
+            "template": applied.template,
+            "default": applied.is_default,
+        },
+        "restored": {
+            "content_files": applied.content_files,
+            "data_files": applied.data_files,
+            "nav_data": applied.nav_data_restored,
+            "shared_users": applied.shared_users_restored,
+            "local_users": applied.local_users_count,
+            "admin_usernames": applied.admin_usernames,
+            "admin_created": admin_created,
+        },
+        "message": "站点配置与数据已恢复，请重启引擎后访问站点",
     }))
     .into_response()
 }

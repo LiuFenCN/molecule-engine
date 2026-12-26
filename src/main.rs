@@ -186,6 +186,30 @@ enum SiteCommands {
     },
     /// 列出配置中的全部站点
     List,
+    /// 导出站点数据包（zip，含内容目录、SQLite 一致快照、可选账号）
+    Export {
+        /// 站点 id（见 config.toml 的 [[sites]].id）
+        #[arg(value_name = "ID")]
+        id: String,
+        /// 输出 zip 路径（默认 <站点id>-site-<时间>.zip）
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// 不把全局管理员账号（data/users.json）打进站点包
+        #[arg(long)]
+        no_users: bool,
+    },
+    /// 从站点数据包导入站点（首次初始化实例会作为默认站点恢复）
+    Import {
+        /// 站点数据包 zip
+        #[arg(value_name = "FILE")]
+        file: PathBuf,
+        /// 导入后的站点 id（覆盖包内 id）
+        #[arg(long, value_name = "ID")]
+        id: Option<String>,
+        /// 导入后的站点域名（覆盖包内域名；已初始化实例必须指定）
+        #[arg(long, value_name = "DOMAIN")]
+        domain: Option<String>,
+    },
     /// 列出 templates/ 目录下可用的站点模板（第三方模板包放入该目录即可被发现）
     Templates,
 }
@@ -1038,6 +1062,71 @@ async fn handle_site(config_path: PathBuf, action: SiteCommands) -> molecule_eng
                     s.title
                 );
             }
+            Ok(())
+        }
+        SiteCommands::Export {
+            id,
+            output,
+            no_users,
+        } => {
+            let root = site_config_root(&config_path);
+            let Some(site) = sites.iter().find(|s| s.id == id) else {
+                return Err(molecule_engine::Error::Config(format!(
+                    "站点不存在: {id}（可用站点: {}）",
+                    sites.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join(", ")
+                )));
+            };
+            let output = output.unwrap_or_else(|| {
+                PathBuf::from(molecule_engine::site_archive::default_export_filename(&site.id))
+            });
+            let info = molecule_engine::site_archive::export_site(
+                &root,
+                site,
+                &output,
+                !no_users,
+            )
+            .await?;
+            println!(
+                "站点包已导出: {}（{} 字节，内容文件 {}，数据文件 {}，账号:{}，导航数据:{}）",
+                info.output,
+                info.size,
+                info.content_files,
+                info.data_files,
+                if info.includes_shared_users { "包含" } else { "不包含" },
+                if info.includes_nav_data { "包含" } else { "无" }
+            );
+            Ok(())
+        }
+        SiteCommands::Import { file, id, domain } => {
+            let root = site_config_root(&config_path);
+            let applied = molecule_engine::site_archive::apply_site_archive(
+                &root,
+                &config_path,
+                &file,
+                &molecule_engine::site_archive::SiteImportOptions {
+                    target_id: id,
+                    target_domain: domain,
+                },
+            )?;
+            println!(
+                "站点已导入: id={} title={} template={} domain={} default={} 内容文件={} 数据文件={} 共享账号恢复={} 本地用户数={}",
+                applied.site_id,
+                applied.title,
+                applied.template,
+                if applied.domain.is_empty() { "(any)" } else { &applied.domain },
+                if applied.is_default { "yes" } else { "no" },
+                applied.content_files,
+                applied.data_files,
+                if applied.shared_users_restored { "yes" } else { "no" },
+                applied.local_users_count
+            );
+            if applied.local_users_count == 0 {
+                eprintln!(
+                    "提示：该站点包不含管理员账号，请先运行 `molecule-engine --config {} admin reset --username <管理员名>` 创建账号后再启动服务。",
+                    config_path.display()
+                );
+            }
+            println!("请重启分子引擎后访问站点。");
             Ok(())
         }
         SiteCommands::Templates => {

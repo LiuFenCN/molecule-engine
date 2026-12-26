@@ -73,3 +73,9 @@ impl From<walkdir::Error> for Error {
         Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
     }
 }
+
+impl From<zip::result::ZipError> for Error {
+    fn from(e: zip::result::ZipError) -> Self {
+        Error::Other(format!("zip: {e}"))
+    }
+}

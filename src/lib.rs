@@ -21,6 +21,7 @@ pub mod renderer;
 pub mod router;
 pub mod search;
 pub mod server;
+pub mod site_archive;
 pub mod ssg;
 pub mod stats;
 pub mod theme;

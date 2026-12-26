@@ -571,6 +571,12 @@ impl Server {
             // 首次部署初始化向导（仅 setup_completed = false 时开放）
             .route("/api/setup/status", get(handle_setup_status))
             .route("/api/setup/complete", post(handle_setup_complete))
+            .route(
+                "/api/setup/import",
+                post(setup::handle_setup_import).layer(
+                    axum::extract::DefaultBodyLimit::max(1024 * 1024 * 1024),
+                ),
+            )
             .route("/setup", get(handle_setup_page))
             .route("/setup-assets/{*path}", get(handle_setup_asset))
             .route("/api/captcha", get(handle_captcha))

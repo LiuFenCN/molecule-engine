@@ -553,6 +553,63 @@ code {
 .copy-btn:hover { background: rgba(255, 255, 255, 0.2); }
 .copy-btn:active { transform: scale(0.97); }
 
+/* 首次部署导入已有站点数据 */
+.import-panel {
+  margin-top: 22px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--fill-soft);
+  text-align: left;
+}
+.import-panel > summary {
+  cursor: pointer;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.import-panel > summary::-webkit-details-marker { display: none; }
+.import-panel > summary::before {
+  content: '+';
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-size: 15px;
+  line-height: 1;
+  font-weight: 600;
+}
+.import-panel[open] > summary::before { content: '−'; }
+.import-body { margin-top: 12px; display: flex; flex-direction: column; gap: 12px; }
+.import-body .field { margin: 0; }
+.import-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.import-panel input[type="file"] {
+  width: 100%;
+  padding: 9px 10px;
+  font-size: 12.5px;
+}
+.import-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.import-actions .field-hint { margin: 0; }
+.import-actions .primary { flex: 0 0 auto; padding: 0 18px; height: 36px; }
+.import-body .error { margin: 0; text-align: left; }
+
 .setup-foot {
   margin-top: 20px;
   text-align: center;
@@ -583,6 +640,9 @@ code {
   .command-card { padding-left: 14px; }
   .command-card code { font-size: 12px; }
   .result-view h1 { font-size: 27px; }
+  .import-admin-grid { grid-template-columns: 1fr; }
+  .import-actions { flex-direction: column; align-items: stretch; }
+  .import-actions .primary { width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
