@@ -48,6 +48,10 @@ export function NavDock({ onWallpaperClick, onSettingsClick }: NavDockProps) {
   //   所以要预留 padding 让放大的图标有地方长出去。
   //   0.15 ≈ scale 1.3 的单侧溢出比例，+4px 余量防亚像素截断。
   const growPad = Math.ceil(sizeBase * 0.15) + 4;
+  const baseSize = Math.round(sizeBase);
+  // 圆角与图标同弧心：外圆角 = 图标圆角 + 内边距，避免胶囊弧线切掉图标四角
+  const itemRadius = responsiveRadius(80, baseSize);
+  const barRadius = itemRadius + pad;
 
   const handleItemClick = (item: NavItem) => {
     if (!item.url) return;
@@ -129,9 +133,9 @@ export function NavDock({ onWallpaperClick, onSettingsClick }: NavDockProps) {
         overflow: 'visible',
         flexWrap: 'nowrap',
         scrollbarWidth: 'none',
-        // ★ 2026-12-18 Apple 化：macOS Dock 的圆角是「胶囊级」（约高度的 40%），
-        //   16px 在 64px 高的条上偏方；描边改 0.5px 内阴影，模糊加饱和。
-        borderRadius: 24,
+        // ★ 2026-12-26：圆角改为「图标圆角 + padding」，与图标圆弧同心，
+        //   不再用 24px 胶囊弧线压住/切掉边缘图标四角。
+        borderRadius: barRadius,
         background: tc.dockBg,
         backdropFilter: 'blur(30px) saturate(180%)',
         WebkitBackdropFilter: 'blur(30px) saturate(180%)',
@@ -144,12 +148,8 @@ export function NavDock({ onWallpaperClick, onSettingsClick }: NavDockProps) {
         const scale = getScale(index);
         // ★ 2026-10-05 dock 图标随视口缩放（此前固定 44px）：
         // 窄屏 44px 的 dock 几乎占满整行，且遮住下方站点图标。
-        const baseSize = Math.round(sizeBase);
         const offset = (scale - 1) * (baseSize / 2);
-        // ★ 第六轮：dock 图标圆角原写死rounded-xl(12px)，与主区域图标
-        //   （responsiveRadius ≈ 22px @80px）不一致，同屏出现两种圆角很违和。
-        //   改用同一套公式，圆角随 dock 图标尺寸等比缩放。
-        const itemRadius = responsiveRadius(80, baseSize);
+        // 图标圆角与 dock 圆角共用 itemRadius（见顶部）
         return (
           <div
             key={item.id}

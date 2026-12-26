@@ -80,6 +80,30 @@
       else window.localStorage.setItem(key, value);
     } catch (e) { /* ignore */ }
   }
+
+  function applyTheme(theme) {
+    const t = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', t);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', t === 'dark' ? '#15191d' : '#f5f0ea');
+    document.querySelectorAll('[data-action="toggle-theme"]').forEach(function (node) {
+      // 按钮文案表示「点一下会切到哪个主题」
+      const label = t === 'dark' ? '☀ 浅色' : '☾ 深色';
+      const tip = t === 'dark' ? '切换到浅色主题' : '切换到深色主题';
+      node.textContent = label;
+      node.title = tip;
+      node.setAttribute('aria-label', tip);
+    });
+  }
+  function initTheme() {
+    const saved = safeStorageGet('forum_theme');
+    applyTheme(saved === 'dark' ? 'dark' : 'light');
+  }
+  function toggleTheme() {
+    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    safeStorageSet('forum_theme', next);
+    applyTheme(next);
+  }
   try {
     const savedCart = JSON.parse(safeStorageGet('forum_shop_cart') || '{}');
     if (savedCart && typeof savedCart === 'object') state.shopCart = savedCart;
@@ -3568,6 +3592,9 @@
     } else if (action === 'reports') {
       ev.preventDefault();
       openReportsModal();
+    } else if (action === 'toggle-theme') {
+      ev.preventDefault();
+      toggleTheme();
     } else if (action === 'profile' || action === 'me') {
       ev.preventDefault();
       if (!isAuthed()) {
@@ -4994,6 +5021,7 @@ function renderPlainText(container, text) {
 
   window.addEventListener('popstate', route);
 
+  initTheme();
   applySite();
   const initialMePromise = loadMe();
   route();

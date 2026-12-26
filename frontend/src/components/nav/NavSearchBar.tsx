@@ -129,26 +129,6 @@ export function NavSearchBar() {
             height: fieldH - 2,
           }}
         />
-        {/* 快捷键提示：只在空输入框且未聚焦时出现，聚焦后让位给内容 */}
-        {!searchQuery && !focused && (
-          <kbd
-            className="hidden shrink-0 select-none items-center justify-center sm:flex"
-            style={{
-              minWidth: 20,
-              height: 20,
-              padding: '0 5px',
-              borderRadius: 5,
-              fontSize: 11,
-              fontWeight: 500,
-              color: tc.textMuted,
-              background: tc.isDark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.05)',
-              boxShadow: `inset 0 0 0 0.5px ${tc.isDark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.06)'}`,
-              fontFamily: 'inherit',
-            }}
-          >
-            /
-          </kbd>
-        )}
         {searchQuery && (
           <button
             onClick={() => { setSearchQuery(''); inputRef.current?.focus(); }}

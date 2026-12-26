@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#15191d" />
+  <meta name="theme-color" content="#f5f0ea" />
   <title>社区论坛</title>
   <link rel="stylesheet" href="/assets/template-forum.css" />
   <script src="/site-boot.js" defer></script>
@@ -42,6 +42,7 @@
         <button class="pill pill-accent" type="button" data-action="new-topic" hidden>＋ 发帖</button>
         <button class="pill pill-muted notif-btn" type="button" data-action="notifications" hidden>🔔 通知<span class="notif-badge" data-notif-badge hidden>0</span></button>
         <button class="pill pill-muted" type="button" data-action="reports" hidden>举报队列</button>
+        <button class="pill pill-muted theme-toggle" type="button" data-action="toggle-theme" aria-label="切换到深色主题" title="切换到深色主题">☾ 深色</button>
         <button class="pill pill-muted" type="button" data-action="login">登录</button>
         <button class="pill pill-muted" type="button" data-action="register">注册</button>
         <button class="pill pill-user" type="button" data-action="me" title="编辑个人资料" hidden></button>
@@ -60,6 +61,7 @@
     <button class="btn btn-primary btn-sm" type="button" data-action="new-topic" hidden>＋ 发帖</button>
     <button class="btn btn-ghost btn-sm notif-btn" type="button" data-action="notifications" hidden>🔔<span class="notif-badge" data-notif-badge hidden>0</span></button>
     <button class="btn btn-ghost btn-sm" type="button" data-action="reports" hidden>举报</button>
+    <button class="btn btn-ghost btn-sm theme-toggle" type="button" data-action="toggle-theme" aria-label="切换到深色主题" title="切换到深色主题">☾ 深色</button>
     <button class="btn btn-ghost btn-sm" type="button" data-action="login">登录</button>
     <button class="btn btn-ghost btn-sm" type="button" data-action="register">注册</button>
     <button class="mobile-me" type="button" data-action="me" title="编辑个人资料" hidden></button>
