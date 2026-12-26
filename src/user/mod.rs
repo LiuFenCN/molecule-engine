@@ -339,6 +339,189 @@ pub struct UserUpdate {
     pub bio: Option<String>,
 }
 
+/// 从外部论坛（如 Flarum MySQL）批量迁入的账号。
+/// `id` 建议使用稳定的外部命名空间（例如 `flarum-123`），方便重复导入时幂等更新。
+#[derive(Debug, Clone)]
+pub struct ImportedUser {
+    pub id: String,
+    pub username: String,
+    pub display_name: String,
+    pub email: String,
+    /// 原站密码哈希（Flarum 为 bcrypt `$2y$...`）；首次登录成功后升级为 argon2。
+    pub password_hash: String,
+    pub created_at: i64,
+    pub bio: Option<String>,
+    pub avatar: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportUserLink {
+    /// 传入的 `ImportedUser.id`
+    pub imported_id: String,
+    /// 最终对应的引擎账号 id（新账号或同邮箱已有账号）
+    pub user_id: String,
+    /// 新建了引擎账号
+    pub created: bool,
+    /// 通过同邮箱并入已有引擎账号（保留已有密码与角色）
+    pub linked: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ImportUsersSummary {
+    pub inserted: usize,
+    pub updated: usize,
+    pub linked: usize,
+    pub skipped: usize,
+    pub skipped_names: Vec<String>,
+    pub links: Vec<ImportUserLink>,
+}
+
+impl UserStore {
+    /// 批量导入外部账号（单次落盘）。按以下顺序幂等匹配：
+    /// 1. id 相同 → 更新资料与迁移密码（不覆盖已升级为 argon2 的密码）；
+    /// 2. 邮箱相同 → 并入已有账号，保留其密码与角色，只补全空白资料；
+    /// 3. 用户名被其他邮箱占用 → 跳过并记录；
+    /// 4. 其余新建 `Subscriber` 账号。
+    pub async fn import_users(&self, incoming: Vec<ImportedUser>) -> crate::Result<ImportUsersSummary> {
+        use std::collections::HashMap;
+        let mut data = self.users.write().await;
+        let mut summary = ImportUsersSummary::default();
+        let mut changed = false;
+        let mut by_id: HashMap<String, usize> = HashMap::new();
+        let mut by_username: HashMap<String, usize> = HashMap::new();
+        let mut by_email: HashMap<String, usize> = HashMap::new();
+        for (idx, u) in data.users.iter().enumerate() {
+            by_id.insert(u.id.clone(), idx);
+            by_username.insert(u.username.to_lowercase(), idx);
+            by_email.insert(u.email.to_lowercase(), idx);
+        }
+
+        for raw in incoming {
+            let username = raw.username.trim().to_string();
+            let email = raw.email.trim().to_string();
+            let display_name = raw.display_name.trim().to_string();
+            let valid_hash = raw.password_hash.starts_with("$2a$")
+                || raw.password_hash.starts_with("$2b$")
+                || raw.password_hash.starts_with("$2y$")
+                || raw.password_hash.starts_with("$argon2");
+            if raw.id.trim().is_empty()
+                || username.is_empty()
+                || !email.contains('@')
+                || !valid_hash
+            {
+                summary.skipped += 1;
+                if !username.is_empty() {
+                    summary.skipped_names.push(username);
+                }
+                continue;
+            }
+
+            if let Some(&idx) = by_id.get(&raw.id) {
+                let user = &mut data.users[idx];
+                if !display_name.is_empty() {
+                    user.display_name = display_name;
+                }
+                if let Some(bio) = raw.bio.filter(|s| !s.trim().is_empty()) {
+                    user.bio = Some(bio);
+                }
+                if let Some(avatar) = raw.avatar.filter(|s| !s.trim().is_empty()) {
+                    user.avatar = Some(avatar);
+                }
+                if raw.created_at > 0 && user.created_at == 0 {
+                    user.created_at = raw.created_at;
+                }
+                // 仅在尚未升级为 argon2 时同步原站密码（首次登录后自动升级，不再回退）。
+                if !user.password_hash.starts_with("$argon2") && raw.password_hash.starts_with("$2") {
+                    user.password_hash = raw.password_hash.clone();
+                }
+                summary.links.push(ImportUserLink {
+                    imported_id: raw.id,
+                    user_id: user.id.clone(),
+                    created: false,
+                    linked: false,
+                });
+                summary.updated += 1;
+                changed = true;
+                continue;
+            }
+
+            if let Some(&idx) = by_email.get(&email.to_lowercase()) {
+                let user = &mut data.users[idx];
+                if user.display_name.trim().is_empty() && !display_name.is_empty() {
+                    user.display_name = display_name;
+                }
+                if user.bio.as_deref().unwrap_or("").trim().is_empty() {
+                    if let Some(bio) = raw.bio.filter(|s| !s.trim().is_empty()) {
+                        user.bio = Some(bio);
+                    }
+                }
+                if user.avatar.as_deref().unwrap_or("").trim().is_empty() {
+                    if let Some(avatar) = raw.avatar.filter(|s| !s.trim().is_empty()) {
+                        user.avatar = Some(avatar);
+                    }
+                }
+                summary.links.push(ImportUserLink {
+                    imported_id: raw.id,
+                    user_id: user.id.clone(),
+                    created: false,
+                    linked: true,
+                });
+                summary.linked += 1;
+                changed = true;
+                continue;
+            }
+
+            // 用户名不能新建重复（登录按用户名/邮箱匹配），用户名冲突时跳过，交由管理员处理。
+            if by_username.contains_key(&username.to_lowercase()) {
+                summary.skipped += 1;
+                summary.skipped_names.push(username);
+                continue;
+            }
+
+            let now = chrono::Utc::now().timestamp();
+            let user = User {
+                id: raw.id.clone(),
+                username: username.clone(),
+                display_name: if display_name.is_empty() {
+                    username.clone()
+                } else {
+                    display_name
+                },
+                password_hash: raw.password_hash,
+                email,
+                role: UserRole::Subscriber,
+                created_at: if raw.created_at > 0 { raw.created_at } else { now },
+                bio: raw.bio.filter(|s| !s.trim().is_empty()),
+                avatar: raw.avatar.filter(|s| !s.trim().is_empty()),
+            };
+            let idx = data.users.len();
+            by_id.insert(user.id.clone(), idx);
+            by_username.insert(username.to_lowercase(), idx);
+            by_email.insert(user.email.to_lowercase(), idx);
+            summary.links.push(ImportUserLink {
+                imported_id: raw.id,
+                user_id: user.id.clone(),
+                created: true,
+                linked: false,
+            });
+            data.users.push(user);
+            summary.inserted += 1;
+            changed = true;
+        }
+
+        if changed {
+            data.last_updated = chrono::Utc::now().timestamp();
+            let snapshot = UsersData {
+                users: data.users.clone(),
+                last_updated: data.last_updated,
+            };
+            drop(data);
+            self.save(&snapshot)?;
+        }
+        Ok(summary)
+    }
+}
+
 /// 仅从环境变量引导管理员账号，替代原先硬编码的 `admin`/`admin123` 自愈逻辑。
 /// 三个变量必须齐全且非空，避免误建空口令/无邮件（无法走邮件找回）的账号。
 fn bootstrap_admin_from_env() -> Option<User> {
@@ -393,6 +576,11 @@ fn hash_password(password: &str) -> String {
 fn verify_password(hash: &str, password: &str) -> bool {
     if hash.starts_with("$argon2") {
         return verify_argon2(hash, password);
+    }
+    // Flarum 迁移账号保留原 bcrypt 哈希（PHP 的 $2y$ 前缀），校验成功后由
+    // `authenticate` 静默升级为 argon2。
+    if hash.starts_with("$2a$") || hash.starts_with("$2b$") || hash.starts_with("$2y$") {
+        return bcrypt::verify(password, hash).unwrap_or(false);
     }
     // 旧格式：SHA256 + 硬编码盐（仅用于已存数据的平滑迁移）
     legacy_sha256_hash(password) == hash
@@ -489,5 +677,116 @@ mod tests {
         assert!(admin.password_hash.starts_with("$argon2"));
         assert!(verify_password(&admin.password_hash, "sup3r-secret"));
         assert!(!verify_password(&admin.password_hash, "admin123"));
+    }
+
+    #[test]
+    fn verifies_flarum_2y_bcrypt_hash() {
+        let hash = "$2y$10$cepaDdsWqmhKYHZUpm342eg2J3LC89jRwVt3BgWcuVoLHI3Q1UAJ2";
+        assert!(verify_password(hash, "ForumTest123!"));
+        assert!(!verify_password(hash, "wrong"));
+    }
+
+    #[tokio::test]
+    async fn flarum_bcrypt_login_upgrades_to_argon2_and_persists() {
+        let dir = temp_data_dir("bcrypt-upgrade");
+        let store = UserStore::new(&dir);
+        let summary = store
+            .import_users(vec![ImportedUser {
+                id: "flarum-1".to_string(),
+                username: "alice".to_string(),
+                display_name: "小爱".to_string(),
+                email: "alice@example.com".to_string(),
+                password_hash: "$2y$10$cepaDdsWqmhKYHZUpm342eg2J3LC89jRwVt3BgWcuVoLHI3Q1UAJ2".to_string(),
+                created_at: 1700000000,
+                bio: Some("Flarum 老用户".to_string()),
+                avatar: None,
+            }])
+            .await
+            .unwrap();
+        assert_eq!(summary.inserted, 1);
+        assert_eq!(summary.links[0].user_id, "flarum-1");
+
+        assert!(store.authenticate("alice", "wrong").await.is_none());
+        let logged = store.authenticate("alice", "ForumTest123!").await.expect("bcrypt 旧密码应可登录");
+        assert_eq!(logged.id, "flarum-1");
+        assert!(logged.password_hash.starts_with("$argon2"), "登录后应升级为 argon2");
+
+        let reloaded = UserStore::new(&dir);
+        let persisted = reloaded.get_user("flarum-1").await.unwrap();
+        assert!(persisted.password_hash.starts_with("$argon2"));
+        assert!(reloaded.authenticate("alice@example.com", "ForumTest123!").await.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn import_users_is_idempotent_and_links_by_email_without_overwriting_password() {
+        let dir = temp_data_dir("import-dedupe");
+        let store = UserStore::new(&dir);
+        let bob_existing = store
+            .add_user("bob", "Bob", "LocalPass123!", "bob@example.com", UserRole::Subscriber)
+            .await
+            .unwrap();
+        let bcrypt_hash = "$2y$10$cepaDdsWqmhKYHZUpm342eg2J3LC89jRwVt3BgWcuVoLHI3Q1UAJ2".to_string();
+        let first = store
+            .import_users(vec![
+                ImportedUser {
+                    id: "flarum-1".to_string(),
+                    username: "alice".to_string(),
+                    display_name: "Alice".to_string(),
+                    email: "alice@example.com".to_string(),
+                    password_hash: bcrypt_hash.clone(),
+                    created_at: 0,
+                    bio: None,
+                    avatar: None,
+                },
+                ImportedUser {
+                    id: "flarum-2".to_string(),
+                    username: "bob_old".to_string(),
+                    display_name: "Old Bob".to_string(),
+                    email: "BOB@example.com".to_string(),
+                    password_hash: bcrypt_hash.clone(),
+                    created_at: 0,
+                    bio: Some("补全简介".to_string()),
+                    avatar: None,
+                },
+                ImportedUser {
+                    id: "flarum-3".to_string(),
+                    username: "alice".to_string(),
+                    display_name: "抢名".to_string(),
+                    email: "other@example.com".to_string(),
+                    password_hash: bcrypt_hash.clone(),
+                    created_at: 0,
+                    bio: None,
+                    avatar: None,
+                },
+            ])
+            .await
+            .unwrap();
+        assert_eq!(first.inserted, 1);
+        assert_eq!(first.linked, 1);
+        assert_eq!(first.skipped, 1);
+        assert_eq!(first.links.iter().find(|l| l.imported_id == "flarum-2").unwrap().user_id, bob_existing.id);
+        assert!(store.authenticate("bob", "LocalPass123!").await.is_some());
+        assert!(store.authenticate("bob", "ForumTest123!").await.is_none());
+
+        let second = store
+            .import_users(vec![ImportedUser {
+                id: "flarum-1".to_string(),
+                username: "alice".to_string(),
+                display_name: "Alice 新名字".to_string(),
+                email: "alice@example.com".to_string(),
+                password_hash: bcrypt_hash.clone(),
+                created_at: 0,
+                bio: None,
+                avatar: None,
+            }])
+            .await
+            .unwrap();
+        assert_eq!(second.updated, 1);
+        assert_eq!(second.inserted, 0);
+        let alice = store.get_user("flarum-1").await.unwrap();
+        assert_eq!(alice.display_name, "Alice 新名字");
+        assert_eq!(store.list_users().await.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -89,7 +89,7 @@ molecule-engine --config config.toml site new demo --domain demo.example.com --t
 | `GET /api/forum/reports` | 版主查看待处理举报队列（管理员/编辑） |
 | `POST /api/forum/reports/:id/resolve` | 版主处理举报：`action=resolved\|dismissed`，`delete_target=true` 时软删除目标并合并处理同目标举报 |
 
-写接口均要求同源会话 Cookie 与 `X-CSRF-Token` 请求头（双提交校验）；论坛账号复用引擎 `users.json` 账号（Argon2 密码哈希，新注册为 `subscriber` 角色），再通过 `forum_users.auth_user_id` 关联到独立论坛身份。**不会按用户名认领导入的历史作者**，避免新注册用户冒用 Flarum 原作者身份。`admin` / `editor` 角色拥有版主权限（置顶、锁定、最佳答案、删除/编辑他人内容、处理举报队列）。
+写接口均要求同源会话 Cookie 与 `X-CSRF-Token` 请求头（双提交校验）；论坛账号复用引擎 `users.json` 账号（新注册为 Argon2 密码哈希，新注册为 `subscriber` 角色；Flarum 迁移账号保留原 bcrypt 哈希，首次登录成功后静默升级为 Argon2），再通过 `forum_users.auth_user_id` 关联到独立论坛身份。**不会按用户名认领导入的历史作者**，避免新注册用户冒用 Flarum 原作者身份；历史作者只能通过 CLI 全量用户迁移或管理员显式 `claim-flarum-author` 认领。
 
 P2 互动说明：点赞状态按引擎账号记录，详情接口会按当前登录者回填主题与楼层的 `voted`；通知只发给已绑定引擎账号的论坛用户，发帖/回复解析正文中的 `@用户名` 或 `@昵称` 写入提及通知，回复话题时另通知话题作者（已被 @ 不重复通知，编辑不发新通知）；举报队列在被举报内容删除后自动结案，首楼被删则整帖隐藏。
 
@@ -99,6 +99,31 @@ P2 互动说明：点赞状态按引擎账号记录，详情接口会按当前�
 molecule-engine --config config.toml forum import-flarum --url https://bbs.example.com --site <站点id>
 ```
 
-导入会写入 `data/forum.db`（命名站点为 `data/sites/<id>/forum.db`），标签颜色/描述、作者展示名/头像/等级、主题置顶/锁定/最佳答案标记会被保留；导入时会剥离 `<script>`、`on*` 事件属性与 `javascript:` 链接。**注意**：`import-flarum` 会整表替换 `forum.db`，会清掉导入后新产生的本地注册用户/发帖；正式切到可写模式后不建议再次对生产库执行导入。
+导入会写入 `data/forum.db`（命名站点为 `data/sites/<id>/forum.db`），标签颜色/描述、作者展示名/头像/等级、主题置顶/锁定/最佳答案标记会被保留；导入时会剥离 `<script>`、`on*` 事件属性与 `javascript:` 链接。**注意**：`import-flarum` 会整表替换 `forum.db`，会清掉导入后新产生的本地发帖与本地注册但未发言的论坛身份；已通过 `auth_user_id` 认领的作者绑定会按原 Flarum 用户 id 自动保留，但正式切到可写模式后仍不建议对生产库反复执行快照替换。
 
-用户创建的内容先转义原始 HTML 再按 Markdown 渲染，链接/图片协议做白名单兜底（拦截 `javascript:` / `data:` / `vbscript:`）；原 Flarum 公开 API 不提供用户邮箱与密码哈希，因此历史用户（除公开帖子/主题作者外）无法直接迁移密码，需通过注册或管理员在后台创建账号。Flarum 定制扩展（投票操作、猫猫币/经验任务、商城、装扮、OAuth、PowCaptcha 等）不在内置范围内。
+### Flarum 全量用户迁移与作者认领
+
+公开 API 只有作者资料，不含邮箱和密码哈希。要迁移完整账号并让老用户用原密码登录、自动认领历史帖子，在原站 `forum import-flarum` 之后执行（**先停引擎进程**，否则运行中进程持有的 `users.json` 内存副本会覆盖导入结果）：
+
+```bash
+# 方式一：直接只读连接原站 MySQL（连接串放环境变量，避免密码进 shell 历史）
+export FLARUM_DATABASE_URL='mysql://user:pass@127.0.0.1:3306/flarum'
+molecule-engine --config config.toml forum import-flarum-users --site <站点id>
+
+# 方式二：从离线 JSON 导入（数组或 {"users":[...]}，字段：id/username/email/password/display_name/avatar_url/bio/joined_at）
+molecule-engine --config config.toml forum import-flarum-users --site <站点id> --json-file flarum-users.json
+
+# 可选：Flarum 表带前缀时（如 flarum_users）
+molecule-engine --config config.toml forum import-flarum-users --site <站点id> --table-prefix flarum_
+
+# 仅认领历史作者（不迁移原密码，或原用户表已不可用时）
+molecule-engine --config config.toml forum claim-flarum-author --site <站点id> --flarum-user <Flarum用户id> --account <引擎用户名或邮箱>
+```
+
+导入规则：
+
+- 引擎账号 id 为 `flarum-<原用户id>`，保留原 bcrypt 密码哈希，老用户直接用原邮箱/用户名和原密码登录，登录成功后自动升级为 Argon2；
+- 重复执行幂等：同 id 更新资料；同邮箱并入已有引擎账号（保留现有密码与角色，不覆盖）；
+- 用户名被其他邮箱占用时跳过并列出用户名，需管理员人工处理；
+- 作者认领优先绑定 `forum_users.id = 原用户id` 的历史作者行，保留原帖/楼层归属与原用户 id；如果该引擎账号此前已在新论坛发过言，会把新论坛身份的内容并回历史作者行并删除重复行，后续刷新公开快照时绑定仍会按原 id 自动恢复；已被其他账号认领的作者返回冲突，不会抢号；
+- 原站没有公开发言、因此不在 `forum_users` 的用户，也会按原 id 建一条论坛身份并绑定，登录后直接可用。

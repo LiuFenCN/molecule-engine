@@ -15,6 +15,71 @@ use std::time::Duration;
 use tokio::sync::OnceCell;
 
 pub mod flarum;
+pub mod flarum_users;
+
+/// 从 Flarum 用户表带入的公开资料，用于认领历史作者时补全论坛身份。
+#[derive(Debug, Clone, Default)]
+pub struct ImportedForumProfile {
+    pub username: String,
+    pub display_name: String,
+    pub avatar_url: String,
+    pub bio: String,
+    pub join_time: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BindOutcome {
+    /// 历史作者行首次绑定
+    Bound,
+    /// 历史作者没有公开帖子，新建了论坛身份并绑定
+    Created,
+    /// 当前账号已有论坛身份，历史作者内容已合并过去
+    Merged,
+    /// 已绑定（幂等）
+    AlreadyBound,
+}
+
+impl BindOutcome {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BindOutcome::Bound => "bound",
+            BindOutcome::Created => "created",
+            BindOutcome::Merged => "merged",
+            BindOutcome::AlreadyBound => "already_bound",
+        }
+    }
+}
+
+async fn update_forum_profile(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    forum_user_id: i64,
+    p: &ImportedForumProfile,
+) -> Result<(), sqlx::Error> {
+    let username = p.username.trim();
+    let display_name = p.display_name.trim();
+    let avatar = p.avatar_url.trim();
+    let bio = p.bio.trim();
+    let join_time = p.join_time.trim();
+    sqlx::query(
+        "UPDATE forum_users SET
+           username = CASE WHEN ? <> '' THEN ? ELSE username END,
+           display_name = CASE WHEN ? <> '' THEN ? ELSE display_name END,
+           avatar_url = CASE WHEN ? <> '' THEN ? ELSE avatar_url END,
+           bio = CASE WHEN ? <> '' THEN ? ELSE bio END,
+           join_time = CASE WHEN ? <> '' THEN ? ELSE join_time END
+         WHERE id = ?",
+    )
+    .bind(username).bind(username)
+    .bind(display_name).bind(display_name)
+    .bind(avatar).bind(avatar)
+    .bind(bio).bind(bio)
+    .bind(join_time).bind(join_time)
+    .bind(forum_user_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ForumTag {
@@ -1595,10 +1660,173 @@ impl ForumStore {
         Ok(())
     }
 
+    /// 把历史 Flarum 作者（forum_users.id = flarum_id）绑定到引擎账号。
+    /// - 作者尚未绑定：直接绑定并补全资料；
+    /// - 引擎账号已经以新身份在论坛发过言（存在另一个 auth 绑定行）：把新身份的
+    ///   内容并回历史作者行并删除重复身份行，历史作者 id 保持不变（刷新快照仍可恢复绑定）；
+    /// - 作者已绑定其他账号：拒绝，避免抢号；
+    /// - 作者不在 forum_users（没有公开发言）：按原 id 建一条论坛身份，登录后即认领。
+    pub async fn bind_imported_identity(
+        &self,
+        flarum_id: i64,
+        auth_user_id: &str,
+        profile: Option<&ImportedForumProfile>,
+    ) -> Result<BindOutcome, WriteError> {
+        if flarum_id <= 0 || auth_user_id.trim().is_empty() {
+            return Err(WriteError::BadRequest("作者 id 或账号无效".to_string()));
+        }
+        let pool = self.pool().await?;
+        let mut tx = pool.begin().await?;
+
+        let existing: Option<(i64, Option<String>)> = sqlx::query_as(
+            "SELECT id, auth_user_id FROM forum_users WHERE id = ?",
+        )
+        .bind(flarum_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let bound_other: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM forum_users WHERE auth_user_id = ? LIMIT 1")
+                .bind(auth_user_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+
+        let apply_profile = |profile: Option<&ImportedForumProfile>| profile.cloned().unwrap_or_default();
+
+        let outcome = match existing {
+            Some((fid, Some(owner))) => {
+                if owner == auth_user_id {
+                    if let Some(p) = profile {
+                        update_forum_profile(&mut tx, fid, p).await?;
+                    }
+                    BindOutcome::AlreadyBound
+                } else {
+                    return Err(WriteError::Conflict(
+                        "该历史作者已被其他账号认领".to_string(),
+                    ));
+                }
+            }
+            Some((fid, None)) => {
+                if let Some(rid) = bound_other.filter(|rid| *rid != fid) {
+                    // 把当前账号新论坛身份的内容并回历史作者行，保留 Flarum 原用户 id：
+                    // 这样后续刷新公开快照时，绑定按原 id 仍能自动恢复。
+                    for sql in [
+                        "UPDATE forum_posts SET user_id = ? WHERE user_id = ?",
+                        "UPDATE forum_discussions SET user_id = ? WHERE user_id = ?",
+                        "UPDATE forum_discussions SET last_posted_user_id = ? WHERE last_posted_user_id = ?",
+                        "UPDATE forum_notifications SET user_id = ? WHERE user_id = ?",
+                        "UPDATE forum_notifications SET actor_user_id = ? WHERE actor_user_id = ?",
+                        "UPDATE forum_reports SET reporter_user_id = ? WHERE reporter_user_id = ?",
+                        "UPDATE forum_reports SET resolved_by_user_id = ? WHERE resolved_by_user_id = ?",
+                    ] {
+                        sqlx::query(sql)
+                            .bind(fid)
+                            .bind(rid)
+                            .execute(&mut *tx)
+                            .await?;
+                    }
+                    // 先释放唯一 auth_user_id，再绑定到历史行，避免唯一索引冲突。
+                    sqlx::query("UPDATE forum_users SET auth_user_id = NULL WHERE id = ?")
+                        .bind(rid)
+                        .execute(&mut *tx)
+                        .await?;
+                    if let Some(p) = profile {
+                        update_forum_profile(&mut tx, fid, p).await?;
+                    }
+                    sqlx::query("UPDATE forum_users SET auth_user_id = ? WHERE id = ?")
+                        .bind(auth_user_id)
+                        .bind(fid)
+                        .execute(&mut *tx)
+                        .await?;
+                    sqlx::query("DELETE FROM forum_users WHERE id = ?")
+                        .bind(rid)
+                        .execute(&mut *tx)
+                        .await?;
+                    BindOutcome::Merged
+                } else {
+                    sqlx::query("UPDATE forum_users SET auth_user_id = ? WHERE id = ?")
+                        .bind(auth_user_id)
+                        .bind(fid)
+                        .execute(&mut *tx)
+                        .await?;
+                    if let Some(p) = profile {
+                        update_forum_profile(&mut tx, fid, p).await?;
+                    }
+                    BindOutcome::Bound
+                }
+            }
+            None => {
+                if let Some(rid) = bound_other {
+                    if let Some(p) = profile {
+                        update_forum_profile(&mut tx, rid, p).await?;
+                    }
+                    BindOutcome::AlreadyBound
+                } else {
+                    let p = apply_profile(profile);
+                    let base_raw: String = if p.username.trim().is_empty() {
+                        format!("user{flarum_id}")
+                    } else {
+                        p.username.trim().chars().filter(|c| !c.is_control() && !c.is_whitespace()).collect()
+                    };
+                    let base: String = base_raw.chars().take(32).collect();
+                    let mut candidate = if base.is_empty() { format!("user{flarum_id}") } else { base.clone() };
+                    let mut n = 0;
+                    loop {
+                        let taken: Option<i64> = sqlx::query_scalar(
+                            "SELECT id FROM forum_users WHERE username = ? AND id <> ? LIMIT 1",
+                        )
+                        .bind(&candidate)
+                        .bind(flarum_id)
+                        .fetch_optional(&mut *tx)
+                        .await?;
+                        if taken.is_none() {
+                            break;
+                        }
+                        n += 1;
+                        candidate = format!("{}_{}", if base.is_empty() { "user" } else { &base }, flarum_id + n);
+                    }
+                    let shown = if p.display_name.trim().is_empty() {
+                        candidate.clone()
+                    } else {
+                        p.display_name.trim().to_string()
+                    };
+                    let join_time = if p.join_time.trim().is_empty() {
+                        now_iso()
+                    } else {
+                        p.join_time.clone()
+                    };
+                    sqlx::query(
+                        "INSERT INTO forum_users
+                         (id, username, display_name, avatar_url, bio, points, level, exp, catcoins, join_time, auth_user_id)
+                         VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?)",
+                    )
+                    .bind(flarum_id)
+                    .bind(&candidate)
+                    .bind(&shown)
+                    .bind(p.avatar_url.trim())
+                    .bind(p.bio.trim())
+                    .bind(&join_time)
+                    .bind(auth_user_id)
+                    .execute(&mut *tx)
+                    .await?;
+                    BindOutcome::Created
+                }
+            }
+        };
+        tx.commit().await?;
+        Ok(outcome)
+    }
+
     /// 用一轮导入的完整快照替换当前站点的论坛库（单事务）。
     pub async fn replace_snapshot(&self, snapshot: &ForumSnapshot) -> crate::Result<()> {
         let pool = self.pool().await?;
         let mut tx = pool.begin().await?;
+        // 刷新公开快照不应丢掉已经认领的账号绑定，替换用户表后恢复同 id 的绑定。
+        let claimed: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT id, auth_user_id FROM forum_users WHERE auth_user_id IS NOT NULL",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap_or_default();
         for table in [
             "forum_discussion_tags",
             "forum_discussion_votes",
@@ -1651,6 +1879,13 @@ impl ForumStore {
             .bind(&user.join_time)
             .execute(&mut *tx)
             .await?;
+        }
+        for (fid, auth_id) in &claimed {
+            sqlx::query("UPDATE forum_users SET auth_user_id = ? WHERE id = ?")
+                .bind(auth_id)
+                .bind(fid)
+                .execute(&mut *tx)
+                .await?;
         }
         for d in &snapshot.discussions {
             sqlx::query(
@@ -2506,6 +2741,104 @@ mod tests {
             .await
             .unwrap();
         assert!(store.discussion(did2).await.unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn flarum_author_identity_bind_merge_and_snapshot_preserve() {
+        let dir = std::env::temp_dir().join(format!(
+            "molecule-forum-claim-{}-{}",
+            std::process::id(),
+            rand::random::<u32>()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = ForumStore::new(&dir);
+        let pool = store.pool().await.unwrap();
+        sqlx::query("INSERT INTO forum_tags (id, name, slug, parent_id, position) VALUES (99, '分类', 'cat', NULL, 1)")
+            .execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO forum_tags (id, name, slug, parent_id, position) VALUES (100, '测试版块', 'test', 99, 1)")
+            .execute(pool).await.unwrap();
+
+        // 历史作者 7：有话题，尚未绑定引擎账号
+        sqlx::query("INSERT INTO forum_users (id, username, display_name, join_time) VALUES (7, 'oldalice', '老 Alice', '2025-01-01T00:00:00Z')")
+            .execute(pool).await.unwrap();
+        let d7 = store.create_discussion(7, "历史话题", "旧帖子", &[100]).await.unwrap();
+        let profile = ImportedForumProfile {
+            username: "oldalice".into(),
+            display_name: "Alice 原站昵称".into(),
+            avatar_url: "https://example.com/a.png".into(),
+            bio: "原站简介".into(),
+            join_time: "2025-01-01T00:00:00Z".into(),
+        };
+        assert_eq!(
+            store.bind_imported_identity(7, "flarum-7", Some(&profile)).await.unwrap(),
+            BindOutcome::Bound
+        );
+        let detail = store.discussion(d7).await.unwrap().unwrap();
+        assert_eq!(detail.discussion.user.id, 7);
+        assert_eq!(detail.discussion.user.display_name, "Alice 原站昵称");
+        assert_eq!(detail.discussion.user.avatar_url, "https://example.com/a.png");
+        assert_eq!(
+            store.bind_imported_identity(7, "flarum-7", None).await.unwrap(),
+            BindOutcome::AlreadyBound
+        );
+        assert!(matches!(
+            store.bind_imported_identity(7, "u-other", None).await,
+            Err(WriteError::Conflict(_))
+        ));
+
+        // 历史作者 8：未绑定；引擎账号 u99 已在新论坛发过帖 -> 认领时把新内容并回历史作者行 8
+        sqlx::query("INSERT INTO forum_users (id, username, display_name) VALUES (8, 'oldbob', '老 Bob')")
+            .execute(pool).await.unwrap();
+        let d8 = store.create_discussion(8, "Bob 历史话题", "旧帖", &[100]).await.unwrap();
+        let newbob = store.ensure_engine_user("u99", "newbob", "新 Bob", "").await.unwrap();
+        let d_new = store.create_discussion(newbob.id, "Bob 新话题", "新帖", &[100]).await.unwrap();
+        assert_eq!(
+            store.bind_imported_identity(8, "u99", Some(&ImportedForumProfile {
+                username: "oldbob".into(),
+                display_name: "Bob 原站昵称".into(),
+                ..Default::default()
+            })).await.unwrap(),
+            BindOutcome::Merged
+        );
+        let merged_old = store.discussion(d8).await.unwrap().unwrap();
+        let merged_new = store.discussion(d_new).await.unwrap().unwrap();
+        assert_eq!(merged_old.discussion.user.id, 8, "历史作者 id 应保持不变");
+        assert_eq!(merged_new.discussion.user.id, 8, "新帖归属应并回历史作者行");
+        let remaining_rid: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM forum_users WHERE id = ?")
+            .bind(newbob.id).fetch_one(pool).await.unwrap();
+        assert_eq!(remaining_rid, 0, "重复的本地论坛身份行应被移除");
+        let rebound = store.ensure_engine_user("u99", "newbob", "新 Bob", "").await.unwrap();
+        assert_eq!(rebound.id, 8, "登录应直接命中保留的历史作者行");
+
+        // 历史作者 10：原公开快照里没出现过（无发帖） -> 新建论坛身份并绑定
+        // （id 9 已被上面 ensure_engine_user 自动分配，避免复用）
+        assert_eq!(
+            store.bind_imported_identity(10, "flarum-10", Some(&ImportedForumProfile {
+                username: "charlie".into(),
+                display_name: "Charlie".into(),
+                ..Default::default()
+            })).await.unwrap(),
+            BindOutcome::Created
+        );
+        let c = store.ensure_engine_user("flarum-10", "charlie", "Charlie", "").await.unwrap();
+        assert_eq!(c.id, 10, "登录后应直接命中已绑定身份");
+
+        // 刷新公开快照后，已有绑定关系不能丢失
+        let mut snap = ForumSnapshot::default();
+        snap.tags.push(ForumTag { id: 100, name: "测试版块".into(), slug: "test".into(), parent_id: Some(99), ..Default::default() });
+        snap.users.push(ForumUser { id: 7, username: "oldalice".into(), display_name: "Alice".into(), ..Default::default() });
+        snap.discussions.push(SnapshotDiscussion {
+            id: 500, title: "刷新后历史话题".into(), user_id: 7, last_posted_user_id: 7,
+            comment_count: 1, ..Default::default()
+        });
+        snap.posts.push(SnapshotPost { id: 501, discussion_id: 500, number: 1, user_id: 7, ..Default::default() });
+        snap.discussion_tags.push((500, 100));
+        store.replace_snapshot(&snap).await.unwrap();
+        let auth: Option<String> = sqlx::query_scalar("SELECT auth_user_id FROM forum_users WHERE id = 7")
+            .fetch_one(pool).await.unwrap();
+        assert_eq!(auth.as_deref(), Some("flarum-7"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

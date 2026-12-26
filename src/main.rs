@@ -93,6 +93,38 @@ enum ForumCommands {
         #[arg(long, value_name = "SITE_ID")]
         site: String,
     },
+    /// 导入 Flarum 全量用户账号（邮箱/密码哈希）并绑定历史作者身份
+    ImportFlarumUsers {
+        /// 目标站点 id（见 config.toml 的 [[sites]].id）
+        #[arg(long, value_name = "SITE_ID")]
+        site: String,
+
+        /// 离线用户 JSON 文件（数组或 {"users":[...]}）；不填则从 MySQL 读取
+        #[arg(long, value_name = "FILE", conflicts_with = "mysql_env")]
+        json_file: Option<PathBuf>,
+
+        /// 读取 MySQL 连接串的环境变量名（默认 FLARUM_DATABASE_URL）
+        #[arg(long, value_name = "ENV")]
+        mysql_env: Option<String>,
+
+        /// Flarum 数据表前缀（默认空，即 users 表）
+        #[arg(long, value_name = "PREFIX", default_value = "")]
+        table_prefix: String,
+    },
+    /// 由管理员把某个引擎账号认领为指定 Flarum 历史作者（用户表无密码迁移时使用）
+    ClaimFlarumAuthor {
+        /// 目标站点 id
+        #[arg(long, value_name = "SITE_ID")]
+        site: String,
+
+        /// 原 Flarum 用户 id（即 forum_users.id）
+        #[arg(long, value_name = "ID")]
+        flarum_user: i64,
+
+        /// 引擎账号用户名或邮箱
+        #[arg(long, value_name = "ACCOUNT")]
+        account: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -449,22 +481,25 @@ async fn handle_theme(config_path: PathBuf, action: ThemeCommands) -> molecule_e
 async fn handle_forum(config_path: PathBuf, action: ForumCommands) -> molecule_engine::Result<()> {
     let config = Config::from_file(&config_path)?;
     let sites = config.effective_sites();
+    let data_dir_for = |site: &str| -> molecule_engine::Result<PathBuf> {
+        let entry = sites.iter().find(|s| s.id == site).ok_or_else(|| {
+            molecule_engine::Error::Config(format!(
+                "站点不存在: {site}（可用站点: {}）",
+                sites.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join(", ")
+            ))
+        })?;
+        Ok(if entry.default {
+            PathBuf::from("data")
+        } else {
+            PathBuf::from("data").join("sites").join(&entry.id)
+        })
+    };
     match action {
         ForumCommands::ImportFlarum { url, site } => {
-            let entry = sites.iter().find(|s| s.id == site).ok_or_else(|| {
-                molecule_engine::Error::Config(format!(
-                    "站点不存在: {site}（可用站点: {}）",
-                    sites.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join(", ")
-                ))
-            })?;
-            let data_dir = if entry.default {
-                PathBuf::from("data")
-            } else {
-                PathBuf::from("data").join("sites").join(&entry.id)
-            };
+            let data_dir = data_dir_for(&site)?;
             println!(
                 "==> 从 {url} 导入 Flarum 数据到站点 {}（{}）",
-                entry.id,
+                site,
                 data_dir.join("forum.db").display()
             );
             let store = molecule_engine::forum::ForumStore::new(&data_dir);
@@ -477,6 +512,96 @@ async fn handle_forum(config_path: PathBuf, action: ForumCommands) -> molecule_e
                 summary.posts,
                 summary.discussion_tags
             );
+        }
+        ForumCommands::ImportFlarumUsers {
+            site,
+            json_file,
+            mysql_env,
+            table_prefix,
+        } => {
+            let data_dir = data_dir_for(&site)?;
+            let raw_users = match json_file {
+                Some(path) => {
+                    println!("==> 从离线 JSON 读取 Flarum 用户：{}", path.display());
+                    let raw = std::fs::read_to_string(&path).map_err(|e| {
+                        molecule_engine::Error::Config(format!(
+                            "读取用户文件失败 {}: {e}",
+                            path.display()
+                        ))
+                    })?;
+                    molecule_engine::forum::flarum_users::parse_users_json(&raw)?
+                }
+                None => {
+                    let env_name = mysql_env.unwrap_or_else(|| "FLARUM_DATABASE_URL".to_string());
+                    let db_url = std::env::var(&env_name).ok().filter(|v| !v.trim().is_empty()).ok_or_else(|| {
+                        molecule_engine::Error::Config(format!(
+                            "未设置环境变量 {env_name}；请提供 --json-file 或设置 Flarum MySQL 连接串"
+                        ))
+                    })?;
+                    println!("==> 从环境变量 {env_name} 读取 Flarum MySQL 用户表");
+                    molecule_engine::forum::flarum_users::fetch_users_from_mysql(&db_url, &table_prefix).await?
+                }
+            };
+            println!(
+                "==> 导入 {} 位 Flarum 用户到站点 {}（{}）",
+                raw_users.len(),
+                site,
+                data_dir.join("users.json").display()
+            );
+            let store = molecule_engine::forum::ForumStore::new(&data_dir);
+            let summary = molecule_engine::forum::flarum_users::import_flarum_users(
+                &store,
+                &data_dir,
+                raw_users,
+            )
+            .await?;
+            println!(
+                "账号导入：新增 {}、更新 {}、并入同邮箱账号 {}、跳过 {}",
+                summary.account_inserted,
+                summary.account_updated,
+                summary.account_linked,
+                summary.account_skipped
+            );
+            println!(
+                "作者绑定：绑定历史作者 {}、新建论坛身份 {}、合并历史内容 {}、原已绑定 {}、冲突 {}",
+                summary.forum_bound,
+                summary.forum_created,
+                summary.forum_merged,
+                summary.forum_already_bound,
+                summary.forum_conflicts
+            );
+            if !summary.skipped_names.is_empty() {
+                println!("跳过的用户名（用户名冲突或资料不完整）：{}", summary.skipped_names.join("、"));
+            }
+            if !summary.conflict_names.is_empty() {
+                println!("绑定冲突（需管理员人工处理）：{}", summary.conflict_names.join("；"));
+            }
+        }
+        ForumCommands::ClaimFlarumAuthor {
+            site,
+            flarum_user,
+            account,
+        } => {
+            let data_dir = data_dir_for(&site)?;
+            let users = molecule_engine::user::UserStore::new(&data_dir);
+            let user = match users.get_user_by_username(&account).await {
+                Some(u) => u,
+                None => users.get_user_by_email(&account).await.ok_or_else(|| {
+                    molecule_engine::Error::Config(format!("引擎账号不存在: {account}"))
+                })?,
+            };
+            let store = molecule_engine::forum::ForumStore::new(&data_dir);
+            let outcome = store
+                .bind_imported_identity(flarum_user, &user.id, None)
+                .await
+                .map_err(|e| molecule_engine::Error::Internal(e.to_string()))?;
+            let label = match outcome {
+                molecule_engine::forum::BindOutcome::Bound => "已绑定历史作者",
+                molecule_engine::forum::BindOutcome::Created => "已新建并绑定论坛身份",
+                molecule_engine::forum::BindOutcome::Merged => "已合并历史内容到现有论坛身份",
+                molecule_engine::forum::BindOutcome::AlreadyBound => "此前已绑定",
+            };
+            println!("认领完成：Flarum 用户 {flarum_user} ← 引擎账号 {}（{}）", user.username, label);
         }
     }
     Ok(())
