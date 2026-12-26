@@ -94,6 +94,11 @@ async-trait = "0.1"
 parking_lot = "0.12"
 num_cpus = "1.16"
 
+# Windows 本地自重启：用 CreateProcessW(bInheritHandles = FALSE) 拉起新进程，
+# 避免子进程继承父进程监听套接字导致重新绑定端口失败。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }
+
 [dev-dependencies]
 tokio-test = "0.4"
 # 同样禁用 native-tls：dev-dep 也会参与依赖解析，native-tls 会把 openssl-sys

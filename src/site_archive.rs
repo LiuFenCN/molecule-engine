@@ -663,9 +663,8 @@ fn build_imported_site_table(
         site.themes_dir.trim()
     });
     t["template"] = value(site.template.trim());
-    if let Some(admin_enabled) = site.admin_enabled {
-        t["admin_enabled"] = value(admin_enabled);
-    }
+    // 导入后的站点默认开放管理后台，避免论坛/导航等非默认站点 /admin 被域名闸门拦成 404。
+    t["admin_enabled"] = value(site.admin_enabled.unwrap_or(true));
     if let Some(spa_dir) = &site.spa_dir {
         if !spa_dir.trim().is_empty() {
             t["spa_dir"] = value(spa_dir.trim());
@@ -773,7 +772,7 @@ pub fn apply_site_archive(
     }
     if !fresh && existing_ids.contains(&target_id) {
         return Err(Error::Validation(format!(
-            "站点 id '{}' 已存在，请用 --id 指定新的站点 id",
+            "站点 id '{}' 已存在，请指定新的站点 id",
             target_id
         )));
     }
@@ -799,12 +798,12 @@ pub fn apply_site_archive(
     }
     if !fresh && domain.is_empty() {
         return Err(Error::Validation(
-            "导入到已初始化实例时必须指定域名（--domain 或表单里的 target_domain）".to_string(),
+            "导入到已初始化实例时必须指定域名（表单里的 target_domain / 页面的域名输入框）".to_string(),
         ));
     }
     if !domain.is_empty() && existing_domains.contains(&domain) {
         return Err(Error::Validation(format!(
-            "域名 '{}' 已被现有站点占用，请用 target_domain 指定其他域名",
+            "域名 '{}' 已被现有站点占用，请指定其他域名",
             domain
         )));
     }
@@ -834,6 +833,22 @@ pub fn apply_site_archive(
     let _guard = TempGuard(staging.clone());
     fs::create_dir_all(&staging)?;
     extract_site_archive(zip_path, &staging)?;
+
+    // 导航站的数据文件是引擎全局共享的（public/navcathi/index/all.json），
+    // 已初始化实例上再导入导航站点会覆盖现有导航配置，直接拒绝并提示走首次部署入口。
+    if !fresh
+        && staging
+            .join("site")
+            .join("public")
+            .join("navcathi")
+            .join("index")
+            .join("all.json")
+            .is_file()
+    {
+        return Err(Error::Validation(
+            "导航站数据是引擎全局共享的，已初始化实例不能追加导航站数据包；请在首次部署页面导入，或改为导入博客/论坛站点包".to_string(),
+        ));
+    }
 
     let content_target = root.join(&content_dir);
     let data_target = if is_default {

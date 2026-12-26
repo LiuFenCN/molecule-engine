@@ -481,6 +481,17 @@ async fn dev(config_path: PathBuf, host: Option<String>, port: Option<u16>) -> m
 }
 
 async fn serve(config_path: PathBuf, host: Option<String>, port: Option<u16>) -> molecule_engine::Result<()> {
+    // 「重启引擎」按钮拉起的本地新进程会带这个环境变量：先等旧进程退出、端口释放再绑定。
+    if let Ok(raw) = std::env::var("MOLECULE_RESTART_DELAY_MS") {
+        eprintln!("[restart] 新进程启动 pid={} delay={}ms", std::process::id(), raw);
+        if let Ok(ms) = raw.trim().parse::<u64>() {
+            let ms = ms.min(10_000);
+            if ms > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+            }
+        }
+        eprintln!("[restart] 延迟结束，开始初始化");
+    }
     // Same as dev but with production optimizations
     dev(config_path, host, port).await
 }

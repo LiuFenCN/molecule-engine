@@ -105,8 +105,9 @@ pub(super) async fn require_admin_role(request: Request, next: Next) -> Response
 /// `require_admin_auth` / `require_admin_role`（登录 + 角色校验）。
 /// 站点是否开放 `/admin`：显式 `admin_enabled` 优先，未配置时博客模板或默认站点开放。
 pub(super) fn site_admin_allowed(site: &SiteEntry) -> bool {
-    site.admin_enabled
-        .unwrap_or(site.template == "blog" || site.default)
+    // 默认允许所有站点进入管理后台；只有配置里显式 admin_enabled = false 才关闭。
+    // 此前默认只放行 blog 和 default 站点，导致 forum 等非默认站点 /admin 直接 404。
+    site.admin_enabled.unwrap_or(true)
 }
 
 

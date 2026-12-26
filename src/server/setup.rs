@@ -94,6 +94,7 @@ pub(super) async fn handle_setup_status(
         "success": true,
         "needs_setup": !state.config.setup_completed,
         "pending_restart": pending_restart,
+        "boot_id": boot_id(),
         "templates": discover_setup_templates(&state),
     }))
     .into_response();
@@ -639,6 +640,31 @@ pub(super) async fn handle_setup_import(
         "message": "站点配置与数据已恢复，请重启引擎后访问站点",
     }))
     .into_response()
+}
+
+/// 初始化/首次导入完成后，通过页面按钮直接重启引擎（不要求已登录管理员）。
+pub(super) async fn handle_setup_restart(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let pending = state.setup_pending_restart.load(Ordering::Relaxed);
+    if state.config.setup_completed && !pending {
+        return setup_error(
+            StatusCode::CONFLICT,
+            "站点已经初始化完成，请登录管理后台使用「重启引擎」",
+        );
+    }
+    if !verify_setup_csrf(&headers) {
+        return setup_error(StatusCode::FORBIDDEN, "CSRF 校验失败，请刷新初始化页面后重试");
+    }
+    match schedule_restart() {
+        Ok(()) => Json(serde_json::json!({
+            "success": true,
+            "message": "引擎正在重启",
+        }))
+        .into_response(),
+        Err(e) => setup_error(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
 }
 
 pub(super) async fn handle_setup_page(State(state): State<AppState>) -> Response {

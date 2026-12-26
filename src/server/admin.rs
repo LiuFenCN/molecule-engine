@@ -1,6 +1,8 @@
 // 由 src/server/mod.rs 拆分而来：admin 模块。
 // 通过 use super::* 复用父模块的类型、常量和导入。
 use super::*;
+use axum::extract::Multipart;
+use tokio::io::AsyncWriteExt;
 
 
 // ============================================================================
@@ -893,6 +895,246 @@ pub(super) async fn handle_backup_restore_file() -> impl IntoResponse {
 }
 
 
+
+/// 管理后台导出站点数据包：SQLite 用 VACUUM INTO 生成一致快照，异步生成 zip 后直接下载。
+pub(super) async fn handle_admin_site_export(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let site = match params
+        .get("id")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        Some(id) => state.sites.iter().find(|s| s.id == id).cloned(),
+        None => Some(state.resolve_site(&host_of(&headers)).clone()),
+    };
+    let Some(site) = site else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"ok": false, "error": "站点不存在"})),
+        )
+            .into_response();
+    };
+
+    let root = project_root(&state);
+    let exports_dir = root.join("data").join("backups").join("site-exports");
+    if let Err(e) = tokio::fs::create_dir_all(&exports_dir).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"ok": false, "error": format!("无法创建导出目录: {e}")})),
+        )
+            .into_response();
+    }
+    let download_name = crate::site_archive::default_export_filename(&site.id);
+    let tmp_path = exports_dir.join(format!(".task-{}", download_name));
+
+    match crate::site_archive::export_site(&root, &site, &tmp_path, true).await {
+        Ok(result) => {
+            let bytes = match tokio::fs::read(&tmp_path).await {
+                Ok(b) => b,
+                Err(e) => {
+                    let _ = tokio::fs::remove_file(&tmp_path).await;
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(serde_json::json!({"ok": false, "error": format!("读取导出包失败: {e}")})),
+                    )
+                        .into_response();
+                }
+            };
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            tracing::info!(
+                "后台导出站点 {}: {} 字节，内容 {} 个，数据 {} 个",
+                site.id,
+                result.size,
+                result.content_files,
+                result.data_files
+            );
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/zip")
+                .header(
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{}\"", download_name),
+                )
+                .header("X-Site-Export-Size", result.size.to_string())
+                .body(Body::from(bytes))
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        }
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"ok": false, "error": e.to_string()})),
+            )
+                .into_response()
+        }
+    }
+}
+
+/// 管理后台上传站点数据包：在已初始化的实例上追加一个站点，重启后生效。
+pub(super) async fn handle_admin_site_import(
+    State(state): State<AppState>,
+    mut multipart: Multipart,
+) -> Response {
+    let Some(config_path) = state.config.config_path.clone() else {
+        return Json(serde_json::json!({"ok": false, "error": "无法定位配置文件，导入失败"}))
+            .into_response();
+    };
+    if !state.config.setup_completed {
+        return Json(serde_json::json!({"ok": false, "error": "当前实例尚未初始化，请直接在 /setup 页面导入站点数据包"}))
+            .into_response();
+    }
+    let root = project_root(&state);
+    let upload_dir = root.join("data").join("backups");
+    if let Err(e) = std::fs::create_dir_all(&upload_dir) {
+        return Json(serde_json::json!({"ok": false, "error": format!("无法创建导入临时目录: {e}")}))
+            .into_response();
+    }
+    let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+    let upload_path = upload_dir.join(format!(".admin-import-{stamp}.zip"));
+
+    let mut target_id: Option<String> = None;
+    let mut target_domain: Option<String> = None;
+    let mut got_file = false;
+    let mut total_bytes: u64 = 0;
+    const MAX_UPLOAD: u64 = 1024 * 1024 * 1024;
+
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(f)) => f,
+            Ok(None) => break,
+            Err(e) => {
+                let _ = tokio::fs::remove_file(&upload_path).await;
+                return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "error": format!("读取上传内容失败: {e}")}))).into_response();
+            }
+        };
+        let name = field.name().unwrap_or_default().to_string();
+        if name == "file" {
+            got_file = true;
+            let mut out = match tokio::fs::File::create(&upload_path).await {
+                Ok(f) => f,
+                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"ok": false, "error": format!("创建临时文件失败: {e}")}))).into_response(),
+            };
+            let mut field = field;
+            loop {
+                match field.chunk().await {
+                    Ok(Some(chunk)) => {
+                        total_bytes = total_bytes.saturating_add(chunk.len() as u64);
+                        if total_bytes > MAX_UPLOAD {
+                            let _ = out.shutdown().await;
+                            let _ = tokio::fs::remove_file(&upload_path).await;
+                            return (StatusCode::PAYLOAD_TOO_LARGE, Json(serde_json::json!({"ok": false, "error": "站点包超过 1GB 上限，请拆分站点后再导入"}))).into_response();
+                        }
+                        if let Err(e) = out.write_all(&chunk).await {
+                            let _ = tokio::fs::remove_file(&upload_path).await;
+                            return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"ok": false, "error": format!("写入上传文件失败: {e}")}))).into_response();
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(e) => {
+                        let _ = out.shutdown().await;
+                        let _ = tokio::fs::remove_file(&upload_path).await;
+                        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "error": format!("上传中断: {e}")}))).into_response();
+                    }
+                }
+            }
+            let _ = out.flush().await;
+        } else {
+            let value = match field.text().await {
+                Ok(v) => v,
+                Err(e) => {
+                    let _ = tokio::fs::remove_file(&upload_path).await;
+                    return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "error": format!("读取表单字段失败: {e}")}))).into_response();
+                }
+            };
+            match name.as_str() {
+                "target_id" => {
+                    let v = value.trim().to_ascii_lowercase();
+                    if !v.is_empty() {
+                        target_id = Some(v);
+                    }
+                }
+                "target_domain" => {
+                    let v = value.trim().to_ascii_lowercase();
+                    if !v.is_empty() {
+                        target_domain = Some(v);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if !got_file || total_bytes == 0 {
+        let _ = tokio::fs::remove_file(&upload_path).await;
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "error": "请选择要导入的站点数据包 zip"}))).into_response();
+    }
+
+    let apply_root = root.clone();
+    let apply_cfg = config_path.clone();
+    let apply_zip = upload_path.clone();
+    let options = crate::site_archive::SiteImportOptions {
+        target_id,
+        target_domain,
+    };
+    let apply_res = tokio::task::spawn_blocking(move || {
+        crate::site_archive::apply_site_archive(&apply_root, &apply_cfg, &apply_zip, &options)
+    })
+    .await;
+    let _ = tokio::fs::remove_file(&upload_path).await;
+    match apply_res {
+        Ok(Ok(applied)) => {
+            tracing::info!(
+                "后台上传导入站点 {}（模板 {}），内容 {} 个，数据 {} 个",
+                applied.site_id,
+                applied.template,
+                applied.content_files,
+                applied.data_files
+            );
+            Json(serde_json::json!({
+                "ok": true,
+                "needs_restart": true,
+                "site": {
+                    "id": applied.site_id,
+                    "domain": applied.domain,
+                    "title": applied.title,
+                    "description": applied.description,
+                    "template": applied.template,
+                    "content_dir": applied.content_dir,
+                    "default": applied.is_default,
+                },
+                "restored": {
+                    "content_files": applied.content_files,
+                    "data_files": applied.data_files,
+                    "nav_data": applied.nav_data_restored,
+                    "shared_users": applied.shared_users_restored,
+                },
+                "message": "站点数据包已导入，重启引擎后生效",
+            }))
+            .into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "error": e.to_string()}))).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"ok": false, "error": format!("恢复站点数据失败: {e}")}))).into_response(),
+    }
+}
+
+/// 管理后台一键重启引擎：由 systemd / PM2 / 容器守护拉起，本地非守护模式会拉起延迟辅助进程。
+pub(super) async fn handle_admin_restart() -> Response {
+    match schedule_restart() {
+        Ok(()) => Json(serde_json::json!({
+            "ok": true,
+            "message": "引擎正在重启，请稍候",
+        }))
+        .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"ok": false, "error": e})),
+        )
+            .into_response(),
+    }
+}
 
 pub(super) async fn handle_backup_delete(
     State(state): State<AppState>,

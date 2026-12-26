@@ -183,6 +183,10 @@
           <code>molecule-engine --config config.toml serve</code>
           <button id="copy-cmd" class="copy-btn" type="button">复制</button>
         </div>
+        <div id="success-restart" class="restart-box">
+          <button id="restart-btn" class="primary restart-btn" type="button">立即重启引擎</button>
+          <p id="restart-status" class="restart-status" role="status" hidden></p>
+        </div>
         <p id="success-footnote" class="footnote">重启后访问站点根路径查看页面，<code>/admin</code> 进入管理后台。</p>
       </div>
 
@@ -200,6 +204,10 @@
         <div class="command-card">
           <code>molecule-engine --config config.toml serve</code>
           <button id="copy-cmd-pending" class="copy-btn" type="button">复制</button>
+        </div>
+        <div id="pending-restart" class="restart-box">
+          <button id="restart-btn-pending" class="primary restart-btn" type="button">立即重启引擎</button>
+          <p id="restart-status-pending" class="restart-status" role="status" hidden></p>
         </div>
         <p class="footnote">重启后访问站点根路径查看页面，<code>/admin</code> 进入管理后台。</p>
       </div>

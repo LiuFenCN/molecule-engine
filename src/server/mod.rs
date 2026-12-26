@@ -98,6 +98,7 @@ mod auth_api;
 mod interactions;
 mod admin;
 mod setup;
+mod restart;
 use spa::*;
 use guards::*;
 use nav::*;
@@ -109,6 +110,7 @@ use forum_api::*;
 use interactions::*;
 use admin::*;
 use setup::*;
+use restart::*;
 
 pub struct Server {
     pub config: Arc<Config>,
@@ -400,6 +402,13 @@ impl Server {
             .route("/backup/restore/", post(handle_backup_restore_upload))
             .route("/backup/restore-file/", post(handle_backup_restore_file))
             .route("/backup/delete/", post(handle_backup_delete))
+            .route("/site/export/", get(handle_admin_site_export))
+            .route(
+                "/site/import/",
+                post(handle_admin_site_import)
+                    .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024 * 1024)),
+            )
+            .route("/restart/", post(handle_admin_restart))
             .route("/seo/push/", post(handle_seo_push))
             .route("/scheduler/trigger/", post(handle_scheduler_trigger))
             .layer(middleware::from_fn(require_admin_role));
@@ -571,6 +580,7 @@ impl Server {
             // 首次部署初始化向导（仅 setup_completed = false 时开放）
             .route("/api/setup/status", get(handle_setup_status))
             .route("/api/setup/complete", post(handle_setup_complete))
+            .route("/api/setup/restart", post(handle_setup_restart))
             .route(
                 "/api/setup/import",
                 post(setup::handle_setup_import).layer(
@@ -696,7 +706,35 @@ impl Server {
             });
         }
 
-        let listener = tokio::net::TcpListener::bind(addr).await?;
+        // 本地自重启（带 MOLECULE_RESTART_DELAY_MS 的新进程）时，旧进程退出后 Windows 可能
+        // 仍短暂占用端口（残留连接/TIME_WAIT），这里重试绑定，避免刚拉起的新进程直接退出。
+        let listener = if std::env::var_os("MOLECULE_RESTART_DELAY_MS").is_some() {
+            let mut waited_ms = 0u64;
+            loop {
+                let attempt = (|| -> std::io::Result<tokio::net::TcpListener> {
+                    let sock = if addr.is_ipv4() {
+                        tokio::net::TcpSocket::new_v4()?
+                    } else {
+                        tokio::net::TcpSocket::new_v6()?
+                    };
+                    // Windows 上旧进程退出后端口可能处于 TIME_WAIT（os error 10048），
+                    // 没有 SO_REUSEADDR 会持续数十秒到数分钟无法重新绑定。
+                    sock.set_reuseaddr(true)?;
+                    sock.bind(addr)?;
+                    sock.listen(1024)
+                })();
+                match attempt {
+                    Ok(l) => break l,
+                    Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && waited_ms < 30_000 => {
+                        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                        waited_ms += 300;
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        } else {
+            tokio::net::TcpListener::bind(addr).await?
+        };
         let router = router
             .layer(middleware::from_fn(security_headers_middleware))
             .layer(middleware::from_fn_with_state(

@@ -256,6 +256,14 @@ pub(super) async fn handle_frontend_spa_or_404(
             .into_response();
     }
 
+    // 后台入口与登录页始终走全局管理前端，不落到模板站点首页。
+    // `/admin` 由上面的 nest 处理；这里兜住带尾斜杠的 `/admin/` 以及旧的 `/login/` 入口。
+    if path == "/admin/" || path == "/login" || path == "/login/" {
+        return handle_admin_spa(State(state), request.headers().clone())
+            .await
+            .into_response();
+    }
+
     // 首次部署：所有页面入口都先进入初始化向导，不展示任何模板页面。
     if !state.config.setup_completed {
         return handle_setup_page(State(state)).await.into_response();

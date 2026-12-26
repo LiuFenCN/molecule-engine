@@ -610,6 +610,24 @@ code {
 .import-actions .primary { flex: 0 0 auto; padding: 0 18px; height: 36px; }
 .import-body .error { margin: 0; text-align: left; }
 
+.restart-box {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.restart-box .restart-btn {
+  padding: 0 22px;
+  height: 40px;
+  min-width: 176px;
+}
+.restart-status {
+  margin: 0;
+  color: var(--secondary);
+  font-size: 13px;
+}
+
 .setup-foot {
   margin-top: 20px;
   text-align: center;

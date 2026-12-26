@@ -27,12 +27,18 @@
   var importAdminUsername = document.getElementById('import-admin-username');
   var importAdminEmail = document.getElementById('import-admin-email');
   var importAdminPassword = document.getElementById('import-admin-password');
+  var restartBtn = document.getElementById('restart-btn');
+  var restartStatus = document.getElementById('restart-status');
+  var restartBtnPending = document.getElementById('restart-btn-pending');
+  var restartStatusPending = document.getElementById('restart-status-pending');
 
   var templates = [];
   var selectedTemplate = '';
   var currentStep = 1;
   var submitting = false;
   var importing = false;
+  var restarting = false;
+  var currentBootId = '';
 
   var CHECK_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
 
@@ -278,7 +284,9 @@
     if (title) title.textContent = '站点已经初始化完成';
     if (lede) lede.innerHTML = '配置已存在，无需再次初始化。可以直接访问站点，或进入 <code>/admin</code> 管理后台。';
     if (command) command.hidden = true;
-    if (footnote) footnote.textContent = '如需调整配置，请编辑 config.toml；修改后重启分子引擎。';
+    var restartWrap = document.getElementById('success-restart');
+    if (restartWrap) restartWrap.hidden = true;
+    if (footnote) footnote.textContent = '如需调整配置，请登录 /admin 管理后台；修改后可在后台「备份」页重启引擎。';
   }
 
   function submitSetup() {
@@ -418,7 +426,7 @@
           var lines = [
             '已恢复站点「' + escapeHtml(site.title || site.id || '未命名站点') + '」',
             '内容文件 ' + Number(restored.content_files || 0) + ' 个，数据文件 ' + Number(restored.data_files || 0) + ' 个',
-            '重启分子引擎后生效。'
+            '点击下方「立即重启引擎」后生效（也可以手动重启）。'
           ];
           lede.innerHTML = lines.join('<br>');
         }
@@ -455,6 +463,93 @@
         ev.preventDefault();
         submitImport();
       }
+    });
+  }
+
+  function setRestartStatus(el, message, isError) {
+    if (!el) return;
+    if (!message) {
+      el.hidden = true;
+      el.textContent = '';
+      return;
+    }
+    el.textContent = message;
+    el.hidden = false;
+    el.style.color = isError ? 'var(--error)' : '';
+  }
+
+  function bindRestart(btn, statusEl) {
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      if (restarting) return;
+      restarting = true;
+      btn.disabled = true;
+      btn.textContent = '正在重启…';
+      setRestartStatus(statusEl, '正在请求重启引擎，请稍候…', false);
+
+      var beforeBoot = currentBootId || '';
+      fetch('/api/setup/restart', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-CSRF-Token': readCookie('csrf_token') }
+      })
+        .then(function (res) {
+          return res.json().catch(function () { return {}; }).then(function (data) {
+            return { ok: res.ok, data: data };
+          });
+        })
+        .then(function (result) {
+          if (!result.ok || result.data.success === false) {
+            throw new Error(result.data.error || '重启请求失败');
+          }
+          setRestartStatus(statusEl, '引擎正在重启，等待恢复…', false);
+          var attempts = 0;
+          var poll = function () {
+            attempts++;
+            fetch('/api/setup/status', { credentials: 'same-origin', cache: 'no-store' })
+              .then(function (res) {
+                if (!res.ok) throw new Error('not ready');
+                return res.json();
+              })
+              .then(function (data) {
+                var newBoot = data && data.boot_id ? String(data.boot_id) : '';
+                if (newBoot && newBoot !== beforeBoot && data.needs_setup === false && data.pending_restart === false) {
+                  setRestartStatus(statusEl, '重启完成，正在进入站点…', false);
+                  window.setTimeout(function () { window.location.href = '/'; }, 900);
+                  return;
+                }
+                if (attempts < 90) {
+                  window.setTimeout(poll, 700);
+                } else {
+                  throw new Error('等待引擎恢复超时');
+                }
+              })
+              .catch(function (err) {
+                if (err && err.message === '等待引擎恢复超时') {
+                  restarting = false;
+                  btn.disabled = false;
+                  btn.textContent = '立即重启引擎';
+                  setRestartStatus(statusEl, '等待引擎恢复超时：请确认进程守护（如 systemd）已开启，或手动重启引擎。', true);
+                  return;
+                }
+                if (attempts < 90) {
+                  window.setTimeout(poll, 700);
+                } else {
+                  restarting = false;
+                  btn.disabled = false;
+                  btn.textContent = '立即重启引擎';
+                  setRestartStatus(statusEl, '等待引擎恢复超时：请手动重启引擎。', true);
+                }
+              });
+          };
+          window.setTimeout(poll, 600);
+        })
+        .catch(function (err) {
+          restarting = false;
+          btn.disabled = false;
+          btn.textContent = '立即重启引擎';
+          setRestartStatus(statusEl, (err && err.message) || '无法连接服务器，请稍后重试。', true);
+        });
     });
   }
 
@@ -502,6 +597,7 @@
         return res.json();
       })
       .then(function (data) {
+        currentBootId = data && data.boot_id ? String(data.boot_id) : '';
         if (data.pending_restart) {
           showResult('pending');
           return;
@@ -552,5 +648,7 @@
   updateStepper();
   bindCopy('copy-cmd');
   bindCopy('copy-cmd-pending');
+  bindRestart(restartBtn, restartStatus);
+  bindRestart(restartBtnPending, restartStatusPending);
   loadStatus();
 })();

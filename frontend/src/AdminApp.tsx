@@ -300,7 +300,7 @@ async function api(path: string, opts?: RequestInit) {
     headers: { 'Content-Type': 'application/json', ...headers },
   });
   if (res.status === 303 || res.status === 302) {
-    window.location.href = '/admin/';
+    window.location.href = '/admin';
     throw new Error('unauthorized');
   }
   return res.json();
@@ -323,14 +323,13 @@ function useAuth() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: u, password: p }),
     });
-    if (d.ok) { setAuth({ ok: true, username: u }); window.location.href = '/admin/'; return true; }
+    if (d.ok) { setAuth({ ok: true, username: u }); return true; }
     return false;
   };
 
   const logout = async () => {
     await api('/api/auth/logout').catch(() => {});
     setAuth({ ok: false, username: '' });
-    window.location.href = '/login/';
   };
 
   return { auth, loading, login, logout };
@@ -2000,7 +1999,7 @@ function StatsPage() {
   );
 }
 
-// ===== Backup Page =====
+// ===== Backup + Site Migration Page =====
 function BackupPage() {
   const [backups, setBackups] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -2008,10 +2007,38 @@ function BackupPage() {
   const [progress, setProgress] = useState<any>(null);
   const [pollTimer, setPollTimer] = useState<any>(null);
 
+  // 站点导出 / 导入 / 重启
+  const [sites, setSites] = useState<Array<{ id: string; domain: string; title: string; template: string; default: boolean }>>([]);
+  const [currentSiteId, setCurrentSiteId] = useState('');
+  const [exportSiteId, setExportSiteId] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importId, setImportId] = useState('');
+  const [importDomain, setImportDomain] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState('');
+  const [importResult, setImportResult] = useState<any>(null);
+  const [restarting, setRestarting] = useState(false);
+  const [restartStatus, setRestartStatus] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const load = () => {
     api('/admin/backup/list/')
       .then(d => { setBackups(d.backups || []); setLoading(false); })
       .catch(() => setLoading(false));
+  };
+
+  const loadSites = () => {
+    api('/admin/sites/list/')
+      .then(d => {
+        if (!d?.success) return;
+        const list = Array.isArray(d.sites) ? d.sites : [];
+        setSites(list);
+        const cur = String(d.current || '');
+        setCurrentSiteId(cur);
+        setExportSiteId(prev => prev || cur || (list[0]?.id || ''));
+      })
+      .catch(() => {});
   };
 
   const checkStatus = () => {
@@ -2040,6 +2067,7 @@ function BackupPage() {
   useEffect(() => {
     load();
     checkStatus();
+    loadSites();
     return () => {
       if (pollTimer) clearInterval(pollTimer);
     };
@@ -2069,6 +2097,143 @@ function BackupPage() {
     load();
   };
 
+  const downloadSiteExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const qs = exportSiteId ? `?id=${encodeURIComponent(exportSiteId)}` : '';
+      const res = await fetch(`/admin/site/export/${qs}`, { credentials: 'include', cache: 'no-store' });
+      if (!res.ok) {
+        let msg = '导出失败';
+        try {
+          const d = await res.json();
+          if (d?.error) msg = d.error;
+        } catch {}
+        toast.error(msg);
+        return;
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get('content-disposition') || '';
+      const matched = cd.match(/filename="([^"]+)"/);
+      const filename = matched ? matched[1] : 'site-export.zip';
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      toast.success('站点数据包已导出');
+    } catch {
+      toast.error('导出失败，请检查网络后重试');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const restartEngine = async () => {
+    if (restarting) return;
+    if (!confirm('确定重启分子引擎吗？重启期间所有站点会短暂不可访问。')) return;
+    setRestarting(true);
+    setRestartStatus('正在请求重启…');
+    try {
+      let beforeBoot = '';
+      try {
+        const beforeRes = await fetch('/api/setup/status', { credentials: 'include', cache: 'no-store' });
+        const before = await beforeRes.json();
+        beforeBoot = before?.boot_id ? String(before.boot_id) : '';
+      } catch {}
+      const res = await api('/admin/restart/', { method: 'POST' });
+      if (!res || res.ok !== true) {
+        toast.error(res?.error || '重启请求失败');
+        setRestarting(false);
+        setRestartStatus('');
+        return;
+      }
+      setRestartStatus('引擎正在重启，等待恢复…');
+      let attempts = 0;
+      const poll = async () => {
+        attempts++;
+        try {
+          const r = await fetch('/api/setup/status', { credentials: 'include', cache: 'no-store' });
+          if (!r.ok) throw new Error('not ready');
+          const d = await r.json();
+          const newBoot = d?.boot_id ? String(d.boot_id) : '';
+          if (newBoot && newBoot !== beforeBoot) {
+            setRestartStatus('重启完成，页面即将刷新…');
+            toast.success('引擎已重启');
+            setTimeout(() => window.location.reload(), 900);
+            return;
+          }
+          setRestartStatus(attempts > 5 ? '仍在等待引擎恢复…' : '引擎正在重启，等待恢复…');
+        } catch {
+          setRestartStatus('引擎正在重启，等待恢复…');
+        }
+        if (attempts < 90) {
+          setTimeout(poll, 700);
+          return;
+        }
+        setRestarting(false);
+        setRestartStatus('');
+        toast.error('等待引擎恢复超时：请确认进程守护已开启，或手动重启引擎');
+      };
+      setTimeout(poll, 700);
+    } catch {
+      setRestarting(false);
+      setRestartStatus('');
+      toast.error('无法连接服务器，重启请求失败');
+    }
+  };
+
+  const importSite = async () => {
+    if (importing) return;
+    if (!importFile) {
+      setImportError('请先选择要导入的站点数据包（.zip）。');
+      return;
+    }
+    if (!/\.zip$/i.test(importFile.name)) {
+      setImportError('站点数据包需要是 .zip 文件。');
+      return;
+    }
+    setImportError('');
+    setImportResult(null);
+    setImporting(true);
+    const fd = new FormData();
+    fd.append('file', importFile, importFile.name);
+    if (importId.trim()) fd.append('target_id', importId.trim());
+    if (importDomain.trim()) fd.append('target_domain', importDomain.trim());
+    const headers: Record<string, string> = { 'X-CSRF-Token': getCookie('csrf_token') || '' };
+    const sid = localStorage.getItem('admin_site_id');
+    if (sid) headers['X-Site-Id'] = sid;
+    try {
+      const res = await fetch('/admin/site/import/', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: fd,
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d.ok === false) {
+        setImportError(d.error || '导入失败，请检查站点数据包');
+        return;
+      }
+      setImportResult(d);
+      setImportFile(null);
+      setImportId('');
+      setImportDomain('');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      toast.success('站点数据包已导入');
+      if (confirm('站点已导入，需要重启引擎后生效。现在立即重启吗？')) {
+        restartEngine();
+      }
+    } catch {
+      setImportError('无法连接服务器，请稍后重试');
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const fmtSize = (b: number) => {
     if (b < 1024) return b + ' B';
     if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
@@ -2079,13 +2244,117 @@ function BackupPage() {
     ? Math.round((progress.processed / progress.total) * 100)
     : 0;
 
+  const currentSite = sites.find(s => s.id === currentSiteId);
+  const exportSiteInfo = sites.find(s => s.id === exportSiteId);
+
   return (
     <div className="space-y-4">
       <DPageHeader
-        title="备份管理"
-        subtitle={`${backups.length} 个备份`}
-        action={<DButton onClick={create} disabled={creating}>{creating ? '创建中...' : '+ 创建备份'}</DButton>}
+        title="备份与站点迁移"
+        subtitle={`${backups.length} 个旧版备份 · 当前管理站点：${currentSite?.title || currentSiteId || '当前域名站点'}`}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <DButton variant="secondary" onClick={downloadSiteExport} disabled={exporting}>
+              {exporting ? '导出中…' : '导出站点数据包'}
+            </DButton>
+            <DButton onClick={create} disabled={creating}>{creating ? '创建中...' : '+ 创建备份'}</DButton>
+            <DButton variant="secondary" onClick={restartEngine} disabled={restarting}>
+              {restarting ? '重启中…' : '重启引擎'}
+            </DButton>
+          </div>
+        }
       />
+
+      {(restarting || restartStatus) && (
+        <DCard className="p-4">
+          <div className="flex items-center gap-3">
+            {restarting && (
+              <span className="h-4 w-4 animate-spin rounded-full shrink-0" style={{ border: `2px solid ${T.border}`, borderTopColor: T.red }} />
+            )}
+            <span className="text-sm" style={{ color: T.text }}>{restartStatus || '正在请求重启…'}</span>
+          </div>
+        </DCard>
+      )}
+
+      <DCard className="p-5">
+        <DSectionHeader title="站点数据包（可迁移 / 可恢复）" />
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="rounded-lg p-4" style={{ background: T.input, border: `1px solid ${T.border}` }}>
+            <div className="text-sm font-medium mb-1" style={{ color: T.text }}>导出站点</div>
+            <p className="text-xs leading-relaxed mb-3" style={{ color: T.textSecondary }}>
+              把站点内容、运行数据（SQLite 自动生成一致快照）和站点配置打成 zip，可用于新实例恢复或迁移到其他引擎实例。
+            </p>
+            {sites.length > 1 ? (
+              <div className="mb-3">
+                <label className="block mb-1 text-xs" style={{ color: T.textMuted }}>选择要导出的站点</label>
+                <select
+                  value={exportSiteId}
+                  onChange={(e) => setExportSiteId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                  style={{ background: T.card, border: `1px solid ${T.border}`, color: T.text }}
+                >
+                  {sites.map(s => (
+                    <option key={s.id} value={s.id}>{s.title}（{s.id} / {s.template}）</option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="mb-3 text-xs" style={{ color: T.textMuted }}>
+                当前站点：{exportSiteInfo?.title || currentSite?.title || currentSiteId || '当前域名站点'}
+              </div>
+            )}
+            <DButton onClick={downloadSiteExport} disabled={exporting || !exportSiteId}>
+              {exporting ? '正在打包导出…' : '下载站点数据包'}
+            </DButton>
+          </div>
+
+          <div className="rounded-lg p-4" style={{ background: T.input, border: `1px solid ${T.border}` }}>
+            <div className="text-sm font-medium mb-1" style={{ color: T.text }}>导入站点</div>
+            <p className="text-xs leading-relaxed mb-3" style={{ color: T.textSecondary }}>
+              上传之前导出的站点 zip，会在当前实例追加一个站点，重启引擎后生效。首次部署恢复请在 <code>/setup</code> 页面直接导入。
+            </p>
+            <div className="space-y-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".zip,application/zip"
+                onChange={(e) => { setImportFile(e.target.files?.[0] || null); setImportError(''); setImportResult(null); }}
+                className="block w-full text-xs"
+                style={{ color: T.textSecondary }}
+              />
+              <div className="grid gap-2 sm:grid-cols-2">
+                <DInput
+                  placeholder="站点 ID（可选，冲突时填新的）"
+                  value={importId}
+                  onChange={(e) => setImportId(e.target.value)}
+                />
+                <DInput
+                  placeholder="域名（可选，如 blog.example.com）"
+                  value={importDomain}
+                  onChange={(e) => setImportDomain(e.target.value)}
+                />
+              </div>
+              {importError && (
+                <p className="text-xs" style={{ color: T.red }}>{importError}</p>
+              )}
+              {importResult && (
+                <p className="text-xs" style={{ color: T.green }}>
+                  已导入站点「{importResult.site?.title || importResult.site?.id}」（内容 {Number(importResult.restored?.content_files || 0)} 个 / 数据 {Number(importResult.restored?.data_files || 0)} 个），重启后生效。
+                </p>
+              )}
+              <DButton variant="secondary" onClick={importSite} disabled={importing || !importFile}>
+                {importing ? '正在导入并恢复…' : '导入站点数据包'}
+              </DButton>
+            </div>
+          </div>
+        </div>
+      </DCard>
+
+      <DSectionHeader
+        title="旧版文件备份"
+        extra={<span className="text-xs" style={{ color: T.textMuted }}>旧版备份不含 SQLite 一致快照；站点迁移优先使用上方数据包</span>}
+      />
+
       {progress && progress.status === 'running' && (
         <DCard className="p-5">
           <div className="flex items-center justify-between mb-3">
@@ -2570,13 +2839,8 @@ export default function AdminApp() {
   // 等待认证检查完成
   if (loading) return <div style={{display:'flex',justifyContent:'center',alignItems:'center',height:'100vh',color:'#fff',background:'#000'}}>加载中...</div>;
 
-  // 未登录则跳转到登录页（已在登录页则不跳）
-  if (!auth?.ok && !window.location.pathname.startsWith('/login')) {
-    window.location.href = '/login/';
-    return null;
-  }
-
-  // 在登录页但未登录，显示登录页面
+  // 未登录直接在当前后台入口显示登录页，不再跳转 /login/：
+  // 模板站点（如论坛）会接管 /login/，跳过去只会看到模板首页。
   if (!auth?.ok) return <LoginPage onLogin={login} />;
 
   const pages: Record<string, React.ReactNode> = {
