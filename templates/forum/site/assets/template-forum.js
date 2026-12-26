@@ -288,7 +288,6 @@
     document.getElementById('brand-name').textContent = title;
     document.getElementById('brand-sub').textContent = 'COMMUNITY';
     document.getElementById('brand-mark').textContent = firstChar(title);
-    document.getElementById('topbar-brand').textContent = title + ' · 社区';
     document.getElementById('hero-title').textContent = title;
     document.getElementById('hero-desc').textContent = desc;
   }
@@ -1277,13 +1276,21 @@
   }
 
   /* ---------------- 首页 ---------------- */
-  function renderStats(stats) {
+  function setTickerText(text) {
+    document.querySelectorAll('.ticker-copy').forEach(function (node) { node.textContent = text; });
+  }
+
+  function renderStats(stats, hot) {
     const s = stats || {};
     document.getElementById('stat-discussions').textContent = compactNumber(s.discussions || 0);
     document.getElementById('stat-tags').textContent = compactNumber(s.leaf_tags || s.tags || 0);
     document.getElementById('stat-users').textContent = compactNumber(s.users || 0);
-    document.getElementById('ticker-text').textContent =
-      '共 ' + (s.discussions || 0) + ' 个话题 · ' + (s.posts || 0) + ' 条回复 · ' + (s.users || 0) + ' 位同好 · 欢迎来到 ' + siteTitle;
+    const parts = ['共 ' + (s.discussions || 0) + ' 个话题', (s.posts || 0) + ' 条回复', (s.users || 0) + ' 位同好'];
+    (hot || []).map(function (h) { return (h.title || '').trim(); }).filter(Boolean).slice(0, 10).forEach(function (title) {
+      parts.push(title);
+    });
+    parts.push('欢迎来到 ' + siteTitle);
+    setTickerText(parts.join('   ·   '));
     const footer = document.getElementById('footer-state');
     if (footer) footer.textContent = '开放社区 · 共 ' + (s.discussions || 0) + ' 个话题';
     renderMeStats();
@@ -1791,7 +1798,7 @@
       if (overview.site && overview.site.title) {
         document.getElementById('hero-title').textContent = overview.site.title;
       }
-      renderStats(overview.stats || {});
+      renderStats(overview.stats || {}, overview.hot || []);
       state.tagTree = overview.tags || [];
       renderTagTree(state.tagTree);
       renderPopularTags(overview.popular_tags || []);
@@ -2349,7 +2356,7 @@
       if (overview) {
         state.overview = overview;
         if (overview.tags) state.tagTree = overview.tags;
-        if (overview.stats) renderStats(overview.stats);
+        if (overview.stats) renderStats(overview.stats, overview.hot || []);
       }
       const d = data.discussion || {};
       const posts = data.posts || [];
@@ -2540,6 +2547,15 @@
     }
     if (!decorState.loaded) {
       try { await ensureDecorationsLoaded(); } catch (e) { /* noop */ }
+    }
+    if (!state.overview) {
+      try {
+        const ov = await api('/api/forum/overview');
+        if (ov) {
+          state.overview = ov;
+          if (ov.stats) renderStats(ov.stats, ov.hot || []);
+        }
+      } catch (e) { /* 顶栏动态加载失败不阻塞页面 */ }
     }
     // 先切到经济视图并给一个加载态
     state.currentDetailId = null;

@@ -12,9 +12,9 @@
 <body>
   <div class="topbar">
     <div class="wrap topbar-inner">
-      <span class="topbar-brand" id="topbar-brand">同好社区</span>
-      <span class="topbar-mid">聊作品 · 串门子 · 求同好</span>
-      <span class="topbar-right">社区已开放 · 欢迎发帖交流</span>
+      <span class="topbar-brand" id="topbar-brand">猫HI 同好志 · 第 01 期</span>
+      <span class="topbar-mid">2026 秋季特辑 / 爱好者与他们的造物</span>
+      <span class="topbar-right">定价：<b>免费 · 用爱发电</b></span>
     </div>
   </div>
 
@@ -33,20 +33,15 @@
       </form>
       <nav class="header-actions" aria-label="站点导航">
         <a class="pill pill-active" href="/" data-nav="home">论坛</a>
-        <a class="pill" href="/quests" data-nav="quests" data-auth-required hidden>任务</a>
-        <a class="pill" href="/dress" data-nav="dress" data-auth-required hidden>装扮</a>
-        <a class="pill" href="/shop" data-nav="shop">商城</a>
         <a class="pill" href="/learn" data-nav="learn">学习</a>
-        <a class="pill" href="/reviews" data-nav="reviews">评价</a>
-        <a class="pill" href="/favorites" data-nav="favorites" data-auth-required hidden>收藏</a>
-        <button class="pill pill-accent" type="button" data-action="new-topic" hidden>＋ 发帖</button>
-        <button class="pill pill-muted notif-btn" type="button" data-action="notifications" hidden>🔔 通知<span class="notif-badge" data-notif-badge hidden>0</span></button>
-        <button class="pill pill-muted" type="button" data-action="reports" hidden>举报队列</button>
+        <a class="pill pill-muted icon-pill" href="/shop" data-nav="shop" title="猫猫币商城" aria-label="猫猫币商城">🛒</a>
+        <button class="pill pill-muted notif-btn icon-pill" type="button" data-action="notifications" title="通知" aria-label="通知" hidden>🔔<span class="notif-badge" data-notif-badge hidden>0</span></button>
         <button class="pill pill-muted theme-toggle" type="button" data-action="toggle-theme" aria-label="切换到深色主题" title="切换到深色主题">☾ 深色</button>
         <button class="pill pill-muted" type="button" data-action="login">登录</button>
         <button class="pill pill-muted" type="button" data-action="register">注册</button>
         <button class="pill pill-user" type="button" data-action="me" title="编辑个人资料" hidden></button>
         <button class="pill pill-muted" type="button" data-action="logout" hidden>退出</button>
+        <button class="pill pill-muted" type="button" data-action="reports" hidden>举报队列</button>
       </nav>
     </div>
   </header>
@@ -71,7 +66,12 @@
   <div class="ticker">
     <div class="wrap ticker-inner">
       <span class="ticker-tag">社区动态</span>
-      <span id="ticker-text">正在同步话题…</span>
+      <div class="ticker-viewport">
+        <div class="ticker-track" id="ticker-track">
+          <span class="ticker-copy" id="ticker-text">正在同步话题…</span>
+          <span class="ticker-copy" id="ticker-text-dup" aria-hidden="true">正在同步话题…</span>
+        </div>
+      </div>
     </div>
   </div>
 

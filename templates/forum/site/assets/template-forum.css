@@ -2379,3 +2379,29 @@ html[data-theme="light"] .layout { margin-top: 14px; }
 .side-home { height: 34px; font-size: 13px; }
 .tag-row { padding: 6px 8px; font-size: 13px; }
 .tag-count { font-size: 11px; }
+
+
+/* 页眉精简图标 + 社区动态横向滚动 */
+.icon-pill { position: relative; width: 34px; padding: 0; justify-content: center; font-size: 15px; overflow: visible; }
+.icon-pill .notif-badge { position: absolute; top: -5px; right: -6px; min-width: 15px; height: 15px; padding: 0 3px; }
+.ticker-viewport { flex: 1; min-width: 0; overflow: hidden; position: relative; -webkit-mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }
+.ticker-track { display: flex; width: max-content; animation: ticker-marquee 34s linear infinite; will-change: transform; }
+.ticker-track:hover { animation-play-state: paused; }
+.ticker-copy { display: inline-block; white-space: nowrap; padding-right: 64px; }
+@keyframes ticker-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+html[data-theme="light"] .topbar-right b { color: rgba(255, 255, 255, 0.82); font-weight: 600; }
+
+/* 装扮 / 任务 / 商城等经济页面的浅色细节 */
+html[data-theme="light"] .rarity-legendary .decor-rarity { color: #b45309; border-color: rgba(180, 83, 9, 0.32); background: rgba(245, 158, 11, 0.12); }
+html[data-theme="light"] .rarity-epic .decor-rarity { color: #7c3aed; border-color: rgba(124, 58, 237, 0.28); background: rgba(124, 58, 237, 0.08); }
+html[data-theme="light"] .rarity-rare .decor-rarity { color: #2563eb; border-color: rgba(37, 99, 235, 0.26); background: rgba(37, 99, 235, 0.08); }
+html[data-theme="light"] .decor-asset {
+  background: radial-gradient(circle at 30% 25%, #ffffff, #f6f0e9);
+  border-color: rgba(64, 48, 35, 0.10);
+}
+html[data-theme="light"] .ledger-amount.is-expense { color: #c2410c; }
+html[data-theme="light"] .task-icon { background: #f8f4ef; }
+html[data-theme="light"] .decor-card:hover,
+html[data-theme="light"] .product-card:hover { border-color: rgba(232, 99, 44, 0.32); }
+html[data-theme="light"] .shop-search input { color: var(--text); }
+html[data-theme="light"] .avatar-deco { filter: drop-shadow(0 1px 2px rgba(64, 48, 35, 0.18)); }
