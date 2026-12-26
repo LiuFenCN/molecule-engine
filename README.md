@@ -119,14 +119,15 @@ template = "blog"             # 预设模板：blank / blog / nav（决定前端
 
 删除 `[[sites]]` 时，引擎会从 `[site]` / `[build]` / `[theme]` 推导出单站点，保持向后兼容。
 
-## 社区论坛模板（P2-5）
+## 社区论坛模板（P2-5 / P2-6）
 
 `template = "forum"` 提供完整的社区能力，前端位于 `templates/forum/site/`（外链 `assets/template-forum.js` / `template-forum.css`，遵循 CSP `script-src 'self'`）。所有接口都在 `/api/forum/` 下，写接口需要登录 Cookie 与 `X-CSRF-Token`。
 
 ### 功能范围
 
-- **内容与互动**：话题/回复/编辑、标签、点赞、收藏、通知、举报、版主管理、发帖/回复支持自定义表情。
-- **收藏与社交**：话题收藏与合集（每用户最多 20 个合集、每合集 200 条）、浏览历史、用户资料卡、关注用户、关注标签（API 已提供，暂未接入页面）。
+- **内容与互动**：话题/回复/编辑、标签、点赞、收藏、通知、举报、版主管理、发帖/回复支持自定义表情；首页 feed 卡片可直接点赞/收藏并显示当前账号状态。
+- **收藏与社交**：话题收藏与合集（每用户最多 20 个合集、每合集 200 条）、浏览历史、我赞过的话题、用户资料卡、关注用户、关注版块（侧栏 ☆/★ 与选中版块后的关注按钮；「我关注的版块」筛选会包含子版块话题，关注版块或上级版块有新话题时收到「版块提醒」通知）。
+- **首页组件**：常逛话题、热门帖子、今日热榜（今日头条热榜代理，服务端 10 分钟缓存，失败时保留旧缓存并优雅降级，仅透出 http(s) 链接）、新成员。
 - **学习中心**：教程卡片、分类筛选、教程步骤勾选与学习进度保存。
 - **评价中心**：支持游戏/影视/企业/硬件/软件/课程六类条目，1–10 分总评与分维度评分；商城商品支持 1–5 星评价，订单项显示「评价商品/查看评价」。
 - **内嵌投票**：发帖时附带投票（2–20 个选项），详情页内嵌投票卡片，可改票，结果实时统计。
@@ -143,22 +144,26 @@ molecule-engine -c config.toml forum import-flarum-social --site forum --json-fi
 
 导入文件为 JSON，顶层字段包括 `tutorials`、`subjects`、`ratings`、`legacy`（内含 `levels`、`exp`、`badges`、`badge_users`）与 `reply_parents`。教程、评价条目按 `id` 幂等更新；同一用户对同一条目只保留一条评分；`reply_parents` 中父楼层或所属话题不存在的关系会被跳过；导入结束后输出各类数量统计。
 
-### P2-5 主要接口
+### P2-5 / P2-6 主要接口
 
 | 模块 | 接口 |
 | --- | --- |
-| 收藏 | `POST /api/forum/discussions/{id}/bookmark`、`GET /api/forum/me/bookmarks`、`GET/DELETE /api/forum/me/history` |
+| 收藏与赞过 | `POST /api/forum/discussions/{id}/bookmark`、`GET /api/forum/me/bookmarks`、`GET /api/forum/me/likes`、`GET/DELETE /api/forum/me/history` |
 | 合集 | `GET/POST /api/forum/me/collections`、`GET/PATCH/DELETE /api/forum/collections/{id}`、`POST /api/forum/collections/{id}/items`、`DELETE /api/forum/collections/{cid}/items/{did}` |
 | 用户与关注 | `GET /api/forum/users/{id}`、`/connections?type=followers|following`、`/collections`、`POST /api/forum/users/{id}/follow`、`POST /api/forum/tags/{id}/follow`、`GET /api/forum/me/tag-follows` |
+| 话题列表 | `GET /api/forum/discussions?tag=&sort=&q=&page=&limit=&followed=1`；登录时返回每条话题的 `voted` / `bookmarked` 状态；`followed=1` 仅返回所关注版块（含子版块）的话题，游客返回空列表；`GET /api/forum/me` 返回 `tag_follows` |
 | 学习 | `GET /api/forum/learn/tutorials`、`GET /api/forum/learn/tutorials/{id}`、`POST /api/forum/learn/tutorials/{id}/progress` |
 | 评价 | `GET /api/forum/reviews/subjects?type=&q=&sort=score|new|count`、`GET /api/forum/reviews/subjects/{key}`、`POST /api/forum/reviews/subjects/{key}/rating`、`GET/POST /api/forum/shop/reviews` |
 | 投票 | `POST /api/forum/polls`、`GET /api/forum/polls/{id}`、`POST /api/forum/polls/{id}/vote` |
 | 自定义表情 | `GET/POST /api/forum/me/emojis`、`DELETE /api/forum/me/emojis/{id}`、公开访问 `GET /forum-emojis/{hash}.{ext}` |
 | 荣誉 | `GET /api/forum/honors`（徽章与旧等级） |
+| 首页组件 | `GET /api/forum/recent-users?limit=`、`GET /api/forum/hot-news`（`items[].title/hot/url/label`，`updated`，失败时 `degraded: true`） |
+
+通知类型 `tag_topic` 对应「版块提醒」：用户关注某版块后，该版块或其子版块发布新话题时通知关注者（作者本人及同话题重复提醒会去重）。
 
 ### 前端路由
 
-`/favorites`（收藏/浏览历史/合集）、`/learn`、`/learn/:id`、`/reviews`、`/reviews/:type`、`/reviews/:type/:slug`；导航桌面端与移动端均提供学习/评价/收藏入口（收藏需登录）。
+`/favorites`（收藏话题 / 我赞过的 / 浏览历史 / 我的合集）、`/learn`、`/learn/:id`、`/reviews`、`/reviews/:type`、`/reviews/:type/:slug`；导航桌面端与移动端均提供学习/评价/收藏入口（收藏需登录）。
 
 ### 设计边界与取舍
 
@@ -166,6 +171,7 @@ molecule-engine -c config.toml forum import-flarum-social --site forum --json-fi
 - **自定义表情用于回复与评论**，不另建聊天室。
 - **不按评论 IP 做属地展示**（隐私考虑）。
 - **支付**：当前仍为下单后人工确认付款与管理员发货流程；真实支付宝在线支付与回调尚未接入（需要商户凭证后在后续版本补充）。
+- **今日热榜**：内容来自第三方今日头条热榜接口，本站仅做短时缓存代理与链接跳转，不代表本站立场；网络不可用或接口变更时卡片会隐藏或显示旧缓存，不影响论坛其他功能；部署环境如不希望访问外网可忽略该组件缓存或后续增加关闭开关。
 - **评价封面**：`templates/forum/site/assets/review-covers/` 下的示例封面来自原站静态资源，仅作为模板演示，版权归各自权利人所有；部署公开站点时请替换为自有素材或删除。
 
 ## 开源协议

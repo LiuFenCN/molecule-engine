@@ -105,6 +105,7 @@
             <span>兴趣版块</span>
           </div>
           <button class="side-home is-active" id="all-tags-btn" type="button">全部话题</button>
+          <button class="side-home side-followed" id="followed-tags-btn" type="button" hidden>我关注的版块 <span class="side-count" id="followed-tags-count"></span></button>
           <div class="tag-tree" id="tag-tree">
             <div class="state small">正在加载版块…</div>
           </div>
@@ -116,6 +117,7 @@
               <span class="hash-mark">#</span>
               <span id="feed-heading">全部话题</span>
               <span class="muted small" id="feed-count"></span>
+              <button class="btn btn-ghost btn-sm feed-follow-btn" id="feed-follow-btn" type="button" hidden>☆ 关注版块</button>
             </div>
             <div class="sort-tabs" id="sort-tabs" role="tablist" aria-label="排序">
               <button class="sort-tab is-active" data-sort="latest" type="button">最新回复</button>
@@ -163,6 +165,22 @@
             <div class="hot-list" id="hot-list">
               <div class="state small">正在加载…</div>
             </div>
+          </section>
+
+          <section class="card hot-card news-card" id="hot-news-card" hidden>
+            <div class="card-title">
+              <span>📰 今日热榜</span>
+              <span class="card-title-en" id="hot-news-updated">HOT NEWS</span>
+            </div>
+            <div class="hot-list news-list" id="hot-news-list"></div>
+          </section>
+
+          <section class="card recent-card" id="recent-users-card" hidden>
+            <div class="card-title">
+              <span>🌱 新成员</span>
+              <span class="card-title-en">NEW MEMBERS</span>
+            </div>
+            <div class="recent-users-list" id="recent-users-list"></div>
           </section>
         </aside>
       </div>

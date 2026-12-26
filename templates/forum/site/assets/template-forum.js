@@ -24,6 +24,14 @@
   const searchForm = document.getElementById('search-form');
   const searchInput = document.getElementById('search-input');
   const allTagsBtn = document.getElementById('all-tags-btn');
+  const followedTagsBtn = document.getElementById('followed-tags-btn');
+  const followedTagsCount = document.getElementById('followed-tags-count');
+  const feedFollowBtn = document.getElementById('feed-follow-btn');
+  const hotNewsCard = document.getElementById('hot-news-card');
+  const hotNewsList = document.getElementById('hot-news-list');
+  const hotNewsUpdated = document.getElementById('hot-news-updated');
+  const recentUsersCard = document.getElementById('recent-users-card');
+  const recentUsersList = document.getElementById('recent-users-list');
   const sortTabsEl = document.getElementById('sort-tabs');
   const modalRoot = document.getElementById('modal-root');
   const modalTitle = document.getElementById('modal-title');
@@ -36,6 +44,8 @@
     overview: null,
     activeTag: null,
     activeTagName: '',
+    followedOnly: false,
+    tagFollows: [],
     sort: 'latest',
     q: '',
     page: 1,
@@ -279,7 +289,11 @@
         ensureDecorationsLoaded().catch(function () { return decorState; }),
       ]);
       state.me = results[0];
+      state.tagFollows = (state.me && Array.isArray(state.me.tag_follows))
+        ? state.me.tag_follows.map(Number)
+        : [];
     } catch (e) {
+      state.tagFollows = [];
       state.me = {
         ok: true,
         authenticated: false,
@@ -287,6 +301,7 @@
         forum_user: null,
         stats: { discussions: 0, posts: 0 },
         economy: null,
+        tag_follows: [],
         register_enabled: false,
       };
     }
@@ -342,6 +357,7 @@
     } else {
       updateNotifBadge(0);
     }
+    syncTagFollowUI();
 
     const meAvatar = document.getElementById('me-avatar');
     const meName = document.getElementById('me-name');
@@ -522,7 +538,7 @@
       msg.appendChild(el('strong', '', actorName));
       msg.appendChild(document.createTextNode(' ' + (n.message || '')));
       row.appendChild(msg);
-      const kindText = n.kind === 'mention' ? '@ 提及' : (n.kind === 'reply' ? '回复通知' : '通知');
+      const kindText = n.kind === 'mention' ? '@ 提及' : (n.kind === 'reply' ? '回复通知' : (n.kind === 'tag_topic' ? '版块提醒' : '通知'));
       row.appendChild(el('div', 'notif-meta', kindText + ' · ' + formatRelative(n.created_at)));
       row.addEventListener('click', async function () {
         try {
@@ -1264,9 +1280,60 @@
     });
   }
 
+  function isTagFollowed(tagId) {
+    return state.tagFollows.map(Number).indexOf(Number(tagId)) >= 0;
+  }
+
+  async function toggleTagFollow(tagId, tagName) {
+    if (!isAuthed()) {
+      openAuthModal('login', '登录后即可关注版块');
+      return;
+    }
+    try {
+      const res = await apiRequest('POST', '/api/forum/tags/' + tagId + '/follow', {});
+      const id = Number(tagId);
+      if (res.following) {
+        if (!isTagFollowed(id)) state.tagFollows.push(id);
+      } else {
+        state.tagFollows = state.tagFollows.filter(function (x) { return Number(x) !== id; });
+      }
+      showToast((res.following ? '已关注版块「' : '已取消关注版块「') + (tagName || '') + '」');
+      syncTagFollowUI();
+      if (state.followedOnly) loadFeed();
+    } catch (e) {
+      showToast(e.message || '关注版块失败', true);
+    }
+  }
+
+  function syncTagFollowUI() {
+    const authed = isAuthed();
+    if (followedTagsBtn) followedTagsBtn.hidden = !authed;
+    if (followedTagsCount) followedTagsCount.textContent = state.tagFollows.length ? String(state.tagFollows.length) : '';
+    document.querySelectorAll('.tag-follow-btn').forEach(function (btn) {
+      const id = Number(btn.dataset.tagId);
+      const on = isTagFollowed(id);
+      btn.textContent = on ? '★' : '☆';
+      btn.classList.toggle('is-following', on);
+      btn.title = on ? '取消关注版块' : '关注版块';
+      btn.setAttribute('aria-label', on ? '取消关注版块' : '关注版块');
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    if (feedFollowBtn) {
+      const show = !state.followedOnly && state.activeTag !== null;
+      feedFollowBtn.hidden = !show;
+      if (show) {
+        const on = isTagFollowed(state.activeTag);
+        feedFollowBtn.textContent = on ? '★ 已关注版块' : '☆ 关注版块';
+        feedFollowBtn.classList.toggle('is-following', on);
+        feedFollowBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+    }
+  }
+
   function makeTagRow(t, isChild) {
-    const btn = el('button', 'tag-row' + (state.activeTag === t.id ? ' is-active' : ''));
-    btn.type = 'button';
+    const btn = el('div', 'tag-row' + (state.activeTag === t.id ? ' is-active' : ''));
+    btn.tabIndex = 0;
+    btn.setAttribute('role', 'button');
     btn.dataset.tagId = String(t.id);
     if (!isChild && (t.children || []).length) {
       btn.appendChild(el('span', 'tag-caret', '▾'));
@@ -1276,8 +1343,23 @@
     btn.appendChild(dot);
     btn.appendChild(el('span', 'tag-name', t.name));
     btn.appendChild(el('span', 'tag-count', compactNumber(t.discussion_count || 0)));
+    const followBtn = el('button', 'tag-follow-btn', isTagFollowed(t.id) ? '★' : '☆');
+    followBtn.type = 'button';
+    followBtn.dataset.tagId = String(t.id);
+    followBtn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      toggleTagFollow(t.id, t.name);
+    });
+    btn.appendChild(followBtn);
     btn.title = t.description ? (t.name + ' · ' + t.description) : t.name;
     btn.addEventListener('click', function () { selectTag(t.id, t.name); });
+    btn.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        selectTag(t.id, t.name);
+      }
+    });
     return btn;
   }
 
@@ -1299,14 +1381,65 @@
       }
       tagTreeEl.appendChild(group);
     });
+    syncTagFollowUI();
   }
 
   function updateActiveTagUI() {
-    allTagsBtn.classList.toggle('is-active', state.activeTag === null);
+    allTagsBtn.classList.toggle('is-active', !state.followedOnly && state.activeTag === null);
+    if (followedTagsBtn) followedTagsBtn.classList.toggle('is-active', state.followedOnly);
     tagTreeEl.querySelectorAll('.tag-row').forEach(function (row) {
-      row.classList.toggle('is-active', Number(row.dataset.tagId) === state.activeTag);
+      row.classList.toggle('is-active', !state.followedOnly && Number(row.dataset.tagId) === state.activeTag);
     });
-    feedHeading.textContent = state.activeTag === null ? (state.q ? '搜索结果' : '全部话题') : state.activeTagName;
+    feedHeading.textContent = state.followedOnly ? '我关注的版块' : (state.activeTag === null ? (state.q ? '搜索结果' : '全部话题') : state.activeTagName);
+    syncTagFollowUI();
+  }
+
+  async function toggleFeedLike(d, btn) {
+    if (!isAuthed()) {
+      openAuthModal('login', '登录后即可点赞');
+      return;
+    }
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const res = await apiRequest('POST', '/api/forum/discussions/' + d.id + '/vote', {});
+      d.voted = !!res.voted;
+      d.votes = Number(res.votes) || 0;
+      btn.classList.toggle('is-active', d.voted);
+      btn.textContent = (d.voted ? '♥ ' : '♡ ') + compactNumber(d.votes) + ' 赞';
+      btn.setAttribute('aria-pressed', d.voted ? 'true' : 'false');
+      if (state.currentDetail && state.currentDetail.discussion && Number(state.currentDetail.discussion.id) === Number(d.id)) {
+        state.currentDetail.discussion.voted = d.voted;
+        state.currentDetail.discussion.votes = d.votes;
+        if (!detailView.hidden) renderTopicInfo(state.currentDetail.discussion);
+      }
+    } catch (e) {
+      showToast(e.message || '操作失败', true);
+    }
+    btn.disabled = false;
+  }
+
+  async function toggleFeedBookmark(d, btn) {
+    if (!isAuthed()) {
+      openAuthModal('login', '登录后即可收藏话题');
+      return;
+    }
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const res = await apiRequest('POST', '/api/forum/discussions/' + d.id + '/bookmark', {});
+      d.bookmarked = !!res.bookmarked;
+      btn.classList.toggle('is-active', d.bookmarked);
+      btn.textContent = d.bookmarked ? '★ 已收藏' : '☆ 收藏';
+      btn.setAttribute('aria-pressed', d.bookmarked ? 'true' : 'false');
+      if (state.currentDetail && state.currentDetail.discussion && Number(state.currentDetail.discussion.id) === Number(d.id)) {
+        state.currentDetail.bookmarked = d.bookmarked;
+      }
+      showToast(d.bookmarked ? '已收藏话题' : '已取消收藏');
+    } catch (e) {
+      showToast(e.message || '操作失败', true);
+    }
+    btn.disabled = false;
   }
 
   function buildFeedCard(d) {
@@ -1346,7 +1479,16 @@
 
     const footer = el('div', 'feed-footer');
     footer.appendChild(el('span', 'metric', '💬 ' + compactNumber(d.comment_count || 0) + ' 回复'));
-    footer.appendChild(el('span', 'metric', '♥ ' + compactNumber(d.votes || 0) + ' 赞'));
+    const likeBtn = el('button', 'metric feed-act-btn feed-like-btn' + (d.voted ? ' is-active' : ''), (d.voted ? '♥ ' : '♡ ') + compactNumber(d.votes || 0) + ' 赞');
+    likeBtn.type = 'button';
+    likeBtn.setAttribute('aria-pressed', d.voted ? 'true' : 'false');
+    likeBtn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); toggleFeedLike(d, likeBtn); });
+    footer.appendChild(likeBtn);
+    const bmBtn = el('button', 'metric feed-act-btn feed-bm-btn' + (d.bookmarked ? ' is-active' : ''), d.bookmarked ? '★ 已收藏' : '☆ 收藏');
+    bmBtn.type = 'button';
+    bmBtn.setAttribute('aria-pressed', d.bookmarked ? 'true' : 'false');
+    bmBtn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); toggleFeedBookmark(d, bmBtn); });
+    footer.appendChild(bmBtn);
     if (d.views > 0) footer.appendChild(el('span', 'metric', '◉ ' + compactNumber(d.views) + ' 浏览'));
     const lastUser = d.last_user && (d.last_user.display_name || d.last_user.username);
     const last = el('span', 'last-reply');
@@ -1408,6 +1550,7 @@
     params.set('page', String(Math.max(1, state.page)));
     params.set('limit', String(state.pageSize));
     params.set('sort', state.sort);
+    if (state.followedOnly) params.set('followed', '1');
     if (state.activeTag !== null) params.set('tag', String(state.activeTag));
     if (state.q) params.set('q', state.q);
 
@@ -1422,8 +1565,10 @@
       const items = data.items || [];
       if (!items.length) {
         const box = el('div', 'state');
-        box.appendChild(el('div', 'empty-title', '没有找到相关话题'));
-        box.appendChild(document.createTextNode(state.q ? '换个关键词，或清空搜索后再看看。' : '这个版块暂时还没有话题，来发第一帖吧。'));
+        box.appendChild(el('div', 'empty-title', state.followedOnly ? '还没有关注的版块' : '没有找到相关话题'));
+        let emptyHint = state.q ? '换个关键词，或清空搜索后再看看。' : '这个版块暂时还没有话题，来发第一帖吧。';
+        if (state.followedOnly) emptyHint = '点击左侧版块右侧的 ☆ 关注版块，这里会汇总关注版块的话题，新话题也会通知你。';
+        box.appendChild(document.createTextNode(emptyHint));
         feedList.appendChild(box);
         renderPager();
         return;
@@ -1445,6 +1590,7 @@
   function selectTag(tagId, tagName) {
     state.activeTag = tagId;
     state.activeTagName = tagName || '';
+    state.followedOnly = false;
     state.page = 1;
     syncHomeUrl();
     loadFeed();
@@ -1479,10 +1625,89 @@
     });
   }
 
+  function formatHotValue(n) {
+    n = Number(n) || 0;
+    if (n >= 1e8) return (n / 1e8).toFixed(1).replace(/\.0$/, '') + '亿';
+    if (n >= 1e4) return (n / 1e4).toFixed(1).replace(/\.0$/, '') + '万';
+    return String(n);
+  }
+
+  async function loadRecentUsersWidget() {
+    if (!recentUsersCard || !recentUsersList) return;
+    try {
+      const res = await api('/api/forum/recent-users?limit=8');
+      const items = res.items || [];
+      clear(recentUsersList);
+      if (!items.length) {
+        recentUsersCard.hidden = true;
+        return;
+      }
+      items.forEach(function (u) {
+        const row = el('button', 'recent-user-row');
+        row.type = 'button';
+        row.appendChild(makeAvatar(u, 'avatar-sm'));
+        const info = el('span', 'recent-user-info');
+        info.appendChild(el('strong', '', u.display_name || u.username || '同好'));
+        const sub = ['@' + (u.username || '')];
+        if (u.join_time) sub.push(formatRelative(u.join_time));
+        info.appendChild(el('span', 'muted small', sub.join(' · ')));
+        row.appendChild(info);
+        row.addEventListener('click', function () { openUserProfileModal(u.id); });
+        recentUsersList.appendChild(row);
+      });
+      recentUsersCard.hidden = false;
+    } catch (e) {
+      recentUsersCard.hidden = true;
+    }
+  }
+
+  async function loadHotNewsWidget() {
+    if (!hotNewsCard || !hotNewsList) return;
+    try {
+      const res = await api('/api/forum/hot-news');
+      const items = (res.items || []).slice(0, 12);
+      clear(hotNewsList);
+      if (!items.length) {
+        hotNewsCard.hidden = true;
+        return;
+      }
+      if (hotNewsUpdated) hotNewsUpdated.textContent = res.updated ? ('更新于 ' + res.updated) : 'HOT NEWS';
+      items.forEach(function (it, idx) {
+        const a = el('a', 'hot-item news-item');
+        if (it.url) {
+          a.href = it.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+        } else {
+          a.href = '#';
+          a.addEventListener('click', function (ev) { ev.preventDefault(); });
+        }
+        a.appendChild(el('span', 'hot-rank', String(idx + 1).padStart(2, '0')));
+        const body = el('div', 'hot-body');
+        body.appendChild(el('div', 'hot-title', it.title || ''));
+        const meta = el('div', 'hot-meta');
+        if (it.label) meta.appendChild(el('span', 'news-label', it.label));
+        if (Number(it.hot) > 0) meta.appendChild(el('span', '', '🔥 ' + formatHotValue(it.hot)));
+        body.appendChild(meta);
+        a.appendChild(body);
+        hotNewsList.appendChild(a);
+      });
+      hotNewsCard.hidden = false;
+    } catch (e) {
+      hotNewsCard.hidden = true;
+    }
+  }
+
+  function loadHomeWidgets() {
+    loadRecentUsersWidget();
+    loadHotNewsWidget();
+  }
+
   async function loadHome() {
     state.currentDetailId = null;
     state.currentDetail = null;
     state.economyPage = '';
+    state.followedOnly = false;
     homeView.hidden = false;
     detailView.hidden = true;
     if (economyView) economyView.hidden = true;
@@ -1514,6 +1739,7 @@
       renderPopularTags(overview.popular_tags || []);
       renderHot(hotListEl, overview.hot || []);
       renderHot(detailHotEl, overview.hot || []);
+      loadHomeWidgets();
 
       const tagParam = usp.get('tag');
       if (tagParam) {
@@ -4297,7 +4523,7 @@ function renderPlainText(container, text) {
     if (item.author_name) bits.push('作者：' + item.author_name);
     bits.push((item.comment_count || 0) + ' 回复');
     bits.push((item.votes || 0) + ' 赞');
-    if (item.saved_at) bits.push((item.category === 'history' ? '浏览于 ' : '收藏于 ') + (formatFull(item.saved_at) || formatRelative(item.saved_at)));
+    if (item.saved_at) bits.push((item.category === 'history' ? '浏览于 ' : (item.category === 'likes' ? '赞于 ' : '收藏于 ')) + (formatFull(item.saved_at) || formatRelative(item.saved_at)));
     meta.textContent = bits.join(' · ');
     main.appendChild(meta);
     row.appendChild(main);
@@ -4446,10 +4672,11 @@ function renderPlainText(container, text) {
     wrap.appendChild(content);
     let bookmarks = [];
     let history = [];
+    let likes = [];
     let collections = [];
     function renderTabs() {
       clear(tabs);
-      [['bookmarks', '收藏话题'], ['history', '浏览历史'], ['collections', '我的合集']].forEach(function (pair) {
+      [['bookmarks', '收藏话题'], ['likes', '我赞过的'], ['history', '浏览历史'], ['collections', '我的合集']].forEach(function (pair) {
         const b = el('button', 'cat-tab' + (state.favTab === pair[0] ? ' is-active' : ''), pair[1]);
         b.type = 'button';
         b.addEventListener('click', async function () { state.favTab = pair[0]; await refresh(); });
@@ -4470,6 +4697,10 @@ function renderPlainText(container, text) {
         if (state.favTab === 'history') {
           const h = await api('/api/forum/me/history');
           history = h.items || [];
+        }
+        if (state.favTab === 'likes') {
+          const lk = await api('/api/forum/me/likes');
+          likes = lk.items || [];
         }
       } catch (e) {
         clear(content);
@@ -4502,6 +4733,32 @@ function renderPlainText(container, text) {
               } catch (e) { showToast(e.message || '操作失败', true); }
             });
             actions.appendChild(addBtn); actions.appendChild(rmBtn);
+            return actions;
+          }));
+        });
+        content.appendChild(list);
+      } else if (state.favTab === 'likes') {
+        if (!likes.length) {
+          const empty = el('div', 'card state empty-card');
+          empty.appendChild(el('div', 'empty-title', '还没有赞过的话题'));
+          empty.appendChild(document.createTextNode('在话题详情或首页卡片点一下「♡ 赞」，赞过的话题会汇总在这里。'));
+          content.appendChild(empty);
+          return;
+        }
+        const list = el('div', 'saved-list');
+        likes.forEach(function (item) {
+          list.appendChild(savedDiscussionRow(item, function (it) {
+            const actions = el('div', 'saved-actions');
+            const rmBtn = el('button', 'btn-mini btn-mini-danger', '取消点赞');
+            rmBtn.type = 'button';
+            rmBtn.addEventListener('click', async function () {
+              try {
+                await apiRequest('POST', '/api/forum/discussions/' + it.discussion_id + '/vote', {});
+                showToast('已取消点赞');
+                await refresh();
+              } catch (e) { showToast(e.message || '操作失败', true); }
+            });
+            actions.appendChild(rmBtn);
             return actions;
           }));
         });
@@ -4667,10 +4924,33 @@ function renderPlainText(container, text) {
   allTagsBtn.addEventListener('click', function () {
     state.activeTag = null;
     state.activeTagName = '';
+    state.followedOnly = false;
     state.page = 1;
     syncHomeUrl();
     loadFeed();
   });
+
+  if (followedTagsBtn) {
+    followedTagsBtn.addEventListener('click', function () {
+      if (!isAuthed()) {
+        openAuthModal('login', '登录后即可查看关注的版块');
+        return;
+      }
+      state.followedOnly = true;
+      state.activeTag = null;
+      state.activeTagName = '';
+      state.page = 1;
+      syncHomeUrl();
+      loadFeed();
+    });
+  }
+
+  if (feedFollowBtn) {
+    feedFollowBtn.addEventListener('click', function () {
+      if (state.activeTag === null) return;
+      toggleTagFollow(state.activeTag, state.activeTagName);
+    });
+  }
 
   sortTabsEl.addEventListener('click', function (ev) {
     const btn = ev.target.closest('.sort-tab');

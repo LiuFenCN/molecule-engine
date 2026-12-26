@@ -168,6 +168,9 @@ pub struct DiscussionCard {
     /// 当前查看者是否已给这个话题点赞（匿名/未登录为 false）。
     #[serde(default)]
     pub voted: bool,
+    /// 当前查看者是否已收藏这个话题（匿名/未登录为 false）。
+    #[serde(default)]
+    pub bookmarked: bool,
     #[serde(default)]
     pub user: ForumUser,
     #[serde(default)]
@@ -526,6 +529,8 @@ impl ForumStore {
         q: Option<&str>,
         page: i64,
         page_size: i64,
+        viewer_auth_id: Option<&str>,
+        followed_by: Option<i64>,
     ) -> crate::Result<(Vec<DiscussionCard>, i64)> {
         let pool = self.pool().await?;
         let tag_ids = match tag_id {
@@ -533,7 +538,32 @@ impl ForumStore {
             None => Vec::new(),
         };
         let keyword = q.map(str::trim).filter(|s| !s.is_empty());
-        let (mut where_sql, binds) = build_discussion_filter(&tag_ids, keyword);
+        let followed_tag_ids: Option<Vec<i64>> = match followed_by {
+            Some(uid) => {
+                let frows = sqlx::query("SELECT tag_id FROM forum_tag_follows WHERE user_id = ?")
+                    .bind(uid)
+                    .fetch_all(pool)
+                    .await?;
+                let mut set: HashSet<i64> = HashSet::new();
+                for r in frows {
+                    if let Ok(tid) = r.try_get::<i64, _>("tag_id") {
+                        for did in self.tag_descendants(tid).await? {
+                            set.insert(did);
+                        }
+                        set.insert(tid);
+                    }
+                }
+                let mut ids: Vec<i64> = set.into_iter().collect();
+                ids.sort_unstable();
+                Some(ids)
+            }
+            None => None,
+        };
+        let (mut where_sql, binds) = build_discussion_filter(
+            &tag_ids,
+            keyword,
+            followed_tag_ids.as_deref(),
+        );
         where_sql = format!("d.is_deleted = 0 AND ({where_sql})");
 
         let count_sql = format!("SELECT COUNT(*) AS n FROM forum_discussions d WHERE {where_sql}");
@@ -607,11 +637,53 @@ impl ForumStore {
                 }
             }
         }
+        // 当前登录查看者对这批话题的点赞 / 收藏状态（对应原站 /api/shop/interactions）
+        if let Some(auth_id) = viewer_auth_id {
+            let ids: Vec<i64> = cards.iter().map(|c| c.id).collect();
+            if !ids.is_empty() {
+                let placeholders = vec!["?"; ids.len()].join(",");
+                let vote_sql = format!(
+                    "SELECT discussion_id FROM forum_discussion_votes
+                      WHERE auth_user_id = ? AND discussion_id IN ({placeholders})"
+                );
+                let mut vq = sqlx::query(&vote_sql).bind(auth_id);
+                for id in &ids {
+                    vq = vq.bind(*id);
+                }
+                let voted_ids: HashSet<i64> = vq
+                    .fetch_all(pool)
+                    .await?
+                    .iter()
+                    .filter_map(|r| r.try_get::<i64, _>("discussion_id").ok())
+                    .collect();
+                let bm_sql = format!(
+                    "SELECT b.discussion_id FROM forum_bookmarks b
+                       JOIN forum_users u ON u.id = b.user_id
+                      WHERE u.auth_user_id = ? AND b.discussion_id IN ({placeholders})"
+                );
+                let mut bq = sqlx::query(&bm_sql).bind(auth_id);
+                for id in &ids {
+                    bq = bq.bind(*id);
+                }
+                let bm_ids: HashSet<i64> = bq
+                    .fetch_all(pool)
+                    .await?
+                    .iter()
+                    .filter_map(|r| r.try_get::<i64, _>("discussion_id").ok())
+                    .collect();
+                for c in &mut cards {
+                    c.voted = voted_ids.contains(&c.id);
+                    c.bookmarked = bm_ids.contains(&c.id);
+                }
+            }
+        }
         Ok((cards, total))
     }
 
     pub async fn hot_discussions(&self, limit: i64) -> crate::Result<Vec<DiscussionCard>> {
-        let (cards, _) = self.discussions(None, "hot", None, 1, limit.clamp(1, 20)).await?;
+        let (cards, _) = self
+            .discussions(None, "hot", None, 1, limit.clamp(1, 20), None, None)
+            .await?;
         Ok(cards)
     }
 
@@ -790,6 +862,7 @@ impl ForumStore {
             reply_count: (comment_count - 1).max(0),
             votes: row.try_get("votes").unwrap_or(0),
             voted: false,
+            bookmarked: false,
             views: row.try_get("views").unwrap_or(0),
             is_sticky: row.try_get::<i64, _>("is_sticky").unwrap_or(0) != 0,
             is_locked: row.try_get::<i64, _>("is_locked").unwrap_or(0) != 0,
@@ -1033,6 +1106,64 @@ impl ForumStore {
             ts,
         )
         .await?;
+        // 关注版块提醒：新话题发布后通知该版块及其上级版块的关注者（同一位用户只提醒一次）
+        if !tags.is_empty() {
+            let mut notified: HashSet<i64> = HashSet::new();
+            let mut visited_tags: HashSet<i64> = HashSet::new();
+            let mut queue: Vec<i64> = tags.clone();
+            while let Some(tid) = queue.pop() {
+                if !visited_tags.insert(tid) {
+                    continue;
+                }
+                let row = sqlx::query(
+                    "SELECT name, parent_id FROM forum_tags WHERE id = ?",
+                )
+                .bind(tid)
+                .fetch_optional(&mut *tx)
+                .await?;
+                let Some(row) = row else { continue; };
+                let tag_name: String = row.try_get("name").unwrap_or_default();
+                let parent_id: i64 = row
+                    .try_get::<Option<i64>, _>("parent_id")
+                    .ok()
+                    .flatten()
+                    .unwrap_or(0);
+                if parent_id > 0 {
+                    queue.push(parent_id);
+                }
+                if tag_name.is_empty() {
+                    continue;
+                }
+                let followers: Vec<i64> = sqlx::query(
+                    "SELECT user_id FROM forum_tag_follows WHERE tag_id = ? AND user_id <> ?",
+                )
+                .bind(tid)
+                .bind(user_id)
+                .fetch_all(&mut *tx)
+                .await?
+                .iter()
+                .filter_map(|r| r.try_get::<i64, _>("user_id").ok())
+                .collect();
+                for uid in followers {
+                    if !notified.insert(uid) {
+                        continue;
+                    }
+                    let message = format!("在版块「{}」发布了新话题：{}", tag_name, title);
+                    insert_notification(
+                        &mut tx,
+                        uid,
+                        user_id,
+                        "tag_topic",
+                        id,
+                        first_post_id,
+                        &message,
+                        &iso,
+                        ts,
+                    )
+                    .await?;
+                }
+            }
+        }
         self::economy::award_post_activity_tx(&mut tx, user_id, &iso).await?;
         tx.commit().await?;
         Ok(id)
@@ -2547,7 +2678,11 @@ enum Bind {
     Text(String),
 }
 
-fn build_discussion_filter(tag_ids: &[i64], keyword: Option<&str>) -> (String, Vec<Bind>) {
+fn build_discussion_filter(
+    tag_ids: &[i64],
+    keyword: Option<&str>,
+    followed_tag_ids: Option<&[i64]>,
+) -> (String, Vec<Bind>) {
     let mut clauses: Vec<String> = vec!["1=1".to_string()];
     let mut binds = Vec::new();
     if !tag_ids.is_empty() {
@@ -2558,6 +2693,20 @@ fn build_discussion_filter(tag_ids: &[i64], keyword: Option<&str>) -> (String, V
         ));
         for id in tag_ids {
             binds.push(Bind::Int(*id));
+        }
+    }
+    if let Some(fids) = followed_tag_ids {
+        if fids.is_empty() {
+            clauses.push("0=1".to_string());
+        } else {
+            let placeholders = vec!["?"; fids.len()].join(",");
+            clauses.push(format!(
+                "EXISTS (SELECT 1 FROM forum_discussion_tags dt
+                          WHERE dt.discussion_id = d.id AND dt.tag_id IN ({placeholders}))"
+            ));
+            for id in fids {
+                binds.push(Bind::Int(*id));
+            }
         }
     }
     if let Some(q) = keyword {
@@ -2705,7 +2854,7 @@ mod tests {
         assert_eq!(tree[0].children.len(), 1);
         assert_eq!(tree[0].children[0].name, "Maya");
 
-        let (sql, binds) = build_discussion_filter(&[1, 2], Some("50%_x"));
+        let (sql, binds) = build_discussion_filter(&[1, 2], Some("50%_x"), None);
         assert!(sql.contains("IN (?,?)"));
         assert_eq!(binds.len(), 5);
         match &binds[2] {

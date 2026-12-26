@@ -480,6 +480,10 @@ pub(super) async fn handle_forum_me(
                 .economy_me(actor.forum_user.id)
                 .await
                 .unwrap_or_default();
+            let tag_follows = store
+                .user_followed_tag_ids(actor.forum_user.id)
+                .await
+                .unwrap_or_default();
             Json(serde_json::json!({
                 "ok": true,
                 "authenticated": true,
@@ -494,6 +498,7 @@ pub(super) async fn handle_forum_me(
                 "forum_user": actor.forum_user,
                 "stats": stats,
                 "economy": economy,
+                "tag_follows": tag_follows,
                 "register_enabled": state.config.register.enabled,
             }))
             .into_response()
@@ -662,8 +667,29 @@ pub(super) async fn handle_forum_discussions(
         .get("limit")
         .and_then(|s| s.parse::<i64>().ok())
         .unwrap_or(12);
+    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let viewer = actor.as_ref().map(|a| a.auth_id.as_str());
+    let followed_req = matches!(params.get("followed").map(String::as_str), Some("1") | Some("true"));
+    if followed_req && actor.is_none() {
+        return Json(serde_json::json!({
+            "ok": true,
+            "items": [],
+            "total": 0,
+            "page": page.max(1),
+            "page_size": limit.clamp(1, 50),
+        }))
+        .into_response();
+    }
+    let followed_by = if followed_req {
+        actor.as_ref().map(|a| a.forum_user.id)
+    } else {
+        None
+    };
 
-    match store.discussions(tag_id, sort, q, page, limit).await {
+    match store
+        .discussions(tag_id, sort, q, page, limit, viewer, followed_by)
+        .await
+    {
         Ok((items, total)) => Json(serde_json::json!({
             "ok": true,
             "items": items,
@@ -1876,6 +1902,178 @@ pub(super) async fn handle_forum_my_tag_follows(
     let store = state.forum_store(&host_of(&headers));
     let ids = store.user_followed_tag_ids(actor.forum_user.id).await.unwrap_or_default();
     Json(serde_json::json!({ "ok": true, "tag_ids": ids })).into_response()
+}
+
+pub(super) async fn handle_forum_me_likes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, false).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let page = params.get("page").and_then(|v| v.parse::<i64>().ok()).unwrap_or(1);
+    let limit = params.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(50);
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .list_liked_discussions(&actor.auth_id, page, limit)
+        .await
+    {
+        Ok((items, total)) => Json(serde_json::json!({ "ok": true, "items": items, "total": total })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_recent_users(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    let limit = params.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(8);
+    let store = state.forum_store(&host_of(&headers));
+    match store.recent_users(limit).await {
+        Ok(items) => Json(serde_json::json!({ "ok": true, "items": items, "total": items.len() })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct HotNewsItem {
+    title: String,
+    hot: i64,
+    url: String,
+    label: String,
+}
+
+type HotNewsCache = Option<(std::time::Instant, Vec<HotNewsItem>, String)>;
+const HOT_NEWS_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+static HOT_NEWS_CACHE: std::sync::LazyLock<std::sync::Mutex<HotNewsCache>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
+
+async fn fetch_hot_news() -> Option<(Vec<HotNewsItem>, String)> {
+    let client = super::media::outbound_client()
+        .timeout(std::time::Duration::from_secs(8))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36")
+        .build()
+        .ok()?;
+    let resp = client
+        .get("https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc")
+        .header(axum::http::header::ACCEPT, "application/json")
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let root: serde_json::Value = resp.json().await.ok()?;
+    let arr = root.get("data")?.as_array()?;
+    let mut items = Vec::new();
+    for x in arr {
+        let title = x
+            .get("Title")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("");
+        if title.is_empty() {
+            continue;
+        }
+        let raw_url = x.get("Url").and_then(|v| v.as_str()).unwrap_or("").trim();
+        // 只透出 http(s) 链接，避免外部数据带入 javascript:/data: 等危险协议
+        let url = if raw_url.starts_with("https://") || raw_url.starts_with("http://") {
+            raw_url.to_string()
+        } else {
+            String::new()
+        };
+        let hot = x
+            .get("HotValue")
+            .and_then(|v| {
+                v.as_i64()
+                    .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+            })
+            .unwrap_or(0);
+        let label = x
+            .get("Label")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        items.push(HotNewsItem {
+            title: title.chars().take(80).collect(),
+            hot,
+            url,
+            label: label.chars().take(12).collect(),
+        });
+        if items.len() >= 40 {
+            break;
+        }
+    }
+    if items.is_empty() {
+        return None;
+    }
+    let updated = chrono::Local::now().format("%H:%M").to_string();
+    Some((items, updated))
+}
+
+pub(super) async fn handle_forum_hot_news() -> axum::response::Response {
+    let fresh = {
+        let guard = HOT_NEWS_CACHE.lock().ok();
+        guard.as_ref().and_then(|g| {
+            g.as_ref().and_then(|(at, items, updated)| {
+                if at.elapsed() < HOT_NEWS_TTL {
+                    Some((items.clone(), updated.clone()))
+                } else {
+                    None
+                }
+            })
+        })
+    };
+    if let Some((items, updated)) = fresh {
+        return Json(serde_json::json!({
+            "ok": true,
+            "items": items,
+            "updated": updated,
+            "source": "今日头条热榜",
+            "cached": true,
+        }))
+        .into_response();
+    }
+    if let Some((items, updated)) = fetch_hot_news().await {
+        if let Ok(mut guard) = HOT_NEWS_CACHE.lock() {
+            *guard = Some((std::time::Instant::now(), items.clone(), updated.clone()));
+        }
+        return Json(serde_json::json!({
+            "ok": true,
+            "items": items,
+            "updated": updated,
+            "source": "今日头条热榜",
+            "cached": false,
+        }))
+        .into_response();
+    }
+    // 抓取失败时返回上一次缓存（如有），前端据此优雅降级
+    let stale = HOT_NEWS_CACHE
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|(_, items, updated)| (items.clone(), updated.clone())));
+    match stale {
+        Some((items, updated)) => Json(serde_json::json!({
+            "ok": true,
+            "items": items,
+            "updated": updated,
+            "source": "今日头条热榜",
+            "degraded": true,
+        }))
+        .into_response(),
+        None => Json(serde_json::json!({
+            "ok": true,
+            "items": [],
+            "updated": "",
+            "source": "今日头条热榜",
+            "degraded": true,
+        }))
+        .into_response(),
+    }
 }
 
 pub(super) async fn handle_forum_learn_tutorials(

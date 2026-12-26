@@ -1525,6 +1525,77 @@ impl ForumStore {
         Ok(rows.iter().map(|r| r.try_get("tag_id").unwrap_or(0)).collect())
     }
 
+    /// 最近加入的成员（对应原站 /api/shop/recent-users 的公开字段）。
+    pub async fn recent_users(&self, limit: i64) -> Result<Vec<ForumUser>, WriteError> {
+        let pool = self.pool().await?;
+        let limit = limit.clamp(1, 30);
+        let rows = sqlx::query(
+            "SELECT u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name,
+                    u.avatar_url AS u_avatar_url, u.bio AS u_bio, u.points AS u_points,
+                    u.level AS u_level, u.exp AS u_exp, u.catcoins AS u_catcoins, u.join_time AS u_join_time
+               FROM forum_users u
+              ORDER BY u.join_time DESC, u.id DESC LIMIT ?",
+        )
+        .bind(limit)
+        .fetch_all(pool)
+        .await?;
+        let mut users: Vec<ForumUser> = rows.iter().map(|r| user_from_prefixed_row(r, "u")).collect();
+        for u in &mut users {
+            // 最近成员卡片只展示公开信息，不返回邮箱/账号绑定等敏感字段
+            u.bio = u.bio.chars().take(80).collect();
+        }
+        let ids: Vec<i64> = users.iter().map(|u| u.id).collect();
+        let eq = super::economy::equipped_map(pool, &ids).await.unwrap_or_default();
+        let ident = identity_map(pool, &ids).await.unwrap_or_default();
+        for u in &mut users {
+            u.equipped = eq.get(&u.id).cloned().unwrap_or_default();
+            if let Some(i) = ident.get(&u.id) {
+                u.legacy_title = i.legacy_title.clone();
+                u.badges = i.badges.clone();
+            }
+        }
+        Ok(users)
+    }
+
+    /// 当前账号赞过的话题列表（个人中心「我赞过的」）。
+    pub async fn list_liked_discussions(
+        &self,
+        auth_user_id: &str,
+        page: i64,
+        page_size: i64,
+    ) -> Result<(Vec<SavedDiscussion>, i64), WriteError> {
+        let pool = self.pool().await?;
+        let total: i64 = sqlx::query(
+            "SELECT COUNT(*) AS n FROM forum_discussion_votes v
+               JOIN forum_discussions d ON d.id = v.discussion_id
+              WHERE v.auth_user_id = ? AND d.is_deleted = 0",
+        )
+        .bind(auth_user_id)
+        .fetch_one(pool)
+        .await?
+        .try_get("n")
+        .unwrap_or(0);
+        let limit = page_size.clamp(1, 50);
+        let offset = (page.max(1) - 1) * limit;
+        let rows = sqlx::query(
+            "SELECT d.id AS discussion_id, d.title, d.slug, d.excerpt, d.comment_count, d.votes, d.created_at,
+                    COALESCE(NULLIF(u.display_name, ''), u.username, '匿名同好') AS author_name,
+                    v.created_at AS saved_at, '' AS note, 'likes' AS category
+               FROM forum_discussion_votes v
+               JOIN forum_discussions d ON d.id = v.discussion_id
+               LEFT JOIN forum_users u ON u.id = d.user_id
+              WHERE v.auth_user_id = ? AND d.is_deleted = 0
+              ORDER BY v.created_at DESC, d.id DESC
+              LIMIT ? OFFSET ?",
+        )
+        .bind(auth_user_id)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(pool)
+        .await?;
+        Ok((rows.iter().map(saved_row).collect(), total))
+    }
+
     pub async fn user_profile(
         &self,
         viewer_id: Option<i64>,
