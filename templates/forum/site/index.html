@@ -32,7 +32,10 @@
         <input id="search-input" type="search" placeholder="搜索帖子 / 版块…" autocomplete="off" spellcheck="false" aria-label="搜索帖子" />
       </form>
       <nav class="header-actions" aria-label="站点导航">
-        <a class="pill pill-active" href="/">论坛</a>
+        <a class="pill pill-active" href="/" data-nav="home">论坛</a>
+        <a class="pill" href="/quests" data-nav="quests" data-auth-required hidden>任务</a>
+        <a class="pill" href="/dress" data-nav="dress" data-auth-required hidden>装扮</a>
+        <a class="pill" href="/shop" data-nav="shop">商城</a>
         <button class="pill pill-accent" type="button" data-action="new-topic" hidden>＋ 发帖</button>
         <button class="pill pill-muted notif-btn" type="button" data-action="notifications" hidden>🔔 通知<span class="notif-badge" data-notif-badge hidden>0</span></button>
         <button class="pill pill-muted" type="button" data-action="reports" hidden>举报队列</button>
@@ -45,6 +48,9 @@
   </header>
 
   <div class="mobile-auth wrap" id="mobile-auth">
+    <a class="btn btn-ghost btn-sm" href="/quests" data-nav="quests" data-auth-required hidden>任务</a>
+    <a class="btn btn-ghost btn-sm" href="/dress" data-nav="dress" data-auth-required hidden>装扮</a>
+    <a class="btn btn-ghost btn-sm" href="/shop" data-nav="shop">商城</a>
     <button class="btn btn-primary btn-sm" type="button" data-action="new-topic" hidden>＋ 发帖</button>
     <button class="btn btn-ghost btn-sm notif-btn" type="button" data-action="notifications" hidden>🔔<span class="notif-badge" data-notif-badge hidden>0</span></button>
     <button class="btn btn-ghost btn-sm" type="button" data-action="reports" hidden>举报</button>
@@ -136,6 +142,7 @@
               <div><strong id="me-posts">—</strong><span>回复</span></div>
               <div><strong id="me-users">—</strong><span>同好</span></div>
             </div>
+            <div class="me-economy" id="me-economy" hidden></div>
             <div class="user-actions" id="me-actions">
               <button class="btn btn-primary btn-sm" type="button" data-action="login">登录</button>
               <button class="btn btn-ghost btn-sm" type="button" data-action="register">注册</button>
@@ -184,6 +191,9 @@
         </aside>
       </div>
     </section>
+
+    <!-- 经济页面：任务 / 装扮 / 商城 / 订单 / 发货管理 -->
+    <section id="economy-view" hidden aria-live="polite"></section>
 
     <section id="not-found" class="card not-found" hidden>
       <div class="not-found-mark">404</div>

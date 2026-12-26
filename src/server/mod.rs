@@ -481,6 +481,39 @@ impl Server {
             .route("/api/forum/notifications/{id}/read", post(handle_forum_notification_read))
             .route("/api/forum/reports", get(handle_forum_reports).post(handle_forum_create_report))
             .route("/api/forum/reports/{id}/resolve", post(handle_forum_resolve_report))
+            // 论坛经济：猫猫币 / 任务 / 装扮 / 商城 / 投币
+            .route("/api/forum/me/economy", get(handle_forum_economy_me))
+            .route("/api/forum/quests", get(handle_forum_quests))
+            .route("/api/forum/quests/claim", post(handle_forum_quest_claim_daily))
+            .route(
+                "/api/forum/quests/achievements/{id}/claim",
+                post(handle_forum_quest_claim_achievement),
+            )
+            .route("/api/forum/decorations", get(handle_forum_decorations))
+            .route("/api/forum/decorations/buy", post(handle_forum_buy_decoration))
+            .route("/api/forum/decorations/equip", post(handle_forum_equip_decoration))
+            .route("/api/forum/shop/products", get(handle_forum_shop_products))
+            .route(
+                "/api/forum/shop/orders",
+                post(handle_forum_shop_create_order),
+            )
+            .route(
+                "/api/forum/shop/orders/{order_no}/paid",
+                post(handle_forum_shop_order_paid),
+            )
+            .route("/api/forum/shop/my-orders", get(handle_forum_shop_my_orders))
+            .route(
+                "/api/forum/shop/admin/orders",
+                get(handle_forum_shop_admin_orders),
+            )
+            .route(
+                "/api/forum/shop/admin/orders/{order_no}/ship",
+                post(handle_forum_shop_admin_ship),
+            )
+            .route("/api/forum/shop/tip", post(handle_forum_shop_tip))
+            .route("/api/forum/shop/tips", get(handle_forum_shop_tips))
+            .route("/api/forum/shop/ledger", get(handle_forum_coin_ledger))
+            .route("/api/forum/shop/settings", get(handle_forum_shop_settings))
             .route("/api/search", get(handle_search_api))
             .route("/api/favicon", get(handle_favicon_proxy))
             // 图片→WebP（静态/WebP 动图统一转换；壁纸上传用）

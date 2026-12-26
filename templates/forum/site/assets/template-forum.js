@@ -6,6 +6,7 @@
 
   const homeView = document.getElementById('home-view');
   const detailView = document.getElementById('detail-view');
+  const economyView = document.getElementById('economy-view');
   const notFoundView = document.getElementById('not-found');
   const feedList = document.getElementById('feed-list');
   const feedHeading = document.getElementById('feed-heading');
@@ -47,7 +48,68 @@
     unreadCount: 0,
     notifications: [],
     reports: [],
+    economyPage: '',
+    allShopProducts: [],
+    shopCategory: 'all',
+    shopQuery: '',
+    shopSettings: null,
+    shopCart: {},
+    adminOrderStatus: '',
   };
+
+  const decorState = { loaded: false, promise: null, items: [], map: {} };
+
+  function safeStorageGet(key) {
+    try { return window.localStorage.getItem(key); } catch (e) { return null; }
+  }
+  function safeStorageSet(key, value) {
+    try {
+      if (value === null || value === undefined) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, value);
+    } catch (e) { /* ignore */ }
+  }
+  try {
+    const savedCart = JSON.parse(safeStorageGet('forum_shop_cart') || '{}');
+    if (savedCart && typeof savedCart === 'object') state.shopCart = savedCart;
+  } catch (e) { state.shopCart = {}; }
+
+  function levelTier(level) {
+    const lv = Number(level) || 1;
+    if (lv >= 50) return { icon: '💎', name: '传奇', tier: 5 };
+    if (lv >= 30) return { icon: '👑', name: '宗师', tier: 4 };
+    if (lv >= 20) return { icon: '⭐', name: '精英', tier: 3 };
+    if (lv >= 10) return { icon: '🌳', name: '资深', tier: 2 };
+    if (lv >= 5) return { icon: '🌿', name: '活跃', tier: 1 };
+    return { icon: '🌱', name: '新人', tier: 0 };
+  }
+
+  function nameCardDeco(user) {
+    const id = Number(user && user.equipped && user.equipped.name_card) || 0;
+    const d = id ? decorState.map[id] : null;
+    return d ? (d.asset || '') : '';
+  }
+
+  function applyAvatarDecor(node, user) {
+    Array.from(node.classList).forEach(function (c) {
+      if (/^av[fmh]-/.test(c) || c === 'has-frame' || c === 'has-accessory') node.classList.remove(c);
+    });
+    const eq = (user && user.equipped) || {};
+    const frameId = Number(eq.avatar_frame) || 0;
+    const headId = Number(eq.head_accessory) || 0;
+    if (frameId) {
+      node.classList.add('avf-' + frameId, 'has-frame');
+    }
+    if (headId) {
+      node.classList.add('avh-' + headId, 'has-accessory');
+      const d = decorState.map[headId];
+      if (d) {
+        const badge = document.createElement('span');
+        badge.className = 'avatar-deco';
+        badge.textContent = d.asset || '✨';
+        node.appendChild(badge);
+      }
+    }
+  }
 
   /* ---------------- 基础工具 ---------------- */
   function el(tag, className, text) {
@@ -85,6 +147,7 @@
     } else {
       node.textContent = firstChar(name);
     }
+    applyAvatarDecor(node, u);
   }
 
   function makeAvatar(user, cls) {
@@ -209,7 +272,11 @@
 
   async function loadMe() {
     try {
-      state.me = await api('/api/forum/me');
+      const results = await Promise.all([
+        api('/api/forum/me'),
+        ensureDecorationsLoaded().catch(function () { return decorState; }),
+      ]);
+      state.me = results[0];
     } catch (e) {
       state.me = {
         ok: true,
@@ -217,6 +284,7 @@
         user: null,
         forum_user: null,
         stats: { discussions: 0, posts: 0 },
+        economy: null,
         register_enabled: false,
       };
     }
@@ -226,6 +294,23 @@
 
   function applyAuthUI() {
     const authed = isAuthed();
+    document.querySelectorAll('[data-auth-required]').forEach(function (node) {
+      node.hidden = !authed;
+    });
+    const modUser = !!(authed && state.me.user && state.me.user.can_moderate);
+    document.querySelectorAll('[data-mod-required]').forEach(function (node) {
+      node.hidden = !modUser;
+    });
+    document.querySelectorAll('a[data-nav]').forEach(function (node) {
+      const key = node.dataset.nav;
+      let active = false;
+      if (key === 'home') active = location.pathname === '/' || location.pathname === '/index.html';
+      else if (key === 'quests') active = location.pathname === '/quests';
+      else if (key === 'dress') active = location.pathname === '/dress';
+      else if (key === 'shop') active = /^\/shop\/?$/.test(location.pathname);
+      if (active) node.classList.add('pill-active');
+      else if (node.classList.contains('pill')) node.classList.remove('pill-active');
+    });
     document.querySelectorAll('[data-action="login"], [data-action="register"]').forEach(function (node) {
       // 用户卡/弹窗内的按钮由各自渲染逻辑处理，这里只管头部与移动条
       if (node.closest('.modal') || node.closest('#me-actions')) return;
@@ -243,7 +328,6 @@
     document.querySelectorAll('[data-action="notifications"]').forEach(function (node) {
       node.hidden = !authed;
     });
-    const modUser = !!(authed && state.me.user && state.me.user.can_moderate);
     document.querySelectorAll('[data-action="reports"]').forEach(function (node) {
       node.hidden = !modUser;
     });
@@ -267,7 +351,9 @@
       setAvatar(meAvatar, fu);
       meName.textContent = fu.display_name || u.display_name || u.username;
       meSub.textContent = '@' + (fu.username || u.username) + ' · ' + (u.role_label || u.role || '成员');
-      meLevel.textContent = (Number(fu.level) || 0) > 0 ? ('Lv.' + fu.level) : '成员';
+      const ecoStats = (state.me.economy && state.me.economy.stats) || {};
+      const lv = Number(ecoStats.level) || Number(fu.level) || 0;
+      meLevel.textContent = lv > 0 ? ('Lv.' + lv) : '成员';
       const btnNew = el('button', 'btn btn-primary btn-sm', '＋ 发布新话题');
       btnNew.type = 'button';
       btnNew.dataset.action = 'new-topic';
@@ -295,6 +381,63 @@
       meActions.appendChild(btnReg);
     }
     renderMeStats();
+    renderMeEconomy();
+  }
+
+  function ensureDecorationsLoaded(force) {
+    if (decorState.loaded && !force) return Promise.resolve(decorState);
+    if (decorState.promise && !force) return decorState.promise;
+    decorState.promise = api('/api/forum/decorations').then(function (data) {
+      decorState.items = data.items || [];
+      decorState.map = {};
+      decorState.items.forEach(function (d) { decorState.map[Number(d.id)] = d; });
+      decorState.loaded = true;
+      decorState.promise = null;
+      return decorState;
+    }).catch(function () {
+      decorState.promise = null;
+      return decorState;
+    });
+    return decorState.promise;
+  }
+
+  function renderMeEconomy() {
+    const box = document.getElementById('me-economy');
+    if (!box) return;
+    clear(box);
+    if (!isAuthed()) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const eco = (state.me && state.me.economy) || {};
+    const stats = eco.stats || { exp: 0, level: 1, points: 0, exp_to_next: 100 };
+    const tier = levelTier(stats.level || 1);
+    const row = el('div', 'me-eco-row');
+    row.appendChild(el('span', 'me-coin', '🐱 ' + (Number(stats.points) || 0) + ' 猫猫币'));
+    row.appendChild(el('span', 'me-tier', tier.icon + ' ' + tier.name + ' Lv.' + (Number(stats.level) || 1)));
+    box.appendChild(row);
+    const expWrap = el('div', 'me-exp');
+    const expTop = el('div', 'me-exp-top');
+    expTop.appendChild(el('span', '', '经验值'));
+    expTop.appendChild(el('span', '', (Number(stats.exp) || 0) + ' / ' + (Number(stats.exp_to_next) || 100) + ' EXP'));
+    expWrap.appendChild(expTop);
+    const track = el('div', 'me-exp-track');
+    const fill = el('div', 'me-exp-fill');
+    const next = Number(stats.exp_to_next) || 100;
+    const pct = Math.max(0, Math.min(100, ((Number(stats.exp) || 0) / next) * 100));
+    fill.style.width = pct.toFixed(1) + '%';
+    track.appendChild(fill);
+    expWrap.appendChild(track);
+    box.appendChild(expWrap);
+    const links = el('div', 'me-eco-links');
+    [['/quests', '任务中心'], ['/dress', '装扮中心'], ['/shop', '猫猫币商城'], ['/orders', '我的订单']].forEach(function (pair) {
+      const a = el('a', 'me-eco-link', pair[1]);
+      a.href = pair[0];
+      a.dataset.nav = pair[0].replace(/^\//, '');
+      links.appendChild(a);
+    });
+    box.appendChild(links);
   }
 
   function renderMeStats() {
@@ -926,7 +1069,9 @@
   }
 
   async function refreshAfterAuthChange() {
-    if (state.currentDetailId) {
+    if (state.economyPage) {
+      await loadEconomyPage(state.economyPage);
+    } else if (state.currentDetailId) {
       await loadDetail(state.currentDetailId);
     } else {
       applyAuthUI();
@@ -1285,10 +1430,18 @@
   async function loadHome() {
     state.currentDetailId = null;
     state.currentDetail = null;
+    state.economyPage = '';
     homeView.hidden = false;
     detailView.hidden = true;
+    if (economyView) economyView.hidden = true;
     notFoundView.hidden = true;
     document.title = siteTitle + ' · 社区论坛';
+    if (!state.me) {
+      try { await initialMePromise; } catch (e) { /* noop */ }
+    }
+    if (!decorState.loaded) {
+      try { await ensureDecorationsLoaded(); } catch (e) { /* noop */ }
+    }
 
     const usp = new URLSearchParams(location.search);
     const qParam = (usp.get('q') || '').trim();
@@ -1433,7 +1586,10 @@
     head.appendChild(makeAvatar(p.user, 'avatar-sm'));
     const author = el('div', 'post-author');
     const name = (p.user && (p.user.display_name || p.user.username)) || '匿名同好';
-    author.appendChild(el('strong', '', name));
+    const nameEl = el('strong', '', name);
+    const nc = nameCardDeco(p.user);
+    if (nc) nameEl.appendChild(el('span', 'name-card-deco', ' ' + nc));
+    author.appendChild(nameEl);
     const sub = [];
     if (p.user && p.user.username) sub.push('@' + p.user.username);
     if (p.user && p.user.level > 0) sub.push('Lv.' + p.user.level);
@@ -1671,8 +1827,10 @@
 
   async function loadDetail(id) {
     state.currentDetailId = String(id);
+    state.economyPage = '';
     homeView.hidden = true;
     detailView.hidden = false;
+    if (economyView) economyView.hidden = true;
     notFoundView.hidden = true;
     window.scrollTo(0, 0);
 
@@ -1719,7 +1877,10 @@
 
       const meta = el('div', 'topic-meta');
       meta.appendChild(makeAvatar(d.user, 'avatar-sm'));
-      meta.appendChild(el('span', 'author', (d.user && (d.user.display_name || d.user.username)) || '匿名同好'));
+      const metaAuthor = el('span', 'author', (d.user && (d.user.display_name || d.user.username)) || '匿名同好');
+      const topicNc = nameCardDeco(d.user);
+      if (topicNc) metaAuthor.appendChild(el('span', 'name-card-deco', ' ' + topicNc));
+      meta.appendChild(metaAuthor);
       meta.appendChild(timeEl(d.created_at, '发布于 '));
       if (d.comment_count) meta.appendChild(el('span', '', '· ' + d.comment_count + ' 条回复'));
       const topicVoteBtn = el('button', 'vote-btn' + (d.voted ? ' is-voted' : ''), (d.voted ? '♥ 已赞 ' : '♡ 赞 ') + (Number(d.votes) || 0));
@@ -1728,6 +1889,10 @@
       topicVoteBtn.addEventListener('click', function () { toggleDiscussionVote(d.id, topicVoteBtn); });
       meta.appendChild(topicVoteBtn);
       topicCardEl.appendChild(meta);
+      const tipBox = el('div', 'tip-bar');
+      tipBox.hidden = true;
+      topicCardEl.appendChild(tipBox);
+      loadTipsInto(tipBox, d);
 
       if (d.excerpt) topicCardEl.appendChild(el('p', 'topic-excerpt', d.excerpt));
 
@@ -1770,8 +1935,1137 @@
     }
   }
 
+  /* ---------------- 经济页面：任务 / 装扮 / 商城 / 订单（P2-4） ---------------- */
+
+  const DECOR_TYPE_LABEL = { avatar_frame: '头像框', head_accessory: '头环', name_card: '名片图' };
+  const RARITY_LABEL = { legendary: '传说', epic: '史诗', rare: '稀有', common: '普通' };
+  const ORDER_STATUS_LABEL = { pending: '待付款', paid: '已付款待发货', shipped: '已发货', cancelled: '已取消' };
+
+  function formatPrice(n) {
+    const v = Number(n) || 0;
+    return '¥' + (Math.round(v * 100) / 100).toFixed(2);
+  }
+
+  function channelLabel(ch) {
+    if (ch === 'wechat') return '微信';
+    if (ch === 'alipay') return '支付宝';
+    return ch || '在线支付';
+  }
+
+  function openEconomyShell(title, sub, keepScroll) {
+    state.currentDetailId = null;
+    state.currentDetail = null;
+    homeView.hidden = true;
+    detailView.hidden = true;
+    notFoundView.hidden = true;
+    economyView.hidden = false;
+    clear(economyView);
+    if (!keepScroll) window.scrollTo(0, 0);
+    document.title = title + ' · ' + siteTitle;
+    const wrap = el('div', 'economy-page');
+    const head = el('div', 'economy-head');
+    const back = el('a', 'back-link', '← 返回话题列表');
+    back.href = '/';
+    back.dataset.nav = 'home';
+    head.appendChild(back);
+    const eyebrow = el('div', 'economy-eyebrow', sub || '');
+    head.appendChild(eyebrow);
+    head.appendChild(el('h1', '', title));
+    wrap.appendChild(head);
+    economyView.appendChild(wrap);
+    return wrap;
+  }
+
+  function loginPromptCard(title, msg) {
+    const card = el('section', 'card economy-login');
+    card.appendChild(el('div', 'economy-login-icon', '🐱'));
+    card.appendChild(el('h2', '', title));
+    card.appendChild(el('p', 'muted', msg));
+    const row = el('div', 'economy-login-actions');
+    const login = el('button', 'btn btn-primary btn-sm', '登录');
+    login.type = 'button';
+    login.dataset.action = 'login';
+    const reg = el('button', 'btn btn-ghost btn-sm', '注册账号');
+    reg.type = 'button';
+    reg.dataset.action = 'register';
+    row.appendChild(login);
+    row.appendChild(reg);
+    card.appendChild(row);
+    return card;
+  }
+
+  function buildWalletCard(stats) {
+    const s = stats || { exp: 0, level: 1, points: 0, exp_to_next: 100 };
+    const tier = levelTier(s.level || 1);
+    const card = el('section', 'card economy-wallet');
+    const left = el('div', 'wallet-coins');
+    left.appendChild(el('span', 'wallet-coin-icon', '🐱'));
+    left.appendChild(el('strong', '', String(Number(s.points) || 0)));
+    left.appendChild(el('span', 'muted small', '猫猫币'));
+    card.appendChild(left);
+    const right = el('div', 'wallet-level');
+    right.appendChild(el('span', 'wallet-tier', tier.icon + ' ' + tier.name));
+    right.appendChild(el('span', 'muted small', 'Lv.' + (Number(s.level) || 1)));
+    const exp = Number(s.exp) || 0;
+    const next = Number(s.exp_to_next) || 100;
+    const track = el('div', 'me-exp-track');
+    const fill = el('div', 'me-exp-fill');
+    fill.style.width = Math.max(0, Math.min(100, (exp / next) * 100)).toFixed(1) + '%';
+    track.appendChild(fill);
+    const expLine = el('div', 'wallet-exp-line');
+    expLine.appendChild(el('span', 'muted small', exp + ' / ' + next + ' EXP'));
+    expLine.appendChild(track);
+    card.appendChild(expLine);
+    return card;
+  }
+
+  async function loadEconomyPage(kind) {
+    state.economyPage = kind;
+    if (!state.me) {
+      try { await initialMePromise; } catch (e) { /* noop */ }
+    }
+    if (!decorState.loaded) {
+      try { await ensureDecorationsLoaded(); } catch (e) { /* noop */ }
+    }
+    // 先切到经济视图并给一个加载态
+    state.currentDetailId = null;
+    state.currentDetail = null;
+    homeView.hidden = true;
+    detailView.hidden = true;
+    notFoundView.hidden = true;
+    economyView.hidden = false;
+    clear(economyView);
+    economyView.appendChild(el('div', 'state', '正在加载…'));
+    window.scrollTo(0, 0);
+    if (kind === 'quests') return renderQuestsPage();
+    if (kind === 'dress') return renderDressPage();
+    if (kind === 'shop') return renderShopPage(false);
+    if (kind === 'orders') return renderOrdersPage();
+    if (kind === 'admin-orders') return renderAdminOrdersPage();
+    return renderQuestsPage();
+  }
+
+  /* ----- 任务中心 ----- */
+  async function renderQuestsPage() {
+    if (!isAuthed()) {
+      const wrap = openEconomyShell('任务中心', '完成每日任务获取猫猫币奖励');
+      wrap.appendChild(loginPromptCard('登录后查看任务中心', '每天签到、发帖、回复和点赞都能领取猫猫币，连续参与还能提升等级。'));
+      return;
+    }
+    const wrap = openEconomyShell('任务中心', '完成每日任务获取猫猫币奖励');
+    let center = null;
+    let ledger = { items: [] };
+    try {
+      const results = await Promise.all([
+        api('/api/forum/quests'),
+        api('/api/forum/shop/ledger').catch(function () { return { items: [] }; }),
+      ]);
+      center = results[0];
+      ledger = results[1] || { items: [] };
+    } catch (e) {
+      wrap.appendChild(el('div', 'state', e.message || '任务加载失败'));
+      return;
+    }
+    const d = center.daily || {};
+    const autoKeys = [];
+    if (d.checkin && !d.checkin_claimed) autoKeys.push('checkin');
+    if (d.post >= 1 && !d.post_claimed) autoKeys.push('post');
+    if (d.reply >= 1 && !d.reply_claimed) autoKeys.push('reply');
+    if (d.like >= 1 && !d.like_claimed) autoKeys.push('like');
+    if (autoKeys.length) {
+      let reward = 0;
+      for (let i = 0; i < autoKeys.length; i++) {
+        try {
+          const r = await apiRequest('POST', '/api/forum/quests/claim', { quest_key: autoKeys[i] });
+          reward += Number(r.reward) || 0;
+        } catch (e) { /* 自动领取失败不阻塞页面 */ }
+      }
+      try {
+        await loadMe();
+        center = await api('/api/forum/quests');
+      } catch (e) { /* noop */ }
+      if (reward > 0) showToast('已自动领取每日任务奖励 +' + reward + ' 猫猫币');
+    }
+    clear(economyView);
+    const wrap2 = openEconomyShell('任务中心', '完成每日任务获取猫猫币奖励');
+    wrap2.appendChild(buildWalletCard(center.stats || {}));
+
+    const daily = center.daily || {};
+    const dailyTitle = el('div', 'section-head');
+    dailyTitle.appendChild(el('h2', '', '每日任务'));
+    dailyTitle.appendChild(el('span', 'muted small', '完成每日任务获取猫猫币奖励'));
+    wrap2.appendChild(dailyTitle);
+    const defs = [
+      { key: 'checkin', icon: '📅', title: '每日签到', desc: '每天登录即可领取', reward: 10, done: !!daily.checkin, claimed: !!daily.checkin_claimed, tip: '每日登录自动完成' },
+      { key: 'post', icon: '✍️', title: '发布讨论', desc: '发布一个新讨论', reward: 20, done: Number(daily.post) >= 1, claimed: !!daily.post_claimed, tip: '已发布 ' + (Number(daily.post) || 0) + ' 篇' },
+      { key: 'reply', icon: '💬', title: '参与回复', desc: '回复任意讨论', reward: 5, done: Number(daily.reply) >= 1, claimed: !!daily.reply_claimed, tip: '已回复 ' + (Number(daily.reply) || 0) + ' 条' },
+      { key: 'like', icon: '❤️', title: '点赞互动', desc: '给帖子点赞', reward: 3, done: Number(daily.like) >= 1, claimed: !!daily.like_claimed, tip: '已点赞 ' + (Number(daily.like) || 0) + ' 次' },
+    ];
+    const grid = el('div', 'task-grid');
+    defs.forEach(function (t) {
+      const card = el('article', 'card task-card' + (t.claimed ? ' is-claimed' : (t.done ? ' is-done' : '')));
+      const top = el('div', 'task-top');
+      top.appendChild(el('span', 'task-icon', t.icon));
+      const info = el('div', 'task-info');
+      info.appendChild(el('strong', '', t.title));
+      info.appendChild(el('span', 'muted small', t.desc));
+      top.appendChild(info);
+      card.appendChild(top);
+      const foot = el('div', 'task-foot');
+      foot.appendChild(el('span', 'task-reward', '🐱 +' + t.reward + ' 猫猫币'));
+      foot.appendChild(el('span', 'task-tip', t.tip));
+      card.appendChild(foot);
+      if (t.claimed) {
+        card.appendChild(el('span', 'task-claimed', '✓ 已领'));
+      } else if (t.done) {
+        const btn = el('button', 'btn btn-primary btn-sm task-claim-btn', '领取 +' + t.reward);
+        btn.type = 'button';
+        btn.addEventListener('click', async function () {
+          btn.disabled = true;
+          try {
+            const r = await apiRequest('POST', '/api/forum/quests/claim', { quest_key: t.key });
+            showToast(r.already ? '奖励已经领取过啦' : ('已领取 +' + (r.reward || t.reward) + ' 猫猫币'));
+            await loadMe();
+            await renderQuestsPage();
+          } catch (e) {
+            btn.disabled = false;
+            showToast(e.message || '领取失败', true);
+          }
+        });
+        card.appendChild(btn);
+      } else {
+        card.appendChild(el('span', 'task-pending', '待完成'));
+      }
+      grid.appendChild(card);
+    });
+    wrap2.appendChild(grid);
+
+    const achList = center.achievements || [];
+    if (achList.length) {
+      const achHead = el('div', 'section-head');
+      achHead.appendChild(el('h2', '', '成长任务'));
+      achHead.appendChild(el('span', 'muted small', '达成后记得领取奖励'));
+      wrap2.appendChild(achHead);
+      const list = el('div', 'ach-list');
+      achList.forEach(function (q) {
+        const card = el('article', 'card ach-card' + (q.claimed ? ' is-claimed' : (q.completed ? ' is-done' : '')));
+        const top = el('div', 'ach-top');
+        const icon = q.quest_type === 'register' ? '🎉' : '✍️';
+        top.appendChild(el('span', 'task-icon', icon));
+        const info = el('div', 'ach-info');
+        info.appendChild(el('strong', '', q.title || '任务'));
+        info.appendChild(el('span', 'muted small', q.description || ''));
+        top.appendChild(info);
+        top.appendChild(el('span', 'ach-reward', '+' + (Number(q.exp_reward) || 0) + ' EXP · +' + (Number(q.points_reward) || 0) + ' 🐱'));
+        card.appendChild(top);
+        const req = Math.max(1, Number(q.requirement) || 1);
+        const prog = Number(q.progress) || 0;
+        const bar = el('div', 'ach-bar');
+        const fill = el('div', 'ach-fill');
+        fill.style.width = Math.max(0, Math.min(100, (prog / req) * 100)).toFixed(1) + '%';
+        bar.appendChild(fill);
+        card.appendChild(bar);
+        const foot = el('div', 'ach-foot');
+        foot.appendChild(el('span', 'muted small', '进度 ' + Math.min(prog, req) + ' / ' + req));
+        if (q.claimed) {
+          foot.appendChild(el('span', 'task-claimed', '✓ 已领'));
+        } else if (q.completed) {
+          const b = el('button', 'btn btn-primary btn-sm', '领取奖励');
+          b.type = 'button';
+          b.addEventListener('click', async function () {
+            b.disabled = true;
+            try {
+              await apiRequest('POST', '/api/forum/quests/achievements/' + q.id + '/claim', {});
+              showToast('已领取「' + (q.title || '任务') + '」奖励');
+              await loadMe();
+              await renderQuestsPage();
+            } catch (e) {
+              b.disabled = false;
+              showToast(e.message || '领取失败', true);
+            }
+          });
+          foot.appendChild(b);
+        } else {
+          foot.appendChild(el('span', 'task-pending', '进行中'));
+        }
+        card.appendChild(foot);
+        list.appendChild(card);
+      });
+      wrap2.appendChild(list);
+    }
+
+    const ledgerHead = el('div', 'section-head');
+    ledgerHead.appendChild(el('h2', '', '猫猫币流水'));
+    ledgerHead.appendChild(el('span', 'muted small', '最近 100 条收支记录'));
+    wrap2.appendChild(ledgerHead);
+    const ledgerBox = el('section', 'card ledger-card');
+    const entries = (ledger && ledger.items) || [];
+    if (!entries.length) {
+      ledgerBox.appendChild(el('div', 'state small', '还没有猫猫币收支记录，去发帖或给作者投币吧。'));
+    } else {
+      entries.forEach(function (it) {
+        const row = el('div', 'ledger-row');
+        const main = el('div', 'ledger-main');
+        const isIncome = it.type === 'income';
+        main.appendChild(el('strong', 'ledger-amount ' + (isIncome ? 'is-income' : 'is-expense'), (isIncome ? '+' : '-') + (Number(it.amount) || 0) + ' 🐱'));
+        main.appendChild(el('span', '', it.note || (isIncome ? '收入' : '支出')));
+        if (it.discussion_title) {
+          const link = el('a', 'ledger-topic', it.discussion_title);
+          link.href = '/d/' + it.discussion_id;
+          main.appendChild(link);
+        }
+        row.appendChild(main);
+        row.appendChild(el('span', 'muted small', formatFull(it.created_at)));
+        ledgerBox.appendChild(row);
+      });
+    }
+    wrap2.appendChild(ledgerBox);
+  }
+
+  /* ----- 装扮中心 ----- */
+  async function renderDressPage() {
+    const wrap = openEconomyShell('装扮中心', '用猫猫币购买装饰品装扮你的形象');
+    await ensureDecorationsLoaded();
+    let eco = (state.me && state.me.economy) || { stats: { points: 0 }, owned_decorations: [], equipped: {} };
+    if (isAuthed()) {
+      try {
+        const fresh = await api('/api/forum/me/economy');
+        eco = { stats: fresh.stats, owned_decorations: fresh.owned_decorations || [], equipped: fresh.equipped || {} };
+        if (state.me) state.me.economy = eco;
+      } catch (e) { /* 使用缓存数据 */ }
+    }
+    clear(economyView);
+    const w = openEconomyShell('装扮中心', '用猫猫币购买装饰品装扮你的形象');
+    if (!isAuthed()) {
+      w.appendChild(loginPromptCard('登录后购买和装备装扮', '你可以先看看下面的装饰商城，登录后即可用猫猫币购买并装扮头像。'));
+    } else {
+      w.appendChild(buildWalletCard(eco.stats || {}));
+    }
+    const items = decorState.items || [];
+    const owned = eco.owned_decorations || [];
+    const equipped = eco.equipped || {};
+
+    const myHead = el('div', 'section-head');
+    myHead.appendChild(el('h2', '', '我的装饰'));
+    myHead.appendChild(el('span', 'muted small', isAuthed() ? ('已拥有 ' + owned.length + ' / ' + items.length + ' 件') : '登录后查看'));
+    w.appendChild(myHead);
+    if (isAuthed()) {
+      const slots = el('div', 'equip-slots');
+      [['avatar_frame', '头像框'], ['head_accessory', '头环'], ['name_card', '名片图']].forEach(function (pair) {
+        const id = Number(equipped[pair[0]]) || 0;
+        const deco = id ? decorState.map[id] : null;
+        const card = el('div', 'card equip-slot' + (deco ? ' has-item' : ''));
+        card.appendChild(el('span', 'equip-slot-label', pair[1]));
+        card.appendChild(el('span', 'equip-slot-icon', deco ? (deco.asset || '✨') : '—'));
+        card.appendChild(el('strong', '', deco ? deco.name : '未装备'));
+        if (!deco) card.appendChild(el('span', 'muted small', '去下面挑一件吧'));
+        slots.appendChild(card);
+      });
+      w.appendChild(slots);
+      if (!owned.length) w.appendChild(el('p', 'muted small equip-empty', '还没有装饰，去购买吧~'));
+    }
+
+    const shopHead = el('div', 'section-head');
+    shopHead.appendChild(el('h2', '', '装饰商城'));
+    shopHead.appendChild(el('span', 'muted small', '共 ' + items.length + ' 件装饰'));
+    w.appendChild(shopHead);
+
+    const filter = state.dressFilter || 'all';
+    const tabs = el('div', 'cat-tabs');
+    [['all', '全部'], ['avatar_frame', '头像框'], ['head_accessory', '头环'], ['name_card', '名片图']].forEach(function (pair) {
+      const b = el('button', 'cat-tab' + (filter === pair[0] ? ' is-active' : ''), pair[1]);
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        state.dressFilter = pair[0];
+        renderDressPage();
+      });
+      tabs.appendChild(b);
+    });
+    w.appendChild(tabs);
+
+    const grid = el('div', 'decor-grid');
+    const shown = items.filter(function (it) { return filter === 'all' || it.type === filter; });
+    if (!shown.length) {
+      w.appendChild(el('div', 'state small', '还没有可购买的装饰。'));
+    }
+    shown.forEach(function (it) {
+      const isOwned = owned.indexOf(it.id) >= 0;
+      const isEquipped = Number(equipped[it.type]) === it.id;
+      const card = el('article', 'card decor-card rarity-' + (it.rarity || 'common') + (isOwned ? ' is-owned' : ''));
+      const asset = el('div', 'decor-asset', it.asset || '✨');
+      card.appendChild(asset);
+      const body = el('div', 'decor-body');
+      const nameRow = el('div', 'decor-name-row');
+      nameRow.appendChild(el('strong', '', it.name));
+      nameRow.appendChild(el('span', 'decor-rarity', RARITY_LABEL[it.rarity] || it.rarity || '普通'));
+      body.appendChild(nameRow);
+      body.appendChild(el('span', 'decor-type', (DECOR_TYPE_LABEL[it.type] || it.type) + (isEquipped ? ' · 装备中' : '')));
+      body.appendChild(el('p', 'decor-desc', it.description || ''));
+      const foot = el('div', 'decor-foot');
+      foot.appendChild(el('span', 'decor-cost', Number(it.cost) > 0 ? ('🐱 ' + it.cost) : '免费'));
+      let btn;
+      if (!isAuthed()) {
+        btn = el('button', 'btn btn-ghost btn-sm', '登录购买');
+        btn.type = 'button';
+        btn.addEventListener('click', function () { openAuthModal('login', '登录后即可购买装扮'); });
+      } else if (isOwned) {
+        btn = el('button', 'btn btn-sm ' + (isEquipped ? 'btn-ghost' : 'btn-primary'), isEquipped ? '卸下' : '装备');
+        btn.type = 'button';
+        btn.addEventListener('click', async function () {
+          btn.disabled = true;
+          try {
+            await apiRequest('POST', '/api/forum/decorations/equip', { item_id: it.id, type: it.type });
+            showToast(isEquipped ? ('已卸下「' + it.name + '」') : ('已装备「' + it.name + '」'));
+            await loadMe();
+            await renderDressPage();
+          } catch (e) {
+            btn.disabled = false;
+            showToast(e.message || '操作失败', true);
+          }
+        });
+      } else {
+        const coins = Number((eco.stats && eco.stats.points) || 0);
+        const canAfford = coins >= Number(it.cost || 0);
+        btn = el('button', 'btn btn-sm ' + (canAfford ? 'btn-primary' : 'btn-ghost'), canAfford ? '购买' : '余额不足');
+        btn.type = 'button';
+        btn.disabled = !canAfford;
+        btn.addEventListener('click', async function () {
+          btn.disabled = true;
+          try {
+            const r = await apiRequest('POST', '/api/forum/decorations/buy', { item_id: it.id });
+            showToast(r.already_owned ? '已经拥有这个装饰啦' : ('已购买「' + r.item_name + '」，剩余 ' + r.coins + ' 猫猫币'));
+            await loadMe();
+            await renderDressPage();
+          } catch (e) {
+            btn.disabled = false;
+            showToast(e.message || '购买失败', true);
+          }
+        });
+      }
+      foot.appendChild(btn);
+      body.appendChild(foot);
+      card.appendChild(body);
+      grid.appendChild(card);
+    });
+    w.appendChild(grid);
+  }
+
+  /* ----- 猫猫币商城 ----- */
+  function getProductById(id) {
+    const pid = Number(id);
+    for (let i = 0; i < state.allShopProducts.length; i++) {
+      if (Number(state.allShopProducts[i].id) === pid) return state.allShopProducts[i];
+    }
+    return null;
+  }
+
+  function cartEntries() {
+    const out = [];
+    Object.keys(state.shopCart || {}).forEach(function (key) {
+      const qty = Number(state.shopCart[key]) || 0;
+      const p = getProductById(key);
+      if (p && qty > 0) out.push({ product: p, qty: qty });
+    });
+    return out;
+  }
+
+  function persistCart() {
+    safeStorageSet('forum_shop_cart', JSON.stringify(state.shopCart || {}));
+  }
+
+  function setCartQty(id, qty) {
+    const n = Math.max(0, Math.min(99, Number(qty) || 0));
+    if (n <= 0) delete state.shopCart[String(id)];
+    else state.shopCart[String(id)] = n;
+    persistCart();
+  }
+
+  function showOrderSuccessModal(order) {
+    const data = (order && order.order) || order || {};
+    const body = el('div', 'order-success');
+    body.appendChild(el('p', 'order-success-lead', '订单已创建，请按下方说明完成付款。'));
+    const noBox = el('div', 'order-no-box');
+    noBox.appendChild(el('span', 'muted small', '订单号'));
+    noBox.appendChild(el('strong', 'order-no-text', data.order_no || ''));
+    const copyNo = el('button', 'btn btn-ghost btn-sm', '复制订单号');
+    copyNo.type = 'button';
+    copyNo.addEventListener('click', function () { copyText(data.order_no || ''); });
+    noBox.appendChild(copyNo);
+    body.appendChild(noBox);
+    const info = el('div', 'order-success-info');
+    info.appendChild(el('span', '', '应付金额：' + formatPrice(data.total)));
+    info.appendChild(el('span', '', '支付方式：' + channelLabel(data.pay_channel)));
+    info.appendChild(el('span', '', '当前状态：' + (ORDER_STATUS_LABEL[data.status] || data.status || '待付款')));
+    body.appendChild(info);
+    const notice = (state.shopSettings && state.shopSettings.notice) || '付款时请在备注里填写订单号；店主人工核对到账后，会通过你留的联系方式发送下载链接。';
+    const noticeBox = el('div', 'shop-notice');
+    noticeBox.textContent = notice;
+    body.appendChild(noticeBox);
+    const actions = el('div', 'form-actions');
+    const toOrders = el('button', 'btn btn-primary btn-sm', '去我的订单');
+    toOrders.type = 'button';
+    toOrders.addEventListener('click', function () { closeModal(); go('/orders'); });
+    const keep = el('button', 'btn btn-ghost btn-sm', '继续逛逛');
+    keep.type = 'button';
+    keep.addEventListener('click', closeModal);
+    actions.appendChild(toOrders);
+    actions.appendChild(keep);
+    body.appendChild(actions);
+    openModal('下单成功', body);
+  }
+
+  async function submitShopOrder(btn) {
+    const entries = cartEntries();
+    if (!entries.length) {
+      showToast('购物车是空的，先挑几件商品吧', true);
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const res = await apiRequest('POST', '/api/forum/shop/orders', {
+        items: entries.map(function (e) { return { id: e.product.id, qty: e.qty }; }),
+        pay_channel: (state.shopForm && state.shopForm.pay) || 'alipay',
+        contact: ((state.shopForm && state.shopForm.contact) || '').trim(),
+        buyer_note: ((state.shopForm && state.shopForm.note) || '').trim(),
+      });
+      state.shopCart = {};
+      persistCart();
+      if (state.shopForm) { state.shopForm.note = ''; }
+      await loadMe();
+      showOrderSuccessModal(res.order || res);
+      await renderShopPage(true);
+    } catch (e) {
+      btn.disabled = false;
+      showToast(e.message || '下单失败', true);
+    }
+  }
+
+  function buildProductCard(p) {
+    const card = el('article', 'card product-card');
+    const cover = el('div', 'product-cover');
+    if (p.cover) {
+      const img = document.createElement('img');
+      img.loading = 'lazy';
+      img.alt = p.name || '';
+      img.src = p.cover;
+      img.addEventListener('error', function () {
+        img.remove();
+        cover.classList.add('is-placeholder');
+        cover.textContent = p.icon || '🎨';
+      });
+      cover.appendChild(img);
+    } else {
+      cover.classList.add('is-placeholder');
+      cover.textContent = p.icon || '🎨';
+    }
+    if (Number(p.stock) === 0) cover.appendChild(el('span', 'product-badge', '已售罄'));
+    else if (Number(p.sales) > 0) cover.appendChild(el('span', 'product-badge', '已售 ' + p.sales));
+    card.appendChild(cover);
+    const body = el('div', 'product-body');
+    const metaRow = el('div', 'product-meta-row');
+    metaRow.appendChild(el('span', 'product-cat', p.cat || '资源'));
+    if (p.aspect) metaRow.appendChild(el('span', 'product-aspect', p.aspect));
+    body.appendChild(metaRow);
+    body.appendChild(el('h3', 'product-name', p.name || '未命名商品'));
+    if (p.author) body.appendChild(el('div', 'product-author', '作者：' + p.author));
+    if (p.description) body.appendChild(el('p', 'product-desc', p.description));
+    if ((p.features || []).length) {
+      const feat = el('div', 'product-features');
+      p.features.slice(0, 4).forEach(function (f) { feat.appendChild(el('span', 'feature-chip', f)); });
+      body.appendChild(feat);
+    }
+    const foot = el('div', 'product-foot');
+    const priceEl = el('div', 'product-price', formatPrice(p.price));
+    foot.appendChild(priceEl);
+    const inCart = Number((state.shopCart || {})[String(p.id)] || 0);
+    const soldOut = Number(p.stock) === 0;
+    const add = el('button', 'btn btn-primary btn-sm' + (soldOut ? ' is-disabled' : ''), soldOut ? '已售罄' : (inCart ? ('已加 ' + inCart + ' 件') : '加入购物车'));
+    add.type = 'button';
+    add.disabled = soldOut;
+    if (!soldOut) {
+      add.addEventListener('click', function () {
+        const cur = Number((state.shopCart || {})[String(p.id)] || 0);
+        const limit = Number(p.stock) >= 0 ? Number(p.stock) : 99;
+        if (Number(p.per_limit) > 0) {
+          // 单次下单上限提示由后端再次校验
+        }
+        if (cur + 1 > limit) { showToast('库存不足', true); return; }
+        setCartQty(p.id, cur + 1);
+        showToast('已加入购物车');
+        renderShopPage(true);
+      });
+    }
+    foot.appendChild(add);
+    body.appendChild(foot);
+    card.appendChild(body);
+    return card;
+  }
+
+  async function renderShopPage(keepScroll) {
+    try {
+      if (!state.allShopProducts.length) {
+        const res = await api('/api/forum/shop/products');
+        state.allShopProducts = res.items || [];
+      }
+      if (!state.shopSettings) {
+        state.shopSettings = await api('/api/forum/shop/settings').catch(function () {
+          return {
+            notice: '付款时请在备注里填写订单号；店主人工核对到账后，会通过你留的联系方式发送下载链接。',
+            pay_name: '猫Hi 店主',
+          };
+        });
+      }
+    } catch (e) {
+      const w = openEconomyShell('猫猫币商城', '精选模型、场景、材质与创作资源', keepScroll);
+      w.appendChild(el('div', 'state', e.message || '商品加载失败'));
+      return;
+    }
+    const wrap = openEconomyShell('猫猫币商城', '精选模型、场景、材质与创作资源', keepScroll);
+    return renderShopPageBody(wrap, keepScroll);
+  }
+
+  function renderShopPageBody(wrap, keepScroll) {
+    void keepScroll;
+    if (!state.shopSettings) {
+      state.shopSettings = {
+        notice: '付款时请在备注里填写订单号；店主人工核对到账后，会通过你留的联系方式发送下载链接。',
+        pay_name: '猫Hi 店主',
+      };
+    }
+    if (isAuthed()) {
+      wrap.appendChild(buildWalletCard((state.me.economy && state.me.economy.stats) || {}));
+    }
+    const quick = el('div', 'economy-quick-links');
+    if (isAuthed()) {
+      const aOrders = el('a', 'btn btn-ghost btn-sm', '我的订单');
+      aOrders.href = '/orders'; aOrders.dataset.nav = 'orders';
+      quick.appendChild(aOrders);
+    }
+    if (canModerate()) {
+      const aAdmin = el('a', 'btn btn-ghost btn-sm', '订单发货管理');
+      aAdmin.href = '/admin/orders'; aAdmin.dataset.nav = 'admin-orders';
+      quick.appendChild(aAdmin);
+    }
+    if (!isAuthed()) {
+      quick.appendChild(el('span', 'muted small', '游客也可以下单，付款备注订单号后由店主人工发货。'));
+    }
+    if (quick.childNodes.length) wrap.appendChild(quick);
+
+    if (state.shopSettings && state.shopSettings.notice) {
+      const notice = el('div', 'shop-notice');
+      notice.appendChild(el('strong', '', '购买说明：'));
+      notice.appendChild(document.createTextNode(state.shopSettings.notice));
+      wrap.appendChild(notice);
+    }
+
+    const cats = [];
+    const catCounts = {};
+    state.allShopProducts.forEach(function (p) {
+      const c = p.cat || '未分类';
+      if (!catCounts[c]) { catCounts[c] = 0; cats.push(c); }
+      catCounts[c] += 1;
+    });
+    const toolbar = el('div', 'shop-toolbar');
+    const tabs = el('div', 'cat-tabs');
+    const allTab = el('button', 'cat-tab' + (state.shopCategory === 'all' ? ' is-active' : ''), '全部 ' + state.allShopProducts.length);
+    allTab.type = 'button';
+    allTab.addEventListener('click', function () { state.shopCategory = 'all'; renderShopPage(true); });
+    tabs.appendChild(allTab);
+    cats.forEach(function (c) {
+      const b = el('button', 'cat-tab' + (state.shopCategory === c ? ' is-active' : ''), c + ' ' + catCounts[c]);
+      b.type = 'button';
+      b.addEventListener('click', function () { state.shopCategory = c; renderShopPage(true); });
+      tabs.appendChild(b);
+    });
+    toolbar.appendChild(tabs);
+    const searchWrap = el('form', 'shop-search');
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.placeholder = '搜索商品 / 作者…';
+    input.value = state.shopQuery || '';
+    input.addEventListener('input', function () {
+      state.shopQuery = input.value;
+      // 输入时只重绘商品区（避免重建输入框丢焦点）：提交表单或失焦时再刷新
+    });
+    searchWrap.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      state.shopQuery = input.value.trim();
+      renderShopPage(true);
+    });
+    const sbtn = el('button', 'btn btn-ghost btn-sm', '搜索');
+    sbtn.type = 'submit';
+    searchWrap.appendChild(input);
+    searchWrap.appendChild(sbtn);
+    toolbar.appendChild(searchWrap);
+    wrap.appendChild(toolbar);
+
+    const q = (state.shopQuery || '').trim().toLowerCase();
+    const list = state.allShopProducts.filter(function (p) {
+      const catOk = state.shopCategory === 'all' || (p.cat || '未分类') === state.shopCategory;
+      if (!catOk) return false;
+      if (!q) return true;
+      const hay = [p.name, p.author, p.cat, p.description, (p.features || []).join(' ')].join(' ').toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+
+    const layout = el('div', 'shop-layout');
+    const main = el('div', 'shop-main');
+    const countLine = el('div', 'shop-count muted small', '共筛选出 ' + list.length + ' 件商品');
+    main.appendChild(countLine);
+    if (!list.length) {
+      const empty = el('div', 'state');
+      empty.appendChild(el('div', 'empty-title', '没有找到匹配的商品'));
+      empty.appendChild(document.createTextNode('换个关键词或分类再试试。'));
+      main.appendChild(empty);
+    } else {
+      const grid = el('div', 'product-grid');
+      list.forEach(function (p) { grid.appendChild(buildProductCard(p)); });
+      main.appendChild(grid);
+    }
+    layout.appendChild(main);
+    layout.appendChild(buildShopCartCard());
+    wrap.appendChild(layout);
+  }
+
+  function buildShopCartCard() {
+    const card = el('aside', 'card shop-cart-card');
+    const title = el('div', 'card-title');
+    title.appendChild(el('span', '', '购物车'));
+    title.appendChild(el('span', 'card-title-en', 'CART'));
+    card.appendChild(title);
+    const entries = cartEntries();
+    if (!entries.length) {
+      card.appendChild(el('div', 'state small', '购物车还是空的，挑几件喜欢的资源吧。'));
+    } else {
+      const list = el('div', 'cart-list');
+      let total = 0;
+      entries.forEach(function (e) {
+        const p = e.product;
+        total += (Number(p.price) || 0) * e.qty;
+        const row = el('div', 'cart-row');
+        const info = el('div', 'cart-info');
+        info.appendChild(el('strong', '', p.name));
+        info.appendChild(el('span', 'muted small', formatPrice(p.price) + ' / 件'));
+        row.appendChild(info);
+        const ctrl = el('div', 'cart-ctrl');
+        const minus = el('button', 'cart-qty-btn', '−');
+        minus.type = 'button';
+        minus.addEventListener('click', function () { setCartQty(p.id, e.qty - 1); renderShopPage(true); });
+        const num = el('span', 'cart-qty', String(e.qty));
+        const plus = el('button', 'cart-qty-btn', '＋');
+        plus.type = 'button';
+        plus.addEventListener('click', function () { setCartQty(p.id, e.qty + 1); renderShopPage(true); });
+        const del = el('button', 'cart-remove', '×');
+        del.type = 'button';
+        del.title = '移除';
+        del.addEventListener('click', function () { setCartQty(p.id, 0); renderShopPage(true); });
+        ctrl.appendChild(minus);
+        ctrl.appendChild(num);
+        ctrl.appendChild(plus);
+        ctrl.appendChild(del);
+        row.appendChild(ctrl);
+        list.appendChild(row);
+      });
+      card.appendChild(list);
+      const totalRow = el('div', 'cart-total');
+      totalRow.appendChild(el('span', '', '合计'));
+      totalRow.appendChild(el('strong', '', formatPrice(total)));
+      card.appendChild(totalRow);
+    }
+    const form = state.shopForm || (state.shopForm = { contact: '', note: '', pay: 'alipay' });
+    const fields = el('div', 'cart-fields');
+    const contactLabel = el('label', 'cart-field');
+    contactLabel.appendChild(el('span', '', '联系方式（微信 / QQ / 邮箱）'));
+    const contact = document.createElement('input');
+    contact.type = 'text';
+    contact.maxLength = 128;
+    contact.placeholder = '方便店主发货联系你';
+    contact.value = form.contact || '';
+    contact.addEventListener('input', function () { form.contact = contact.value; });
+    contactLabel.appendChild(contact);
+    fields.appendChild(contactLabel);
+    const payLabel = el('label', 'cart-field');
+    payLabel.appendChild(el('span', '', '支付方式'));
+    const pay = document.createElement('select');
+    [['alipay', '支付宝'], ['wechat', '微信']].forEach(function (pair) {
+      const opt = document.createElement('option');
+      opt.value = pair[0];
+      opt.textContent = pair[1];
+      if ((form.pay || 'alipay') === pair[0]) opt.selected = true;
+      pay.appendChild(opt);
+    });
+    pay.addEventListener('change', function () { form.pay = pay.value; });
+    payLabel.appendChild(pay);
+    fields.appendChild(payLabel);
+    const noteLabel = el('label', 'cart-field');
+    noteLabel.appendChild(el('span', '', '备注（选填）'));
+    const note = document.createElement('input');
+    note.type = 'text';
+    note.maxLength = 500;
+    note.placeholder = '例如：付款时间 / 账号尾号';
+    note.value = form.note || '';
+    note.addEventListener('input', function () { form.note = note.value; });
+    noteLabel.appendChild(note);
+    fields.appendChild(noteLabel);
+    card.appendChild(fields);
+    const submit = el('button', 'btn btn-primary shop-submit-btn', entries.length ? ('提交订单 · ' + formatPrice(entries.reduce(function (s, e) { return s + (Number(e.product.price) || 0) * e.qty; }, 0))) : '提交订单');
+    submit.type = 'button';
+    submit.disabled = !entries.length;
+    submit.addEventListener('click', function () { submitShopOrder(submit); });
+    card.appendChild(submit);
+    return card;
+  }
+
+  /* ----- 我的订单 ----- */
+  async function renderOrdersPage() {
+    if (!isAuthed()) {
+      const wrap = openEconomyShell('我的订单', '猫猫币商城订单与发货进度');
+      wrap.appendChild(loginPromptCard('登录后查看我的订单', '登录账号后可以查看订单详情、标记付款并查看店主发货内容。'));
+      return;
+    }
+    const wrap = openEconomyShell('我的订单', '猫猫币商城订单与发货进度');
+    let data = null;
+    let settings = state.shopSettings || {};
+    try {
+      const results = await Promise.all([
+        api('/api/forum/shop/my-orders'),
+        api('/api/forum/shop/settings').catch(function () { return settings; }),
+      ]);
+      data = results[0];
+      settings = results[1] || settings;
+      state.shopSettings = settings;
+    } catch (e) {
+      wrap.appendChild(el('div', 'state', e.message || '订单加载失败'));
+      return;
+    }
+    const items = data.items || [];
+    const topLinks = el('div', 'economy-quick-links');
+    const toShop = el('a', 'btn btn-primary btn-sm', '去猫猫币商城');
+    toShop.href = '/shop'; toShop.dataset.nav = 'shop';
+    topLinks.appendChild(toShop);
+    if (canModerate()) {
+      const a = el('a', 'btn btn-ghost btn-sm', '订单发货管理');
+      a.href = '/admin/orders'; a.dataset.nav = 'admin-orders';
+      topLinks.appendChild(a);
+    }
+    wrap.appendChild(topLinks);
+    if (settings.notice) {
+      const notice = el('div', 'shop-notice');
+      notice.appendChild(el('strong', '', '购买说明：'));
+      notice.appendChild(document.createTextNode(settings.notice));
+      wrap.appendChild(notice);
+    }
+    if (!items.length) {
+      const empty = el('div', 'card state empty-card');
+      empty.appendChild(el('div', 'empty-title', '还没有订单'));
+      empty.appendChild(document.createTextNode('去商城挑几件喜欢的资源吧。'));
+      wrap.appendChild(empty);
+      return;
+    }
+    const list = el('div', 'order-list');
+    items.forEach(function (o) {
+      const card = el('article', 'card order-card status-' + (o.status || 'pending'));
+      const head = el('div', 'order-head');
+      const noWrap = el('div', 'order-no-wrap');
+      noWrap.appendChild(el('span', 'muted small', '订单号'));
+      noWrap.appendChild(el('strong', 'order-no-text', o.order_no || ''));
+      const copy = el('button', 'btn-mini', '复制');
+      copy.type = 'button';
+      copy.addEventListener('click', function () { copyText(o.order_no || ''); });
+      noWrap.appendChild(copy);
+      head.appendChild(noWrap);
+      head.appendChild(el('span', 'order-status status-' + (o.status || 'pending'), ORDER_STATUS_LABEL[o.status] || o.status || '待付款'));
+      card.appendChild(head);
+      const meta = el('div', 'order-meta muted small');
+      meta.appendChild(el('span', '', '下单时间：' + (formatFull(o.created_at) || '未知')));
+      meta.appendChild(el('span', '', '支付方式：' + channelLabel(o.pay_channel)));
+      if (o.contact) meta.appendChild(el('span', '', '联系方式：' + o.contact));
+      if (o.paid_at) meta.appendChild(el('span', '', '付款时间：' + formatFull(o.paid_at)));
+      if (o.shipped_at) meta.appendChild(el('span', '', '发货时间：' + formatFull(o.shipped_at)));
+      card.appendChild(meta);
+      const itemList = el('div', 'order-items');
+      (o.items || []).forEach(function (it) {
+        const row = el('div', 'order-item-row');
+        row.appendChild(el('span', 'order-item-name', it.name_snapshot || ('商品 #' + it.product_id)));
+        row.appendChild(el('span', 'muted small', formatPrice(it.price_snapshot) + ' × ' + it.qty));
+        row.appendChild(el('strong', '', formatPrice((Number(it.price_snapshot) || 0) * (Number(it.qty) || 1))));
+        itemList.appendChild(row);
+      });
+      card.appendChild(itemList);
+      const totalRow = el('div', 'order-total');
+      totalRow.appendChild(el('span', '', '合计'));
+      totalRow.appendChild(el('strong', '', formatPrice(o.total)));
+      card.appendChild(totalRow);
+      if (o.buyer_note) card.appendChild(el('p', 'muted small', '买家备注：' + o.buyer_note));
+      if (o.status === 'shipped' && o.ship_note) {
+        const shipBox = el('div', 'ship-note-box');
+        const shipTop = el('div', 'ship-note-top');
+        shipTop.appendChild(el('strong', '', '发货内容（网盘链接 / 提取码）'));
+        const cp = el('button', 'btn-mini', '复制');
+        cp.type = 'button';
+        cp.addEventListener('click', function () { copyText(o.ship_note); });
+        shipTop.appendChild(cp);
+        shipBox.appendChild(shipTop);
+        shipBox.appendChild(el('pre', 'ship-note-text', o.ship_note));
+        card.appendChild(shipBox);
+      }
+      const actions = el('div', 'order-actions');
+      if (o.status === 'pending') {
+        const payBtn = el('button', 'btn btn-primary btn-sm', '我已付款');
+        payBtn.type = 'button';
+        payBtn.addEventListener('click', function () {
+          openConfirmModal('确认已付款', '确认你已完成付款（并在付款备注中填写了订单号 ' + o.order_no + '）吗？店主核对到账后会为你发货。', '我已付款', async function () {
+            try {
+              await apiRequest('POST', '/api/forum/shop/orders/' + encodeURIComponent(o.order_no) + '/paid', {});
+              closeModal();
+              showToast('已标记为已付款，等待店主发货');
+              await renderOrdersPage();
+            } catch (e) {
+              closeModal();
+              showToast(e.message || '操作失败', true);
+            }
+          });
+        });
+        actions.appendChild(payBtn);
+      } else if (o.status === 'paid') {
+        actions.appendChild(el('span', 'muted small', '已付款，等待店主核对并发货。'));
+      } else if (o.status === 'shipped') {
+        actions.appendChild(el('span', 'muted small', '订单已发货，发货内容见上方。'));
+      }
+      if (actions.childNodes.length) card.appendChild(actions);
+      list.appendChild(card);
+    });
+    wrap.appendChild(list);
+  }
+
+  /* ----- 管理员：订单发货 ----- */
+  async function renderAdminOrdersPage() {
+    if (!canModerate()) {
+      const wrap = openEconomyShell('订单发货管理', '管理员核对付款后填写发货内容');
+      if (!isAuthed()) wrap.appendChild(loginPromptCard('登录管理员账号', '该页面仅站点管理员或编辑可访问。'));
+      else wrap.appendChild(el('div', 'card state empty-card', '该页面仅站点管理员或编辑可访问。'));
+      return;
+    }
+    const wrap = openEconomyShell('订单发货管理', '管理员核对付款后填写发货内容');
+    const status = state.adminOrderStatus || '';
+    const tabs = el('div', 'cat-tabs');
+    [['', '全部'], ['pending', '待付款'], ['paid', '已付款'], ['shipped', '已发货']].forEach(function (pair) {
+      const b = el('button', 'cat-tab' + (status === pair[0] ? ' is-active' : ''), pair[1]);
+      b.type = 'button';
+      b.addEventListener('click', function () { state.adminOrderStatus = pair[0]; renderAdminOrdersPage(); });
+      tabs.appendChild(b);
+    });
+    wrap.appendChild(tabs);
+    let items = [];
+    try {
+      const qs = status ? ('?status=' + encodeURIComponent(status)) : '';
+      const res = await api('/api/forum/shop/admin/orders' + qs);
+      items = res.items || [];
+    } catch (e) {
+      wrap.appendChild(el('div', 'state', e.message || '订单加载失败'));
+      return;
+    }
+    wrap.appendChild(el('div', 'muted small shop-count', '共 ' + items.length + ' 条订单'));
+    if (!items.length) {
+      wrap.appendChild(el('div', 'card state empty-card', '当前筛选条件下没有订单。'));
+      return;
+    }
+    const list = el('div', 'order-list');
+    items.forEach(function (o) {
+      const card = el('article', 'card order-card admin-order-card status-' + (o.status || 'pending'));
+      const head = el('div', 'order-head');
+      const noWrap = el('div', 'order-no-wrap');
+      noWrap.appendChild(el('span', 'muted small', '订单号'));
+      noWrap.appendChild(el('strong', 'order-no-text', o.order_no || ''));
+      const copy = el('button', 'btn-mini', '复制');
+      copy.type = 'button';
+      copy.addEventListener('click', function () { copyText(o.order_no || ''); });
+      noWrap.appendChild(copy);
+      head.appendChild(noWrap);
+      head.appendChild(el('span', 'order-status status-' + (o.status || 'pending'), ORDER_STATUS_LABEL[o.status] || o.status || '待付款'));
+      card.appendChild(head);
+      const meta = el('div', 'order-meta muted small');
+      meta.appendChild(el('span', '', '买家：' + (o.buyer || '游客') + (o.user_id ? (' (#' + o.user_id + ')') : '')));
+      meta.appendChild(el('span', '', '联系方式：' + (o.contact || '未填写')));
+      meta.appendChild(el('span', '', '支付方式：' + channelLabel(o.pay_channel)));
+      meta.appendChild(el('span', '', '下单：' + (formatFull(o.created_at) || '未知')));
+      if (o.paid_at) meta.appendChild(el('span', '', '付款：' + formatFull(o.paid_at)));
+      if (o.buyer_note) meta.appendChild(el('span', '', '买家备注：' + o.buyer_note));
+      card.appendChild(meta);
+      const itemList = el('div', 'order-items');
+      (o.items || []).forEach(function (it) {
+        const row = el('div', 'order-item-row admin-item');
+        row.appendChild(el('span', 'order-item-name', it.name_snapshot || ('商品 #' + it.product_id)));
+        row.appendChild(el('span', 'muted small', formatPrice(it.price_snapshot) + ' × ' + it.qty));
+        if (it.file_link) {
+          const fl = el('div', 'item-file-link');
+          fl.appendChild(el('span', 'muted small', '发货资源: '));
+          const code = el('code', '', it.file_link);
+          fl.appendChild(code);
+          const cp = el('button', 'btn-mini', '复制');
+          cp.type = 'button';
+          cp.addEventListener('click', function () { copyText(it.file_link); });
+          fl.appendChild(cp);
+          row.appendChild(fl);
+        }
+        itemList.appendChild(row);
+      });
+      card.appendChild(itemList);
+      const totalRow = el('div', 'order-total');
+      totalRow.appendChild(el('span', '', '合计'));
+      totalRow.appendChild(el('strong', '', formatPrice(o.total)));
+      card.appendChild(totalRow);
+      const area = document.createElement('textarea');
+      area.className = 'ship-textarea';
+      area.rows = 3;
+      area.placeholder = '请填写发货内容（网盘链接 / 提取码）';
+      area.value = o.ship_note || '';
+      card.appendChild(area);
+      const actions = el('div', 'order-actions');
+      const shipBtn = el('button', 'btn btn-primary btn-sm', o.status === 'shipped' ? '更新发货内容' : '确认发货');
+      shipBtn.type = 'button';
+      shipBtn.addEventListener('click', async function () {
+        const note = area.value.trim();
+        if (!note) { showToast('请填写发货内容（网盘链接/提取码）', true); return; }
+        shipBtn.disabled = true;
+        try {
+          await apiRequest('POST', '/api/forum/shop/admin/orders/' + encodeURIComponent(o.order_no) + '/ship', { ship_note: note });
+          showToast('订单 ' + o.order_no + ' 已发货');
+          if (o.status === 'pending') {
+            // 未付款订单发货前先保持原状态？管理员若确认已收款，直接发货；这里不自动改付款时间。
+          }
+          await renderAdminOrdersPage();
+        } catch (e) {
+          shipBtn.disabled = false;
+          showToast(e.message || '发货失败', true);
+        }
+      });
+      actions.appendChild(shipBtn);
+      if (o.status === 'pending') {
+        const markPaid = el('button', 'btn btn-ghost btn-sm', '标记已付款');
+        markPaid.type = 'button';
+        markPaid.addEventListener('click', async function () {
+          markPaid.disabled = true;
+          try {
+            await apiRequest('POST', '/api/forum/shop/orders/' + encodeURIComponent(o.order_no) + '/paid', {});
+            showToast('已标记为已付款');
+            await renderAdminOrdersPage();
+          } catch (e) {
+            markPaid.disabled = false;
+            showToast(e.message || '操作失败', true);
+          }
+        });
+        actions.appendChild(markPaid);
+      }
+      card.appendChild(actions);
+      list.appendChild(card);
+    });
+    wrap.appendChild(list);
+  }
+
+  async function copyText(text) {
+    const value = String(text || '');
+    if (!value) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(value);
+        showToast('已复制到剪贴板');
+        return;
+      }
+    } catch (e) { /* fallback */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = value;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      showToast(ok ? '已复制到剪贴板' : '复制失败，请手动选择复制', !ok);
+    } catch (e) {
+      showToast('复制失败，请手动选择复制', true);
+    }
+  }
+
+  /* ----- 帖子投币 ----- */
+  async function loadTipsInto(box, d) {
+    if (!box || !d || !d.id) return;
+    try {
+      const res = await api('/api/forum/shop/tips?ids=' + encodeURIComponent(d.id));
+      fillTipBar(box, d, res);
+    } catch (e) {
+      box.hidden = true;
+    }
+  }
+
+  function fillTipBar(box, d, res) {
+    clear(box);
+    box.hidden = false;
+    const total = Number(((res && res.data) || {})[String(d.id)] || 0);
+    const mine = Number(((res && res.mine) || {})[String(d.id)] || 0);
+    const meId = currentForumUserId();
+    const owner = !!(meId && d.user && Number(d.user.id) === Number(meId));
+    const label = el('span', 'tip-label');
+    label.appendChild(document.createTextNode('🐱 收到投币 '));
+    label.appendChild(el('strong', '', String(total)));
+    label.appendChild(document.createTextNode(' 枚'));
+    box.appendChild(label);
+    if (owner) {
+      box.appendChild(el('span', 'muted small', '不能给自己的帖子投币'));
+      return;
+    }
+    if (!isAuthed()) {
+      box.appendChild(el('span', 'muted small', '登录后可投币鼓励作者'));
+    }
+    if (mine >= 3) {
+      box.appendChild(el('span', 'tip-quota', '这条帖子今天已经投过 3 次啦，明天再来 ♡'));
+      return;
+    }
+    const group = el('div', 'tip-actions');
+    [1, 3, 5].forEach(function (amount) {
+      const b = el('button', 'tip-btn', '投 ' + amount + ' 🐱');
+      b.type = 'button';
+      b.title = '投 ' + amount + ' 枚猫猫币';
+      b.addEventListener('click', function () { doTip(box, d, amount, group); });
+      group.appendChild(b);
+    });
+    if (mine > 0) group.appendChild(el('span', 'muted small', '今日已投 ' + mine + '/3'));
+    box.appendChild(group);
+  }
+
+  async function doTip(box, d, amount, group) {
+    if (!isAuthed()) {
+      openAuthModal('login', '登录后即可给帖子投币');
+      return;
+    }
+    const btns = group ? group.querySelectorAll('button') : [];
+    btns.forEach(function (b) { b.disabled = true; });
+    try {
+      const res = await apiRequest('POST', '/api/forum/shop/tip', { discussionId: d.id, amount: amount });
+      showToast('投币成功！作者收到 ' + res.amount + ' 枚，你还有 ' + res.left + ' 猫猫币');
+      await loadMe();
+      try {
+        const tips = await api('/api/forum/shop/tips?ids=' + encodeURIComponent(d.id));
+        fillTipBar(box, d, tips);
+      } catch (e2) {
+        loadTipsInto(box, d);
+      }
+    } catch (e) {
+      showToast(e.message || '投币失败', true);
+      btns.forEach(function (b) { b.disabled = false; });
+    }
+  }
+
   /* ---------------- 全局事件 ---------------- */
   document.addEventListener('click', function (ev) {
+    const navLink = ev.target.closest('a[data-nav]');
+    if (navLink) {
+      ev.preventDefault();
+      if (!modalRoot.hidden) closeModal();
+      go(navLink.getAttribute('href'));
+      return;
+    }
     const btn = ev.target.closest('[data-action]');
     if (!btn) return;
     const action = btn.dataset.action;
@@ -1832,16 +3126,37 @@
 
   /* ---------------- 路由与事件 ---------------- */
   function route() {
-    const m = location.pathname.match(/^\/d\/(\d+)(?:[-_].*)?\/?$/);
+    const path = location.pathname;
+    const m = path.match(/^\/d\/(\d+)(?:[-_].*)?\/?$/);
     if (m) {
       loadDetail(m[1]);
-    } else if (/^\/d\//.test(location.pathname)) {
+    } else if (/^\/d\//.test(path)) {
       homeView.hidden = true;
       detailView.hidden = true;
+      if (economyView) economyView.hidden = true;
       notFoundView.hidden = false;
+    } else if (/^\/quests\/?$/.test(path)) {
+      loadEconomyPage('quests');
+    } else if (/^\/dress\/?$/.test(path)) {
+      loadEconomyPage('dress');
+    } else if (/^\/shop\/?$/.test(path)) {
+      loadEconomyPage('shop');
+    } else if (/^\/orders\/?$/.test(path)) {
+      loadEconomyPage('orders');
+    } else if (/^\/admin\/orders\/?$/.test(path)) {
+      loadEconomyPage('admin-orders');
     } else {
       loadHome();
     }
+  }
+
+  function go(path) {
+    if (location.pathname === path) {
+      route();
+      return;
+    }
+    history.pushState({}, '', path);
+    route();
   }
 
   allTagsBtn.addEventListener('click', function () {
@@ -1868,7 +3183,7 @@
   searchForm.addEventListener('submit', function (ev) {
     ev.preventDefault();
     const q = searchInput.value.trim();
-    if (!detailView.hidden) {
+    if (!detailView.hidden || (economyView && !economyView.hidden)) {
       location.href = q ? ('/?q=' + encodeURIComponent(q)) : '/';
       return;
     }

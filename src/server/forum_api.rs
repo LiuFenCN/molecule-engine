@@ -165,6 +165,14 @@ fn body_str<'a>(body: &'a serde_json::Value, key: &str) -> &'a str {
     body.get(key).and_then(|v| v.as_str()).unwrap_or("")
 }
 
+fn body_i64(body: &serde_json::Value, key: &str) -> Option<i64> {
+    body.get(key).and_then(|v| {
+        v.as_i64()
+            .or_else(|| v.as_f64().map(|f| f as i64))
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+    })
+}
+
 /* ---------------- P2-3 个人资料 / 头像 / 改密 ---------------- */
 
 fn valid_avatar_url(url: &str) -> bool {
@@ -468,6 +476,10 @@ pub(super) async fn handle_forum_me(
                 .forum_user_stats(&actor.auth_id)
                 .await
                 .unwrap_or_default();
+            let economy = store
+                .economy_me(actor.forum_user.id)
+                .await
+                .unwrap_or_default();
             Json(serde_json::json!({
                 "ok": true,
                 "authenticated": true,
@@ -481,6 +493,7 @@ pub(super) async fn handle_forum_me(
                 },
                 "forum_user": actor.forum_user,
                 "stats": stats,
+                "economy": economy,
                 "register_enabled": state.config.register.enabled,
             }))
             .into_response()
@@ -491,6 +504,7 @@ pub(super) async fn handle_forum_me(
             "user": null,
             "forum_user": null,
             "stats": { "discussions": 0, "posts": 0 },
+            "economy": null,
             "register_enabled": state.config.register.enabled,
         }))
         .into_response(),
@@ -1100,4 +1114,426 @@ pub(super) async fn handle_forum_resolve_report(
         Ok(()) => Json(serde_json::json!({ "ok": true, "id": report_id })).into_response(),
         Err(e) => write_error(e),
     }
+}
+
+/* ---------------- 经济 / 任务 / 装扮 / 商城 / 投币（P2-4） ---------------- */
+
+pub(super) async fn handle_forum_economy_me(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, false).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.economy_me(actor.forum_user.id).await {
+        Ok(me) => Json(serde_json::json!({
+            "ok": true,
+            "stats": me.stats,
+            "owned_decorations": me.owned_decorations,
+            "equipped": me.equipped,
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_quests(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, false).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .quest_center(actor.forum_user.id, Some(&actor.auth_id))
+        .await
+    {
+        Ok(center) => Json(serde_json::json!({
+            "ok": true,
+            "daily": center.daily,
+            "achievements": center.achievements,
+            "stats": center.stats,
+            "today": center.today,
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_quest_claim_daily(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let quest_key = body_str(&body, "quest_key").trim();
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .claim_daily_quest(actor.forum_user.id, Some(&actor.auth_id), quest_key)
+        .await
+    {
+        Ok(r) => Json(serde_json::json!({
+            "ok": true,
+            "claimed": r.claimed,
+            "quest_key": r.quest_key,
+            "reward": r.reward,
+            "already": r.already,
+            "points": r.points,
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_quest_claim_achievement(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(quest_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid quest id");
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .claim_achievement_quest(actor.forum_user.id, quest_id)
+        .await
+    {
+        Ok(stats) => Json(serde_json::json!({ "ok": true, "stats": stats })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_decorations(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let store = state.forum_store(&host_of(&headers));
+    match store.decorations().await {
+        Ok(items) => {
+            Json(serde_json::json!({ "ok": true, "items": items, "total": items.len() }))
+                .into_response()
+        }
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_buy_decoration(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Some(item_id) = body_i64(&body, "item_id") else {
+        return json_error(StatusCode::BAD_REQUEST, "缺少 item_id");
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.buy_decoration(actor.forum_user.id, item_id).await {
+        Ok(r) => Json(serde_json::json!({
+            "ok": true,
+            "bought": r.bought,
+            "already_owned": r.already_owned,
+            "item_id": r.item_id,
+            "item_name": r.item_name,
+            "cost": r.cost,
+            "coins": r.coins,
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_equip_decoration(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Some(item_id) = body_i64(&body, "item_id") else {
+        return json_error(StatusCode::BAD_REQUEST, "缺少 item_id");
+    };
+    let slot = body_str(&body, "type").trim();
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .equip_decoration(actor.forum_user.id, item_id, slot)
+        .await
+    {
+        Ok(r) => Json(serde_json::json!({
+            "ok": true,
+            "equipped": r.equipped,
+            "coins": r.coins,
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_shop_products(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    let store = state.forum_store(&host_of(&headers));
+    let cat = params.get("cat").map(String::as_str);
+    let q = params.get("q").map(String::as_str);
+    match store.shop_products(cat, q).await {
+        Ok(items) => {
+            Json(serde_json::json!({ "ok": true, "items": items, "total": items.len() }))
+                .into_response()
+        }
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_shop_create_order(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    if !csrf_ok(&headers) {
+        return json_error(StatusCode::FORBIDDEN, "CSRF 校验失败，请刷新页面后重试");
+    }
+    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let mut items: Vec<(i64, i64)> = Vec::new();
+    if let Some(arr) = body.get("items").and_then(|v| v.as_array()) {
+        for it in arr {
+            let id = it
+                .get("id")
+                .and_then(|v| {
+                    v.as_i64()
+                        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+                })
+                .unwrap_or(0);
+            let qty = it
+                .get("qty")
+                .and_then(|v| {
+                    v.as_i64()
+                        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+                })
+                .unwrap_or(1);
+            if id > 0 {
+                items.push((id, qty));
+            }
+        }
+    }
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .create_shop_order(
+            actor.as_ref().map(|a| a.forum_user.id),
+            &items,
+            body_str(&body, "pay_channel"),
+            body_str(&body, "contact"),
+            body_str(&body, "buyer_note"),
+        )
+        .await
+    {
+        Ok(order) => Json(serde_json::json!({
+            "ok": true,
+            "order_no": order.order_no,
+            "total": order.total,
+            "status": order.status,
+            "pay_channel": order.pay_channel,
+            "order": order,
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_shop_order_paid(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(order_no): Path<String>,
+) -> axum::response::Response {
+    if !csrf_ok(&headers) {
+        return json_error(StatusCode::FORBIDDEN, "CSRF 校验失败，请刷新页面后重试");
+    }
+    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .mark_shop_order_paid(
+            &order_no,
+            actor.as_ref().map(|a| a.forum_user.id),
+            actor.as_ref().map(|a| a.role.can_moderate()).unwrap_or(false),
+        )
+        .await
+    {
+        Ok(order) => Json(serde_json::json!({ "ok": true, "order": order })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_shop_my_orders(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, false).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.my_shop_orders(actor.forum_user.id).await {
+        Ok(items) => {
+            Json(serde_json::json!({ "ok": true, "items": items, "total": items.len() }))
+                .into_response()
+        }
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_shop_admin_orders(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, false).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    if !actor.role.can_moderate() {
+        return json_error(StatusCode::FORBIDDEN, "该操作需要管理员或编辑权限");
+    }
+    let status = params.get("status").map(String::as_str);
+    let store = state.forum_store(&host_of(&headers));
+    match store.admin_shop_orders(status).await {
+        Ok(items) => {
+            Json(serde_json::json!({ "ok": true, "items": items, "total": items.len() }))
+                .into_response()
+        }
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_shop_admin_ship(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(order_no): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    if !actor.role.can_moderate() {
+        return json_error(StatusCode::FORBIDDEN, "该操作需要管理员或编辑权限");
+    }
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .ship_shop_order(actor.forum_user.id, &order_no, body_str(&body, "ship_note"))
+        .await
+    {
+        Ok(order) => Json(serde_json::json!({ "ok": true, "order": order })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_shop_tip(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let discussion_id = body_i64(&body, "discussionId")
+        .or_else(|| body_i64(&body, "discussion_id"))
+        .unwrap_or(0);
+    let amount = body_i64(&body, "amount").unwrap_or(0);
+    let store = state.forum_store(&host_of(&headers));
+    match store
+        .tip_discussion(actor.forum_user.id, discussion_id, amount)
+        .await
+    {
+        Ok(r) => Json(serde_json::json!({
+            "ok": true,
+            "amount": r.amount,
+            "left": r.left,
+            "total": r.total,
+            "to_points": r.to_points,
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_shop_tips(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    let store = state.forum_store(&host_of(&headers));
+    let mut ids: Vec<i64> = Vec::new();
+    if let Some(raw) = params.get("ids") {
+        for part in raw.split(',') {
+            if let Ok(id) = part.trim().parse::<i64>() {
+                if id > 0 && !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+    }
+    let viewer = resolve_actor(&state, &headers)
+        .await
+        .ok()
+        .flatten()
+        .map(|a| a.forum_user.id);
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    match store.tip_totals(&ids, viewer, &today).await {
+        Ok((data, mine)) => Json(serde_json::json!({
+            "ok": true,
+            "data": data,
+            "mine": mine,
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_coin_ledger(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, false).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.coin_ledger(actor.forum_user.id, 100).await {
+        Ok(items) => {
+            Json(serde_json::json!({ "ok": true, "items": items, "total": items.len() }))
+                .into_response()
+        }
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_shop_settings(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let store = state.forum_store(&host_of(&headers));
+    let settings = store.shop_settings().await.unwrap_or_default();
+    Json(serde_json::json!({
+        "ok": true,
+        "notice": settings.get("cathi_shop_notice").cloned().unwrap_or_default(),
+        "pay_name": settings.get("cathi_shop_pay_name").cloned().unwrap_or_default(),
+    }))
+    .into_response()
 }

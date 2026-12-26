@@ -14,8 +14,14 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::OnceCell;
 
+pub mod economy;
 pub mod flarum;
 pub mod flarum_users;
+pub use economy::{
+    AchievementQuest, BuyResult, ClaimResult, DailyQuests, Decoration, EconomyImportSummary,
+    EconomyMe, EconomyStats, EquipResult, LedgerEntry, QuestCenter, ShopOrder, ShopOrderItem,
+    ShopProduct, TipResult,
+};
 
 /// 从 Flarum 用户表带入的公开资料，用于认领历史作者时补全论坛身份。
 #[derive(Debug, Clone, Default)]
@@ -122,6 +128,9 @@ pub struct ForumUser {
     pub catcoins: i64,
     #[serde(default)]
     pub join_time: String,
+    /// 已装备的装饰：槽位 -> 装饰 id（avatar_frame / head_accessory / name_card）。
+    #[serde(default)]
+    pub equipped: HashMap<String, i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -558,6 +567,20 @@ impl ForumStore {
         for row in &rows {
             cards.push(self.row_to_card(row, true).await?);
         }
+        let mut ids: Vec<i64> = Vec::new();
+        for c in &cards {
+            ids.push(c.user.id);
+            if let Some(lu) = &c.last_user {
+                ids.push(lu.id);
+            }
+        }
+        let eq = economy::equipped_map(pool, &ids).await?;
+        for c in &mut cards {
+            c.user.equipped = eq.get(&c.user.id).cloned().unwrap_or_default();
+            if let Some(lu) = &mut c.last_user {
+                lu.equipped = eq.get(&lu.id).cloned().unwrap_or_default();
+            }
+        }
         Ok((cards, total))
     }
 
@@ -631,7 +654,7 @@ impl ForumStore {
         .bind(id)
         .fetch_all(pool)
         .await?;
-        let posts = post_rows
+        let mut posts: Vec<ForumPost> = post_rows
             .iter()
             .map(|row| {
                 let pid: i64 = row.try_get("id").unwrap_or(0);
@@ -649,6 +672,21 @@ impl ForumStore {
                 }
             })
             .collect();
+        let mut ids: Vec<i64> = vec![discussion.user.id];
+        if let Some(lu) = &discussion.last_user {
+            ids.push(lu.id);
+        }
+        for p in &posts {
+            ids.push(p.user.id);
+        }
+        let eq = economy::equipped_map(pool, &ids).await?;
+        discussion.user.equipped = eq.get(&discussion.user.id).cloned().unwrap_or_default();
+        if let Some(lu) = &mut discussion.last_user {
+            lu.equipped = eq.get(&lu.id).cloned().unwrap_or_default();
+        }
+        for p in &mut posts {
+            p.user.equipped = eq.get(&p.user.id).cloned().unwrap_or_default();
+        }
         Ok(Some(DiscussionDetail { discussion, posts }))
     }
 
@@ -750,7 +788,10 @@ impl ForumStore {
         .fetch_optional(pool)
         .await?
         {
-            return Ok(plain_user_from_row(&row));
+            let mut user = plain_user_from_row(&row);
+            let eq = self::economy::equipped_map(pool, &[user.id]).await.unwrap_or_default();
+            user.equipped = eq.get(&user.id).cloned().unwrap_or_default();
+            return Ok(user);
         }
 
         let base_raw: String = username
@@ -803,6 +844,7 @@ impl ForumStore {
         .execute(pool)
         .await?;
         let id = res.last_insert_rowid();
+        self::economy::register_new_user_state(pool, id).await?;
         let row = sqlx::query(
             "SELECT id, username, display_name, avatar_url, bio, points, level, exp, catcoins, join_time
              FROM forum_users WHERE id = ?",
@@ -810,7 +852,10 @@ impl ForumStore {
         .bind(id)
         .fetch_one(pool)
         .await?;
-        Ok(plain_user_from_row(&row))
+        let mut user = plain_user_from_row(&row);
+        let eq = self::economy::equipped_map(pool, &[user.id]).await.unwrap_or_default();
+        user.equipped = eq.get(&user.id).cloned().unwrap_or_default();
+        Ok(user)
     }
 
     pub async fn forum_user_stats(&self, auth_user_id: &str) -> Result<ForumUserStats, WriteError> {
@@ -919,6 +964,7 @@ impl ForumStore {
             ts,
         )
         .await?;
+        self::economy::award_post_activity_tx(&mut tx, user_id, &iso).await?;
         tx.commit().await?;
         Ok(id)
     }
@@ -1007,6 +1053,7 @@ impl ForumStore {
             ts,
         )
         .await?;
+        self::economy::award_post_activity_tx(&mut tx, user_id, &iso).await?;
         tx.commit().await?;
         Ok((post_id, number))
     }
@@ -2100,6 +2147,7 @@ async fn init_schema(pool: &SqlitePool) -> crate::Result<()> {
     )
     .execute(pool)
     .await?;
+    economy::init_economy_schema(pool).await?;
     Ok(())
 }
 
@@ -2443,6 +2491,7 @@ fn plain_user_from_row(row: &sqlx::sqlite::SqliteRow) -> ForumUser {
         exp: row.try_get("exp").unwrap_or(0),
         catcoins: row.try_get("catcoins").unwrap_or(0),
         join_time: row.try_get("join_time").unwrap_or_default(),
+        equipped: HashMap::new(),
     }
 }
 
@@ -2484,6 +2533,7 @@ fn row_to_user(row: &sqlx::sqlite::SqliteRow, prefix: &str) -> ForumUser {
         exp: get_i64("exp"),
         catcoins: get_i64("catcoins"),
         join_time: String::new(),
+        equipped: HashMap::new(),
     }
 }
 

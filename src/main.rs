@@ -125,6 +125,16 @@ enum ForumCommands {
         #[arg(long, value_name = "ACCOUNT")]
         account: String,
     },
+    /// 导入原站经济数据（猫猫币/经验/任务/装扮/商城/投币/流水）离线 JSON
+    ImportFlarumEconomy {
+        /// 目标站点 id
+        #[arg(long, value_name = "SITE_ID")]
+        site: String,
+
+        /// 由 scripts/export-flarum-economy.php 导出的 JSON 文件
+        #[arg(long, value_name = "FILE")]
+        json_file: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -602,6 +612,41 @@ async fn handle_forum(config_path: PathBuf, action: ForumCommands) -> molecule_e
                 molecule_engine::forum::BindOutcome::AlreadyBound => "此前已绑定",
             };
             println!("认领完成：Flarum 用户 {flarum_user} ← 引擎账号 {}（{}）", user.username, label);
+        }
+        ForumCommands::ImportFlarumEconomy { site, json_file } => {
+            let data_dir = data_dir_for(&site)?;
+            println!(
+                "==> 导入经济数据 {} 到站点 {}（{}）",
+                json_file.display(),
+                site,
+                data_dir.join("forum.db").display()
+            );
+            let raw = std::fs::read_to_string(&json_file).map_err(|e| {
+                molecule_engine::Error::Config(format!(
+                    "读取经济数据文件失败 {}: {e}",
+                    json_file.display()
+                ))
+            })?;
+            let store = molecule_engine::forum::ForumStore::new(&data_dir);
+            let s = molecule_engine::forum::economy::import_economy_json(&store, &raw).await?;
+            println!(
+                "经济数据导入完成：stats {}、任务 {}、任务进度 {}、每日领取 {}、装饰 {}、已购装饰 {}、已装备 {}、标签装扮 {}、商品 {}、订单 {}、订单项 {}、投币 {}、流水 {}、商城设置 {}、同步用户 {}",
+                s.stats,
+                s.quests,
+                s.user_quests,
+                s.daily_claims,
+                s.decorations,
+                s.user_decorations,
+                s.user_equipped,
+                s.tag_dress,
+                s.products,
+                s.orders,
+                s.order_items,
+                s.tips,
+                s.coin_ledger,
+                s.settings,
+                s.synced_users
+            );
         }
     }
     Ok(())
