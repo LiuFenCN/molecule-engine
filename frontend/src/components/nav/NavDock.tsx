@@ -135,7 +135,9 @@ export function NavDock({ onWallpaperClick, onSettingsClick }: NavDockProps) {
         background: tc.dockBg,
         backdropFilter: 'blur(30px) saturate(180%)',
         WebkitBackdropFilter: 'blur(30px) saturate(180%)',
-        boxShadow: `inset 0 0 0 0.5px ${tc.dockBorder}, ${tc.shadowLg}`,
+        // ★ 2026-12-26：去掉外阴影。外层横向滚动壳的 overflow 会在 padding box
+        //   处裁掉模糊阴影，留下一个淡淡的直角方框；只保留 0.5px 内描边。
+        boxShadow: `inset 0 0 0 0.5px ${tc.dockBorder}`,
       }}
     >
       {items.map((item, index) => {

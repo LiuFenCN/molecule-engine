@@ -89,6 +89,7 @@ export function NavSearchBar() {
     <div className="relative z-20 flex justify-center px-4" style={{ paddingTop: Math.round(26 * searchScale) }}>
       <style>{`
         .nav-search input::placeholder { color: ${tc.textMuted}; opacity: 0.9; }
+        .nav-search input:focus, .nav-search input:focus-visible { outline: none !important; box-shadow: none !important; }
       `}</style>
       <div
         className="nav-search flex w-full items-center"
@@ -102,10 +103,10 @@ export function NavSearchBar() {
           background: tc.searchBg,
           backdropFilter: 'blur(24px) saturate(180%)',
           WebkitBackdropFilter: 'blur(24px) saturate(180%)',
-          border: `1px solid ${focused ? tc.accent : tc.searchBorder}`,
-          // Apple 的 focus ring：一圈低透明度 accent 光晕，而不是粗描边
+          border: `1px solid ${focused ? (tc.isDark ? 'rgba(255,255,255,0.24)' : 'rgba(0,0,0,0.16)') : tc.searchBorder}`,
+          // 聚焦只用中性描边 + 极淡的中性光晕，不再使用蓝色 accent 外框
           boxShadow: focused
-            ? `0 0 0 3.5px ${tc.isDark ? 'rgba(10,132,255,0.30)' : 'rgba(0,113,227,0.18)'}, ${tc.shadow}`
+            ? `0 0 0 3.5px ${tc.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)'}, ${tc.shadow}`
             : tc.shadow,
           transition: 'border-color 140ms linear, box-shadow 140ms linear',
         }}
