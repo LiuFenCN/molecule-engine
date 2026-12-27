@@ -24,6 +24,9 @@
   var importFileInput = document.getElementById('import-file');
   var importBtn = document.getElementById('import-btn');
   var importErrorBox = document.getElementById('import-error');
+  var importPreviewBox = document.getElementById('import-preview');
+  var setupPreview = null;
+  var previewingImport = false;
   var importAdminUsername = document.getElementById('import-admin-username');
   var importAdminEmail = document.getElementById('import-admin-email');
   var importAdminPassword = document.getElementById('import-admin-password');
@@ -362,16 +365,105 @@
     });
   }
 
+  function renderImportPreview() {
+    if (!importPreviewBox) return;
+    if (previewingImport) {
+      importPreviewBox.hidden = false;
+      importPreviewBox.innerHTML = '<div class="import-preview-head">正在解析归档并检查冲突…</div>';
+      return;
+    }
+    if (!setupPreview) {
+      importPreviewBox.hidden = true;
+      importPreviewBox.innerHTML = '';
+      return;
+    }
+    var p = setupPreview;
+    var html = '';
+    html += '<div class="import-preview-head"><span>' + (p.kind === 'instance' ? '整实例快照' : '单站点包') + ' · ' + Number((p.sites || []).length) + ' 个站点 · 用户 ' + Number(p.shared_users_count || 0) + '</span><button type="button" id="import-preview-refresh">重新预览</button></div>';
+    (p.sites || []).forEach(function (site) {
+      html += '<div class="import-preview-site">· ' + escapeHtml(site.title || site.id) + '（' + escapeHtml(site.id) + ' · ' + escapeHtml(site.template) + ' · ' + escapeHtml(site.domain || '任意域名') + ' · 内容目录 ' + escapeHtml(site.content_dir) + '）</div>';
+    });
+    (p.conflicts || []).forEach(function (c) {
+      html += '<div class="import-preview-conflict ' + (c.severity === 'error' ? 'error' : 'warning') + '">' + (c.severity === 'error' ? '✕ ' : '! ') + escapeHtml(c.message) + '</div>';
+    });
+    html += '<div class="' + (p.can_import ? 'import-preview-ok' : 'import-preview-blocked') + '">' + (p.can_import ? '预览通过：可以导入' : '存在阻止导入的冲突，请先处理') + '</div>';
+    importPreviewBox.hidden = false;
+    importPreviewBox.innerHTML = html;
+    var btn = document.getElementById('import-preview-refresh');
+    if (btn) btn.addEventListener('click', function () { requestSetupPreview(); });
+  }
+
+  function requestSetupPreview() {
+    if (previewingImport) return;
+    var file = importFileInput && importFileInput.files && importFileInput.files[0];
+    setupPreview = null;
+    if (!file) {
+      renderImportPreview();
+      return;
+    }
+    if (!/\.zip$/i.test(file.name)) {
+      renderImportPreview();
+      return;
+    }
+    var formData = new FormData();
+    formData.append('file', file, file.name);
+    if (domainInput && domainInput.value.trim()) {
+      formData.append('target_domain', domainInput.value.trim());
+    }
+    previewingImport = true;
+    if (importBtn) importBtn.disabled = true;
+    renderImportPreview();
+    fetch('/api/setup/preview', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-CSRF-Token': readCookie('csrf_token') },
+      body: formData
+    })
+      .then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          return { ok: res.ok, data: data };
+        });
+      })
+      .then(function (result) {
+        previewingImport = false;
+        if (!result.ok || result.data.success === false) {
+          setupPreview = null;
+          setImportError(result.data.error || '无法解析这个归档包。');
+        } else {
+          setImportError('');
+          setupPreview = result.data.data;
+        }
+        renderImportPreview();
+        if (importBtn) importBtn.disabled = !(setupPreview && setupPreview.can_import);
+      })
+      .catch(function () {
+        previewingImport = false;
+        setupPreview = null;
+        renderImportPreview();
+        setImportError('无法连接服务器，预览失败。');
+        if (importBtn) importBtn.disabled = false;
+      });
+  }
+
   function submitImport() {
     if (importing || submitting) return;
     setImportError('');
     var file = importFileInput && importFileInput.files && importFileInput.files[0];
     if (!file) {
-      setImportError('请先选择要导入的站点数据包（.zip）。');
+      setImportError('请先选择要导入的数据包（.zip）。');
       return;
     }
     if (!/\.zip$/i.test(file.name)) {
-      setImportError('站点数据包需要是 .zip 文件。');
+      setImportError('数据包需要是 .zip 文件。');
+      return;
+    }
+    if (!setupPreview) {
+      setImportError('请等待归档预览完成，确认站点与冲突后再导入。');
+      requestSetupPreview();
+      return;
+    }
+    if (!setupPreview.can_import) {
+      setImportError('预览中仍有阻止导入的冲突，请先按提示处理。');
       return;
     }
     var formData = new FormData();
@@ -421,13 +513,23 @@
         var title = document.getElementById('success-title');
         var lede = document.getElementById('success-lede');
         var footnote = document.getElementById('success-footnote');
-        if (title) title.textContent = '站点数据已导入';
+        if (title) title.textContent = data.kind === 'instance' ? '整实例快照已恢复' : '站点数据已导入';
         if (lede) {
-          var lines = [
-            '已恢复站点「' + escapeHtml(site.title || site.id || '未命名站点') + '」',
-            '内容文件 ' + Number(restored.content_files || 0) + ' 个，数据文件 ' + Number(restored.data_files || 0) + ' 个',
-            '点击下方「立即重启引擎」后生效（也可以手动重启）。'
-          ];
+          var lines;
+          if (data.kind === 'instance') {
+            var sites = (data.instance && data.instance.sites) || [];
+            lines = [
+              '已恢复 ' + sites.length + ' 个站点：' + sites.map(function (s) { return escapeHtml(s.title || s.id); }).join('、'),
+              '内容文件 ' + Number(restored.content_files || 0) + ' 个，数据文件 ' + Number(restored.data_files || 0) + ' 个',
+              '点击下方「立即重启引擎」后生效（也可以手动重启）。'
+            ];
+          } else {
+            lines = [
+              '已恢复站点「' + escapeHtml(site.title || site.id || '未命名站点') + '」',
+              '内容文件 ' + Number(restored.content_files || 0) + ' 个，数据文件 ' + Number(restored.data_files || 0) + ' 个',
+              '点击下方「立即重启引擎」后生效（也可以手动重启）。'
+            ];
+          }
           lede.innerHTML = lines.join('<br>');
         }
         if (footnote) {
@@ -454,7 +556,16 @@
 
   if (importBtn) importBtn.addEventListener('click', submitImport);
   if (importFileInput) {
-    importFileInput.addEventListener('change', function () { setImportError(''); });
+    importFileInput.addEventListener('change', function () {
+      setImportError('');
+      setupPreview = null;
+      requestSetupPreview();
+    });
+  }
+  if (domainInput) {
+    domainInput.addEventListener('change', function () {
+      if (importFileInput && importFileInput.files && importFileInput.files[0]) requestSetupPreview();
+    });
   }
   var importPanel = document.getElementById('import-panel');
   if (importPanel) {

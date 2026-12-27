@@ -409,6 +409,29 @@ impl Server {
                     .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024 * 1024)),
             )
             .route("/restart/", post(handle_admin_restart))
+            .route("/site/preview/", post(handle_admin_archive_preview).layer(
+                axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024 * 1024),
+            ))
+            .route("/instance/export/", get(handle_admin_instance_export))
+            .route("/instance/import/", post(handle_admin_instance_import).layer(
+                axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024 * 1024),
+            ))
+            .route("/instance-snapshots/list/", get(handle_admin_instance_snapshots_list))
+            .route("/instance-snapshots/create/", post(handle_admin_instance_snapshots_create))
+            .route("/instance-snapshots/delete/", post(handle_admin_instance_snapshots_delete))
+            .route("/instance-snapshots/download/", get(handle_admin_instance_snapshots_download))
+            .route("/forum/overview/", get(handle_admin_forum_overview))
+            .route("/forum/quest/save/", post(handle_admin_forum_quest_save))
+            .route("/forum/quest/delete/", post(handle_admin_forum_quest_delete))
+            .route("/forum/decoration/save/", post(handle_admin_forum_decoration_save))
+            .route("/forum/decoration/delete/", post(handle_admin_forum_decoration_delete))
+            .route("/forum/product/save/", post(handle_admin_forum_product_save))
+            .route("/forum/product/delete/", post(handle_admin_forum_product_delete))
+            .route("/forum/order/ship/", post(handle_admin_forum_order_ship))
+            .route("/forum/order/mark-paid/", post(handle_admin_forum_order_mark_paid))
+            .route("/forum/shop-review/delete/", post(handle_admin_forum_shop_review_delete))
+            .route("/forum/rating/delete/", post(handle_admin_forum_rating_delete))
+            .route("/forum/settings/save/", post(handle_admin_forum_settings_save))
             .route("/seo/push/", post(handle_seo_push))
             .route("/scheduler/trigger/", post(handle_scheduler_trigger))
             .layer(middleware::from_fn(require_admin_role));
@@ -582,9 +605,15 @@ impl Server {
             .route("/api/setup/complete", post(handle_setup_complete))
             .route("/api/setup/restart", post(handle_setup_restart))
             .route(
+                "/api/setup/preview",
+                post(setup::handle_setup_preview).layer(
+                    axum::extract::DefaultBodyLimit::max(1024 * 1024 * 1024),
+                ),
+            )
+            .route(
                 "/api/setup/import",
                 post(setup::handle_setup_import).layer(
-                    axum::extract::DefaultBodyLimit::max(1024 * 1024 * 1024),
+                    axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024 * 1024),
                 ),
             )
             .route("/setup", get(handle_setup_page))
@@ -702,6 +731,64 @@ impl Server {
                     if let Ok(mut wb) = WALLPAPER_BRIGHTNESS.lock() {
                         wb.retain(|_, (_, ts)| ts.elapsed().as_secs() < 24 * 3600);
                     }
+                }
+            });
+        }
+
+        // 自动整实例快照：按 scheduler.backup_interval_hours 周期生成，并按保留策略清理旧快照。
+        {
+            let state = state.clone();
+            tokio::spawn(async move {
+                if !state.config.scheduler.enabled {
+                    return;
+                }
+                // 启动后先留出一段稳定时间，避免刚重启又立刻打包。
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                loop {
+                    if state.config.setup_completed {
+                        if let Some(raw_cfg) = state.config.config_path.clone() {
+                            let root = project_root(&state);
+                            let cfg_path = if raw_cfg.is_absolute() {
+                                raw_cfg
+                            } else {
+                                root.join(raw_cfg)
+                            };
+                            let interval_secs = state
+                                .config
+                                .scheduler
+                                .backup_interval_hours
+                                .max(1)
+                                .saturating_mul(3600);
+                            if state.backup_service.instance_snapshot_due(interval_secs) {
+                                match state
+                                    .backup_service
+                                    .create_instance_snapshot(&cfg_path, "instance-auto")
+                                    .await
+                                {
+                                    Ok((filename, size)) => {
+                                        let scheduler_cfg = &state.config.scheduler;
+                                        let deleted = state
+                                            .backup_service
+                                            .prune_instance_snapshots(
+                                                scheduler_cfg.backup_retention_count,
+                                                scheduler_cfg.backup_retention_days,
+                                            )
+                                            .unwrap_or_default();
+                                        tracing::info!(
+                                            "自动整实例快照完成: {}（{} 字节），按保留策略清理 {} 份旧快照",
+                                            filename,
+                                            size,
+                                            deleted.len()
+                                        );
+                                    }
+                                    Err(e) => {
+                                        tracing::warn!("自动整实例快照失败: {e}");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(600)).await;
                 }
             });
         }

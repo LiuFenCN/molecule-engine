@@ -707,3 +707,37 @@ code {
   .step-icon { background: linear-gradient(180deg, rgba(10, 132, 255, 0.2), rgba(10, 132, 255, 0.08)); }
   .template-option[aria-checked="true"] { background: rgba(10, 132, 255, 0.12); }
 }
+
+/* 归档导入预览 */
+.import-preview {
+  margin: 4px 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.import-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.import-preview-head button {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary, #98989d);
+  cursor: pointer;
+}
+.import-preview-site { color: var(--text-secondary, #98989d); }
+.import-preview-conflict { margin-top: 4px; }
+.import-preview-conflict.error { color: #ff453a; }
+.import-preview-conflict.warning { color: #ffd60a; }
+.import-preview-ok { margin-top: 6px; color: #30d158; font-weight: 500; }
+.import-preview-blocked { margin-top: 6px; color: #ff453a; font-weight: 500; }

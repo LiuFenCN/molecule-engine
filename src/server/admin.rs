@@ -3,7 +3,84 @@
 use super::*;
 use axum::extract::Multipart;
 use tokio::io::AsyncWriteExt;
+use tokio_util::io::ReaderStream;
 
+/// 以流式响应发送文件（导出包 / 快照），避免把 GB 级 zip 整个读入内存。
+/// delete_after=true 时在响应流结束或被丢弃后清理临时文件。
+struct DownloadFileStream {
+    file: tokio::fs::File,
+    cleanup_path: Option<std::path::PathBuf>,
+}
+
+impl tokio::io::AsyncRead for DownloadFileStream {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.file).poll_read(cx, buf)
+    }
+}
+
+impl Drop for DownloadFileStream {
+    fn drop(&mut self) {
+        if let Some(path) = self.cleanup_path.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+async fn file_download_response(
+    path: std::path::PathBuf,
+    filename: &str,
+    delete_after: bool,
+    extra_headers: Vec<(String, String)>,
+) -> Response {
+    let file = match tokio::fs::File::open(&path).await {
+        Ok(f) => f,
+        Err(e) => {
+            if delete_after {
+                let _ = tokio::fs::remove_file(&path).await;
+            }
+            return (
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({"success": false, "error": format!("文件不存在: {e}")})),
+            )
+                .into_response();
+        }
+    };
+    let len = match file.metadata().await {
+        Ok(m) => m.len(),
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"success": false, "error": format!("读取文件信息失败: {e}")})),
+            )
+                .into_response();
+        }
+    };
+    let stream = ReaderStream::with_capacity(
+        DownloadFileStream {
+            file,
+            cleanup_path: if delete_after { Some(path) } else { None },
+        },
+        64 * 1024,
+    );
+    let mut builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/zip")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{}\"", filename),
+        )
+        .header(header::CONTENT_LENGTH, len.to_string());
+    for (k, v) in extra_headers {
+        builder = builder.header(k, v);
+    }
+    builder
+        .body(Body::from_stream(stream))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
 
 // ============================================================================
 // Admin handlers (placeholder implementations)
@@ -189,6 +266,13 @@ pub(super) async fn handle_admin_settings_json(
                         let site = state.resolve_site(&host);
                         apply_site_settings_overlay(&mut settings, site);
                     }
+                    // 老配置文件可能缺少后加的调度字段，按生效默认值补全，保证后台设置页能直接看到并修改。
+                    settings
+                        .entry("scheduler.backup_retention_count".to_string())
+                        .or_insert_with(|| serde_json::json!(state.config.scheduler.backup_retention_count));
+                    settings
+                        .entry("scheduler.backup_retention_days".to_string())
+                        .or_insert_with(|| serde_json::json!(state.config.scheduler.backup_retention_days));
                     // 脱敏：SMTP 密码由环境变量注入，绝不下发到前端
                     settings.insert(
                         "smtp.password".to_string(),
@@ -1380,5 +1464,725 @@ pub(super) async fn handle_api_docs() -> impl IntoResponse {
             "GET /api/auth/check",
         ]
     }))
+}
+
+// ============================================================================
+// 论坛运营管理（挂在 /admin 鉴权与站点切换中间件下）
+// ============================================================================
+
+fn admin_forum_error(err: crate::forum::WriteError) -> Response {
+    let (status, msg) = match err {
+        crate::forum::WriteError::NotFound(m) => (StatusCode::NOT_FOUND, m),
+        crate::forum::WriteError::Forbidden(m) => (StatusCode::FORBIDDEN, m),
+        crate::forum::WriteError::Locked => (StatusCode::LOCKED, err.to_string()),
+        crate::forum::WriteError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
+        crate::forum::WriteError::Conflict(m) => (StatusCode::CONFLICT, m),
+        crate::forum::WriteError::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
+    };
+    (status, Json(serde_json::json!({"success": false, "error": msg}))).into_response()
+}
+
+fn admin_forum_site(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> (crate::config::SiteEntry, Arc<crate::forum::ForumStore>) {
+    let host = host_of(headers);
+    let site = state.resolve_site(&host).clone();
+    let store = state.forum_store(&host);
+    (site, store)
+}
+
+fn admin_parse_body<T: serde::de::DeserializeOwned>(
+    body: serde_json::Value,
+) -> Result<T, Response> {
+    serde_json::from_value(body).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": format!("请求参数不合法：{e}")})),
+        )
+            .into_response()
+    })
+}
+
+pub(super) async fn handle_admin_forum_overview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let (site, store) = admin_forum_site(&state, &headers);
+    let is_forum = site.template == "forum";
+    if !is_forum {
+        return Json(serde_json::json!({
+            "success": true,
+            "data": {
+                "is_forum": false,
+                "template": site.template,
+                "site_id": site.id,
+                "site_title": site.title,
+            }
+        }))
+        .into_response();
+    }
+    let quests = match store.admin_quests().await {
+        Ok(v) => v,
+        Err(e) => return admin_forum_error(e),
+    };
+    let decorations = match store.admin_decorations().await {
+        Ok(v) => v,
+        Err(e) => return admin_forum_error(e),
+    };
+    let products = match store.admin_shop_products().await {
+        Ok(v) => v,
+        Err(e) => return admin_forum_error(e),
+    };
+    let orders = match store.admin_shop_orders(None).await {
+        Ok(v) => v,
+        Err(e) => return admin_forum_error(e),
+    };
+    let shop_reviews = match store.admin_shop_reviews(300).await {
+        Ok(v) => v,
+        Err(e) => return admin_forum_error(e),
+    };
+    let ratings = match store.admin_review_ratings(300).await {
+        Ok(v) => v,
+        Err(e) => return admin_forum_error(e),
+    };
+    let settings = store.shop_settings().await.unwrap_or_default();
+    Json(serde_json::json!({
+        "success": true,
+        "data": {
+            "is_forum": true,
+            "template": site.template,
+            "site_id": site.id,
+            "site_title": site.title,
+            "quests": quests,
+            "decorations": decorations,
+            "products": products,
+            "orders": orders,
+            "shop_reviews": shop_reviews,
+            "ratings": ratings,
+            "settings": {
+                "notice": settings.get("cathi_shop_notice").cloned().unwrap_or_default(),
+                "pay_name": settings.get("cathi_shop_pay_name").cloned().unwrap_or_default(),
+            },
+        }
+    }))
+    .into_response()
+}
+
+pub(super) async fn handle_admin_forum_quest_save(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let (site, store) = admin_forum_site(&state, &headers);
+    if site.template != "forum" {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "当前站点不是论坛站点"}))).into_response();
+    }
+    let input: crate::forum::economy::QuestInput = match admin_parse_body(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    match store.save_quest(input).await {
+        Ok(item) => Json(serde_json::json!({"success": true, "data": item})).into_response(),
+        Err(e) => admin_forum_error(e),
+    }
+}
+
+pub(super) async fn handle_admin_forum_quest_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let (site, store) = admin_forum_site(&state, &headers);
+    if site.template != "forum" {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "当前站点不是论坛站点"}))).into_response();
+    }
+    let id = body.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+    match store.delete_quest(id).await {
+        Ok(()) => Json(serde_json::json!({"success": true})).into_response(),
+        Err(e) => admin_forum_error(e),
+    }
+}
+
+pub(super) async fn handle_admin_forum_decoration_save(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let (site, store) = admin_forum_site(&state, &headers);
+    if site.template != "forum" {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "当前站点不是论坛站点"}))).into_response();
+    }
+    let input: crate::forum::economy::DecorationInput = match admin_parse_body(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    match store.save_decoration(input).await {
+        Ok(item) => Json(serde_json::json!({"success": true, "data": item})).into_response(),
+        Err(e) => admin_forum_error(e),
+    }
+}
+
+pub(super) async fn handle_admin_forum_decoration_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let (site, store) = admin_forum_site(&state, &headers);
+    if site.template != "forum" {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "当前站点不是论坛站点"}))).into_response();
+    }
+    let id = body.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+    match store.delete_decoration(id).await {
+        Ok(()) => Json(serde_json::json!({"success": true})).into_response(),
+        Err(e) => admin_forum_error(e),
+    }
+}
+
+pub(super) async fn handle_admin_forum_product_save(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let (site, store) = admin_forum_site(&state, &headers);
+    if site.template != "forum" {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "当前站点不是论坛站点"}))).into_response();
+    }
+    let input: crate::forum::economy::ShopProductInput = match admin_parse_body(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    match store.save_shop_product(input).await {
+        Ok(item) => Json(serde_json::json!({"success": true, "data": item})).into_response(),
+        Err(e) => admin_forum_error(e),
+    }
+}
+
+pub(super) async fn handle_admin_forum_product_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let (site, store) = admin_forum_site(&state, &headers);
+    if site.template != "forum" {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "当前站点不是论坛站点"}))).into_response();
+    }
+    let id = body.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+    match store.delete_shop_product(id).await {
+        Ok(()) => Json(serde_json::json!({"success": true})).into_response(),
+        Err(e) => admin_forum_error(e),
+    }
+}
+
+pub(super) async fn handle_admin_forum_order_ship(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let (site, store) = admin_forum_site(&state, &headers);
+    if site.template != "forum" {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "当前站点不是论坛站点"}))).into_response();
+    }
+    let order_no = body.get("order_no").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let ship_note = body.get("ship_note").and_then(|v| v.as_str()).unwrap_or("");
+    if order_no.is_empty() {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "缺少订单号"}))).into_response();
+    }
+    // 后台管理员已完成站点级身份校验，这里以 0 作为系统操作者写入通知。
+    match store.ship_shop_order(0, order_no, ship_note).await {
+        Ok(order) => Json(serde_json::json!({"success": true, "data": order})).into_response(),
+        Err(e) => admin_forum_error(e),
+    }
+}
+
+pub(super) async fn handle_admin_forum_order_mark_paid(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let (site, store) = admin_forum_site(&state, &headers);
+    if site.template != "forum" {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "当前站点不是论坛站点"}))).into_response();
+    }
+    let order_no = body.get("order_no").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if order_no.is_empty() {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "缺少订单号"}))).into_response();
+    }
+    match store.mark_shop_order_paid(order_no, None, true).await {
+        Ok(order) => Json(serde_json::json!({"success": true, "data": order})).into_response(),
+        Err(e) => admin_forum_error(e),
+    }
+}
+
+pub(super) async fn handle_admin_forum_shop_review_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let (site, store) = admin_forum_site(&state, &headers);
+    if site.template != "forum" {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "当前站点不是论坛站点"}))).into_response();
+    }
+    let id = body.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+    match store.delete_shop_review(id).await {
+        Ok(()) => Json(serde_json::json!({"success": true})).into_response(),
+        Err(e) => admin_forum_error(e),
+    }
+}
+
+pub(super) async fn handle_admin_forum_rating_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let (site, store) = admin_forum_site(&state, &headers);
+    if site.template != "forum" {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "当前站点不是论坛站点"}))).into_response();
+    }
+    let id = body.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+    match store.delete_review_rating(id).await {
+        Ok(()) => Json(serde_json::json!({"success": true})).into_response(),
+        Err(e) => admin_forum_error(e),
+    }
+}
+
+pub(super) async fn handle_admin_forum_settings_save(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let (site, store) = admin_forum_site(&state, &headers);
+    if site.template != "forum" {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "当前站点不是论坛站点"}))).into_response();
+    }
+    let notice = body.get("notice").and_then(|v| v.as_str()).unwrap_or("");
+    let pay_name = body.get("pay_name").and_then(|v| v.as_str()).unwrap_or("");
+    match store.save_shop_settings(notice, pay_name).await {
+        Ok(map) => Json(serde_json::json!({
+            "success": true,
+            "data": {
+                "notice": map.get("cathi_shop_notice").cloned().unwrap_or_default(),
+                "pay_name": map.get("cathi_shop_pay_name").cloned().unwrap_or_default(),
+            }
+        }))
+        .into_response(),
+        Err(e) => admin_forum_error(e),
+    }
+}
+
+// ============================================================================
+// 整实例快照 / 导入预览
+// ============================================================================
+
+pub(super) struct ArchiveUpload {
+    pub path: std::path::PathBuf,
+    pub target_id: Option<String>,
+    pub target_domain: Option<String>,
+    pub allow_replace: bool,
+}
+
+impl Drop for ArchiveUpload {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+pub(super) async fn read_archive_multipart(
+    mut multipart: Multipart,
+    upload_dir: &std::path::Path,
+    prefix: &str,
+    max_bytes: u64,
+) -> Result<ArchiveUpload, (StatusCode, String)> {
+    if let Err(e) = std::fs::create_dir_all(upload_dir) {
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("无法创建导入临时目录: {e}"),
+        ));
+    }
+    let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+    let upload_path = upload_dir.join(format!(".{prefix}-{stamp}.zip"));
+    let mut target_id: Option<String> = None;
+    let mut target_domain: Option<String> = None;
+    let mut allow_replace = false;
+    let mut got_file = false;
+    let mut total_bytes: u64 = 0;
+
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(f)) => f,
+            Ok(None) => break,
+            Err(e) => {
+                let _ = tokio::fs::remove_file(&upload_path).await;
+                return Err((StatusCode::BAD_REQUEST, format!("读取上传内容失败: {e}")));
+            }
+        };
+        let name = field.name().unwrap_or_default().to_string();
+        if name == "file" {
+            got_file = true;
+            let mut out = match tokio::fs::File::create(&upload_path).await {
+                Ok(f) => f,
+                Err(e) => {
+                    return Err((
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        format!("创建临时文件失败: {e}"),
+                    ))
+                }
+            };
+            let mut field = field;
+            loop {
+                match field.chunk().await {
+                    Ok(Some(chunk)) => {
+                        total_bytes = total_bytes.saturating_add(chunk.len() as u64);
+                        if total_bytes > max_bytes {
+                            let _ = out.shutdown().await;
+                            let _ = tokio::fs::remove_file(&upload_path).await;
+                            return Err((
+                                StatusCode::PAYLOAD_TOO_LARGE,
+                                "上传的归档超过大小上限".to_string(),
+                            ));
+                        }
+                        if let Err(e) = out.write_all(&chunk).await {
+                            let _ = tokio::fs::remove_file(&upload_path).await;
+                            return Err((
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                format!("写入上传文件失败: {e}"),
+                            ));
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(e) => {
+                        let _ = out.shutdown().await;
+                        let _ = tokio::fs::remove_file(&upload_path).await;
+                        return Err((StatusCode::BAD_REQUEST, format!("上传中断: {e}")));
+                    }
+                }
+            }
+            let _ = out.flush().await;
+        } else {
+            let value = match field.text().await {
+                Ok(v) => v,
+                Err(e) => {
+                    let _ = tokio::fs::remove_file(&upload_path).await;
+                    return Err((StatusCode::BAD_REQUEST, format!("读取表单字段失败: {e}")));
+                }
+            };
+            match name.as_str() {
+                "target_id" => {
+                    let v = value.trim().to_ascii_lowercase();
+                    if !v.is_empty() {
+                        target_id = Some(v);
+                    }
+                }
+                "target_domain" => {
+                    let v = value.trim().to_ascii_lowercase();
+                    if !v.is_empty() {
+                        target_domain = Some(v);
+                    }
+                }
+                "allow_replace" => {
+                    allow_replace = matches!(value.trim(), "1" | "true" | "on" | "yes");
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if !got_file || total_bytes == 0 {
+        let _ = tokio::fs::remove_file(&upload_path).await;
+        return Err((StatusCode::BAD_REQUEST, "请选择要上传的 zip 文件".to_string()));
+    }
+    Ok(ArchiveUpload {
+        path: upload_path,
+        target_id,
+        target_domain,
+        allow_replace,
+    })
+}
+
+/// 导出整实例快照（多站点 + 全局用户 + 内容/数据/导航）为 zip 下载。
+pub(super) async fn handle_admin_instance_export(
+    State(state): State<AppState>,
+) -> Response {
+    let Some(config_path) = state.config.config_path.clone() else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"success": false, "error": "无法定位配置文件"})),
+        )
+            .into_response();
+    };
+    let root = project_root(&state);
+    let exports_dir = root.join("data").join("backups").join("instance-exports");
+    if let Err(e) = tokio::fs::create_dir_all(&exports_dir).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"success": false, "error": format!("无法创建导出目录: {e}")})),
+        )
+            .into_response();
+    }
+    let download_name = crate::site_archive::default_instance_export_filename();
+    let stamp = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+    let tmp_path = exports_dir.join(format!(".task-{stamp}-{download_name}"));
+    let result = match crate::site_archive::export_instance(&root, &config_path, &tmp_path).await {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"success": false, "error": e.to_string()})),
+            )
+                .into_response();
+        }
+    };
+    tracing::info!(
+        "后台导出整实例快照: {} 个站点（{}），内容 {} 个，数据 {} 个，{} 字节",
+        result.site_count,
+        result.site_ids.join(","),
+        result.content_files,
+        result.data_files,
+        result.size
+    );
+    file_download_response(
+        tmp_path,
+        &download_name,
+        true,
+        vec![
+            ("X-Instance-Export-Sites".to_string(), result.site_count.to_string()),
+            ("X-Instance-Export-Size".to_string(), result.size.to_string()),
+        ],
+    )
+    .await
+}
+
+/// 上传归档后先预览：识别单站点包 / 整实例快照，列出站点、用户数与冲突提示。
+pub(super) async fn handle_admin_archive_preview(
+    State(state): State<AppState>,
+    multipart: Multipart,
+) -> Response {
+    let Some(config_path) = state.config.config_path.clone() else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"success": false, "error": "无法定位配置文件"})),
+        )
+            .into_response();
+    };
+    let root = project_root(&state);
+    let upload_dir = root.join("data").join("backups").join("import-previews");
+    let upload = match read_archive_multipart(multipart, &upload_dir, "preview", 4 * 1024 * 1024 * 1024).await {
+        Ok(u) => u,
+        Err((status, msg)) => {
+            return (status, Json(serde_json::json!({"success": false, "error": msg}))).into_response()
+        }
+    };
+    let zip_path = upload.path.clone();
+    let opts = crate::site_archive::SiteImportOptions {
+        target_id: upload.target_id.clone(),
+        target_domain: upload.target_domain.clone(),
+    };
+    let allow_replace = upload.allow_replace;
+    let preview_root = root.clone();
+    let preview_cfg = config_path.clone();
+    let preview = tokio::task::spawn_blocking(move || {
+        crate::site_archive::preview_archive(&preview_root, &preview_cfg, &zip_path, &opts, allow_replace)
+    })
+    .await;
+    drop(upload);
+    match preview {
+        Ok(Ok(p)) => Json(serde_json::json!({"success": true, "data": p})).into_response(),
+        Ok(Err(e)) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": e.to_string()})),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"success": false, "error": format!("预览失败: {e}")})),
+        )
+            .into_response(),
+    }
+}
+
+/// 恢复整实例快照（已初始化实例需要 allow_replace=true）。
+pub(super) async fn handle_admin_instance_import(
+    State(state): State<AppState>,
+    multipart: Multipart,
+) -> Response {
+    let Some(config_path) = state.config.config_path.clone() else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"success": false, "error": "无法定位配置文件"})),
+        )
+            .into_response();
+    };
+    let root = project_root(&state);
+    let upload_dir = root.join("data").join("backups").join("import-previews");
+    let upload = match read_archive_multipart(multipart, &upload_dir, "instance-import", 4 * 1024 * 1024 * 1024).await {
+        Ok(u) => u,
+        Err((status, msg)) => {
+            return (status, Json(serde_json::json!({"success": false, "error": msg}))).into_response()
+        }
+    };
+    let zip_path = upload.path.clone();
+    let options = crate::site_archive::InstanceImportOptions {
+        allow_replace: upload.allow_replace,
+    };
+    let apply_root = root.clone();
+    let apply_cfg = config_path.clone();
+    // 先关闭各站点论坛 SQLite 连接池，释放 forum.db 文件句柄；Windows 下否则无法覆盖数据目录。
+    state.forum_stores.close_all().await;
+    let res = tokio::task::spawn_blocking(move || {
+        crate::site_archive::apply_instance_archive(&apply_root, &apply_cfg, &zip_path, &options)
+    })
+    .await;
+    drop(upload);
+    match res {
+        Ok(Ok(applied)) => {
+            tracing::info!(
+                "后台恢复整实例快照: {} 个站点，内容 {} 个，数据 {} 个，用户 {} 个，覆盖={}",
+                applied.site_count,
+                applied.content_files,
+                applied.data_files,
+                applied.local_users_count,
+                applied.replaced
+            );
+            Json(serde_json::json!({
+                "success": true,
+                "needs_restart": true,
+                "data": applied,
+                "message": "整实例快照已恢复，重启引擎后生效",
+            }))
+            .into_response()
+        }
+        Ok(Err(e)) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": e.to_string()})),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"success": false, "error": format!("恢复整实例快照失败: {e}")})),
+        )
+            .into_response(),
+    }
+}
+
+// ============================================================================
+// 自动整实例快照：列表 / 立即创建 / 下载 / 删除（保留策略在创建后自动执行）
+// ============================================================================
+
+fn instance_snapshot_config_json(state: &AppState) -> serde_json::Value {
+    let s = &state.config.scheduler;
+    serde_json::json!({
+        "enabled": s.enabled,
+        "backup_interval_hours": s.backup_interval_hours,
+        "backup_retention_count": s.backup_retention_count,
+        "backup_retention_days": s.backup_retention_days,
+    })
+}
+
+pub(super) async fn handle_admin_instance_snapshots_list(
+    State(state): State<AppState>,
+) -> Response {
+    match state.backup_service.list_instance_snapshots() {
+        Ok(items) => Json(serde_json::json!({
+            "success": true,
+            "snapshots": items,
+            "config": instance_snapshot_config_json(&state),
+        }))
+        .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"success": false, "error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+pub(super) async fn handle_admin_instance_snapshots_create(
+    State(state): State<AppState>,
+) -> Response {
+    let Some(raw_cfg) = state.config.config_path.clone() else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"success": false, "error": "无法定位配置文件"})),
+        )
+            .into_response();
+    };
+    let root = project_root(&state);
+    let cfg_path = if raw_cfg.is_absolute() {
+        raw_cfg
+    } else {
+        root.join(raw_cfg)
+    };
+    match state
+        .backup_service
+        .create_instance_snapshot(&cfg_path, "instance-manual")
+        .await
+    {
+        Ok((filename, size)) => {
+            let s = &state.config.scheduler;
+            let deleted = state
+                .backup_service
+                .prune_instance_snapshots(s.backup_retention_count, s.backup_retention_days)
+                .unwrap_or_default();
+            Json(serde_json::json!({
+                "success": true,
+                "data": {
+                    "filename": filename,
+                    "size": size,
+                    "deleted": deleted,
+                }
+            }))
+            .into_response()
+        }
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": format!("创建快照失败: {e}")})),
+        )
+            .into_response(),
+    }
+}
+
+pub(super) async fn handle_admin_instance_snapshots_delete(
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let filename = body.get("filename").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if filename.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": "缺少 filename"})),
+        )
+            .into_response();
+    }
+    match state.backup_service.delete_instance_snapshot(filename) {
+        Ok(()) => Json(serde_json::json!({"success": true})).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+pub(super) async fn handle_admin_instance_snapshots_download(
+    State(state): State<AppState>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let filename = params.get("name").map(|s| s.trim()).unwrap_or("");
+    let Some(path) = state.backup_service.instance_snapshot_path(filename) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": "非法的快照文件名"})),
+        )
+            .into_response();
+    };
+    if !path.is_file() {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"success": false, "error": "快照文件不存在"})),
+        )
+            .into_response();
+    }
+    file_download_response(path, filename, false, Vec::new()).await
 }
 

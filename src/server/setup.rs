@@ -432,7 +432,7 @@ pub(super) async fn handle_setup_import(
     let mut target_domain: Option<String> = None;
     let mut got_file = false;
     let mut total_bytes: u64 = 0;
-    const MAX_UPLOAD: u64 = 1024 * 1024 * 1024;
+    const MAX_UPLOAD: u64 = 4 * 1024 * 1024 * 1024;
 
     loop {
         let field = match multipart.next_field().await {
@@ -465,7 +465,7 @@ pub(super) async fn handle_setup_import(
                             let _ = tokio::fs::remove_file(&upload_path).await;
                             return setup_error(
                                 StatusCode::PAYLOAD_TOO_LARGE,
-                                "站点包超过 1GB 上限，请拆分站点后再导入",
+                                "站点包超过 4GB 上限，请拆分站点后再导入",
                             );
                         }
                         if let Err(e) = out.write_all(&chunk).await {
@@ -517,6 +517,122 @@ pub(super) async fn handle_setup_import(
     if !got_file || total_bytes == 0 {
         let _ = tokio::fs::remove_file(&upload_path).await;
         return setup_error(StatusCode::BAD_REQUEST, "请选择要导入的站点数据包 zip");
+    }
+
+    // 整实例快照：与单站点包分流处理。
+    let kind_path = upload_path.clone();
+    let kind = match tokio::task::spawn_blocking(move || crate::site_archive::archive_kind(&kind_path)).await {
+        Ok(Ok(k)) => k,
+        Ok(Err(e)) => {
+            let _ = tokio::fs::remove_file(&upload_path).await;
+            return setup_error(StatusCode::BAD_REQUEST, &e.to_string());
+        }
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&upload_path).await;
+            return setup_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("校验压缩包失败: {e}"));
+        }
+    };
+    if kind == "instance" {
+        let inspect_path = upload_path.clone();
+        let inspection = match tokio::task::spawn_blocking(move || {
+            crate::site_archive::inspect_instance_archive(&inspect_path)
+        })
+        .await
+        {
+            Ok(Ok(info)) => info,
+            Ok(Err(e)) => {
+                let _ = tokio::fs::remove_file(&upload_path).await;
+                return setup_error(StatusCode::BAD_REQUEST, &e.to_string());
+            }
+            Err(e) => {
+                let _ = tokio::fs::remove_file(&upload_path).await;
+                return setup_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("校验整实例快照失败: {e}"));
+            }
+        };
+        let (local_users_before, _) = local_users_summary(&root);
+        let will_restore_users = local_users_before == 0 && inspection.users_count > 0;
+        let needs_admin = local_users_before == 0 && !will_restore_users;
+        if needs_admin {
+            if let Err(msg) = validate_import_admin_fields(&admin_username, &admin_email, &admin_password) {
+                let _ = tokio::fs::remove_file(&upload_path).await;
+                return setup_error(
+                    StatusCode::BAD_REQUEST,
+                    &format!("这个整实例快照不包含管理员账号，还需要填写管理员信息：{msg}"),
+                );
+            }
+        }
+        let apply_root = root.clone();
+        let apply_cfg = config_path.clone();
+        let apply_zip = upload_path.clone();
+        let options = crate::site_archive::InstanceImportOptions { allow_replace: true };
+        state.forum_stores.close_all().await;
+        let apply_res = tokio::task::spawn_blocking(move || {
+            crate::site_archive::apply_instance_archive(&apply_root, &apply_cfg, &apply_zip, &options)
+        })
+        .await;
+        let _ = tokio::fs::remove_file(&upload_path).await;
+        let mut applied = match apply_res {
+            Ok(Ok(a)) => a,
+            Ok(Err(e)) => return setup_error(StatusCode::BAD_REQUEST, &e.to_string()),
+            Err(e) => {
+                return setup_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &format!("恢复整实例快照失败: {e}"),
+                );
+            }
+        };
+        let mut admin_created = false;
+        if needs_admin {
+            if let Err(e) = state
+                .user_store
+                .add_user(
+                    &admin_username,
+                    &admin_username,
+                    &admin_password,
+                    &admin_email,
+                    crate::user::UserRole::Admin,
+                )
+                .await
+            {
+                return setup_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &format!("整实例快照已恢复，但创建管理员失败: {e}"),
+                );
+            }
+            admin_created = true;
+            let (count, admins) = local_users_summary(&root);
+            applied.local_users_count = count;
+            applied.admin_usernames = admins;
+        }
+        state.setup_pending_restart.store(true, Ordering::Relaxed);
+        tracing::info!(
+            "整实例快照导入完成: sites={}, content_files={}, data_files={}, users={}, admin_created={}",
+            applied.site_count,
+            applied.content_files,
+            applied.data_files,
+            applied.local_users_count,
+            admin_created
+        );
+        return Json(serde_json::json!({
+            "success": true,
+            "pending_restart": true,
+            "kind": "instance",
+            "instance": {
+                "site_count": applied.site_count,
+                "sites": applied.sites,
+            },
+            "restored": {
+                "content_files": applied.content_files,
+                "data_files": applied.data_files,
+                "nav_files": applied.nav_files,
+                "local_users": applied.local_users_count,
+                "admin_usernames": applied.admin_usernames,
+                "admin_created": admin_created,
+                "shared_users": will_restore_users || (!admin_created && applied.local_users_count > 0),
+            },
+            "message": "整实例快照已恢复，请重启引擎后访问站点",
+        }))
+        .into_response();
     }
 
     let inspect_path = upload_path.clone();
@@ -640,6 +756,59 @@ pub(super) async fn handle_setup_import(
         "message": "站点配置与数据已恢复，请重启引擎后访问站点",
     }))
     .into_response()
+}
+
+/// 首次部署页上传归档后先预览（支持单站点包与整实例快照），列出站点与冲突提示。
+pub(super) async fn handle_setup_preview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    multipart: axum::extract::Multipart,
+) -> Response {
+    if state.config.setup_completed {
+        return setup_error(
+            StatusCode::CONFLICT,
+            "站点已经初始化完成，请登录管理后台在「备份」页预览与导入",
+        );
+    }
+    if !verify_setup_csrf(&headers) {
+        return setup_error(StatusCode::FORBIDDEN, "CSRF 校验失败，请刷新初始化页面后重试");
+    }
+    if state.setup_pending_restart.load(Ordering::Relaxed) {
+        return setup_error(StatusCode::CONFLICT, "初始化配置已保存，请重启引擎使配置生效");
+    }
+    let Some(config_path) = state.config.config_path.clone() else {
+        return setup_error(StatusCode::INTERNAL_SERVER_ERROR, "无法定位配置文件，预览失败");
+    };
+    let root = project_root(&state);
+    let upload_dir = root.join("data").join("backups").join("import-previews");
+    let upload = match super::admin::read_archive_multipart(
+        multipart,
+        &upload_dir,
+        "setup-preview",
+        4 * 1024 * 1024 * 1024,
+    )
+    .await
+    {
+        Ok(u) => u,
+        Err((status, msg)) => return setup_error(status, &msg),
+    };
+    let zip_path = upload.path.clone();
+    let options = crate::site_archive::SiteImportOptions {
+        target_id: upload.target_id.clone(),
+        target_domain: upload.target_domain.clone(),
+    };
+    let preview_root = root.clone();
+    let preview_cfg = config_path.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        crate::site_archive::preview_archive(&preview_root, &preview_cfg, &zip_path, &options, false)
+    })
+    .await;
+    drop(upload);
+    match res {
+        Ok(Ok(p)) => Json(serde_json::json!({ "success": true, "data": p })).into_response(),
+        Ok(Err(e)) => setup_error(StatusCode::BAD_REQUEST, &e.to_string()),
+        Err(e) => setup_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("预览失败: {e}")),
+    }
 }
 
 /// 初始化/首次导入完成后，通过页面按钮直接重启引擎（不要求已登录管理员）。

@@ -144,6 +144,10 @@ pub struct QuestCenter {
     pub today: String,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ShopProduct {
     pub id: i64,
@@ -161,6 +165,8 @@ pub struct ShopProduct {
     pub cover: String,
     pub sales: i64,
     pub sort: i64,
+    #[serde(default = "default_true")]
+    pub active: bool,
     pub aspect: String,
     pub stock: i64,
     pub per_limit: i64,
@@ -572,7 +578,8 @@ pub(super) async fn equipped_map(
 
 impl ForumStore {
     pub async fn economy_me(&self, forum_user_id: i64) -> Result<EconomyMe, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let iso = now_iso();
         sqlx::query(
             "INSERT OR IGNORE INTO forum_user_stats (user_id, exp, level, points, created_at, updated_at)
@@ -613,7 +620,8 @@ impl ForumStore {
     }
 
     pub async fn decorations(&self) -> Result<Vec<Decoration>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = sqlx::query(
             "SELECT id, name, description, type, cost, asset, rarity FROM forum_decorations ORDER BY id ASC",
         )
@@ -641,7 +649,8 @@ impl ForumStore {
         if item_id <= 0 {
             return Err(WriteError::BadRequest("item_id 必须为正整数".into()));
         }
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let item = sqlx::query("SELECT id, name, cost FROM forum_decorations WHERE id = ?")
             .bind(item_id)
             .fetch_optional(pool)
@@ -735,7 +744,8 @@ impl ForumStore {
         if !matches!(slot, "avatar_frame" | "head_accessory" | "name_card") {
             return Err(WriteError::BadRequest("不支持的装饰槽位".into()));
         }
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let item = sqlx::query("SELECT id, type FROM forum_decorations WHERE id = ?")
             .bind(item_id)
             .fetch_optional(pool)
@@ -802,7 +812,8 @@ impl ForumStore {
         auth_user_id: Option<&str>,
         today: &str,
     ) -> Result<DailyQuests, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let discussion_count: i64 = sqlx::query(
             "SELECT COUNT(*) AS n FROM forum_discussions WHERE user_id = ? AND is_deleted = 0",
         )
@@ -860,7 +871,8 @@ impl ForumStore {
         forum_user_id: i64,
         auth_user_id: Option<&str>,
     ) -> Result<QuestCenter, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let today = today_local();
         let daily = self.daily_progress(forum_user_id, auth_user_id, &today).await?;
         let me = self.economy_me(forum_user_id).await?;
@@ -932,7 +944,8 @@ impl ForumStore {
     ) -> Result<ClaimResult, WriteError> {
         let reward = Self::daily_reward(quest_key)
             .ok_or_else(|| WriteError::BadRequest("无效的任务类型".into()))?;
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let today = today_local();
         let daily = self.daily_progress(forum_user_id, auth_user_id, &today).await?;
         if !Self::daily_complete(quest_key, &daily) {
@@ -992,7 +1005,8 @@ impl ForumStore {
         forum_user_id: i64,
         quest_id: i64,
     ) -> Result<EconomyStats, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let today = today_local();
         let iso = now_iso();
         let mut tx = pool.begin().await?;
@@ -1069,6 +1083,7 @@ impl ForumStore {
             cover: r.try_get("cover").unwrap_or_default(),
             sales: r.try_get("sales").unwrap_or(0),
             sort: r.try_get("sort").unwrap_or(0),
+            active: r.try_get::<i64, _>("active").unwrap_or(1) != 0,
             aspect: {
                 let a: String = r.try_get("aspect").unwrap_or_default();
                 if a.is_empty() { "4:5".to_string() } else { a }
@@ -1088,7 +1103,8 @@ impl ForumStore {
         cat: Option<&str>,
         q: Option<&str>,
     ) -> Result<Vec<ShopProduct>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let mut sql = String::from(
             "SELECT p.id, p.name, p.cat, p.description, p.price, p.fmt, p.size, p.lic, p.author, p.icon,
                     p.features, p.spec, p.cover, p.sales, p.sort, p.active, p.aspect, p.stock, p.per_limit,
@@ -1124,7 +1140,8 @@ impl ForumStore {
         order_id: i64,
         include_file_link: bool,
     ) -> Result<Vec<ShopOrderItem>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = if include_file_link {
             sqlx::query(
                 "SELECT i.product_id, i.name_snapshot, i.price_snapshot, i.qty,
@@ -1198,7 +1215,8 @@ impl ForumStore {
         if items.is_empty() {
             return Err(WriteError::BadRequest("购物车为空".into()));
         }
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let pay_channel = if pay_channel == "wechat" { "wechat" } else { "alipay" };
         let contact = contact.trim().chars().take(128).collect::<String>();
         let buyer_note = buyer_note.trim().chars().take(500).collect::<String>();
@@ -1334,7 +1352,8 @@ impl ForumStore {
     }
 
     pub async fn my_shop_orders(&self, forum_user_id: i64) -> Result<Vec<ShopOrder>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = sqlx::query(
             "SELECT o.*, COALESCE(u.display_name, u.username, '') AS buyer
                FROM forum_shop_orders o
@@ -1358,7 +1377,8 @@ impl ForumStore {
         &self,
         status: Option<&str>,
     ) -> Result<Vec<ShopOrder>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let status = status.map(str::trim).unwrap_or("");
         let sql = if status.is_empty() {
             "SELECT o.*, COALESCE(u.display_name, u.username, '游客') AS buyer
@@ -1386,7 +1406,8 @@ impl ForumStore {
     }
 
     pub async fn order_by_no(&self, order_no: &str) -> Result<ShopOrder, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query(
             "SELECT o.*, COALESCE(u.display_name, u.username, '游客') AS buyer
                FROM forum_shop_orders o
@@ -1410,7 +1431,8 @@ impl ForumStore {
         actor_forum_id: Option<i64>,
         can_moderate: bool,
     ) -> Result<ShopOrder, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query("SELECT id, user_id, status FROM forum_shop_orders WHERE order_no = ?")
             .bind(order_no)
             .fetch_optional(pool)
@@ -1453,7 +1475,8 @@ impl ForumStore {
             ));
         }
         let note: String = note.chars().take(2000).collect();
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query("SELECT id, user_id FROM forum_shop_orders WHERE order_no = ?")
             .bind(order_no)
             .fetch_optional(pool)
@@ -1510,7 +1533,8 @@ impl ForumStore {
         if discussion_id <= 0 {
             return Err(WriteError::BadRequest("bad_discussion".into()));
         }
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let disc = sqlx::query(
             "SELECT id, user_id, is_deleted FROM forum_discussions WHERE id = ?",
         )
@@ -1632,7 +1656,8 @@ impl ForumStore {
         viewer_forum_id: Option<i64>,
         today: &str,
     ) -> Result<(HashMap<String, i64>, HashMap<String, i64>), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let mut data: HashMap<String, i64> = HashMap::new();
         let mut mine: HashMap<String, i64> = HashMap::new();
         let ids: Vec<i64> = ids.iter().copied().filter(|id| *id > 0).take(120).collect();
@@ -1677,7 +1702,8 @@ impl ForumStore {
         forum_user_id: i64,
         limit: i64,
     ) -> Result<Vec<LedgerEntry>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = sqlx::query(
             "SELECT l.id, l.type, l.amount, l.note, l.discussion_id, l.created_at,
                     COALESCE(d.title, '') AS discussion_title
@@ -1705,7 +1731,8 @@ impl ForumStore {
     }
 
     pub async fn shop_settings(&self) -> Result<HashMap<String, String>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = sqlx::query("SELECT key, value FROM forum_shop_settings")
             .fetch_all(pool)
             .await?;
@@ -2124,6 +2151,549 @@ pub async fn import_economy_json(
 
     tx.commit().await?;
     Ok(summary)
+}
+
+/* ---------------- 管理后台：任务 / 装扮 / 商品 / 设置 ---------------- */
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AdminQuest {
+    pub id: i64,
+    pub quest_type: String,
+    pub title: String,
+    pub description: String,
+    pub requirement: i64,
+    pub exp_reward: i64,
+    pub points_reward: i64,
+    pub active: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct QuestInput {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub quest_type: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub requirement: i64,
+    #[serde(default)]
+    pub exp_reward: i64,
+    #[serde(default)]
+    pub points_reward: i64,
+    #[serde(default = "default_true")]
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct DecorationInput {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    #[serde(default)]
+    pub cost: i64,
+    #[serde(default)]
+    pub asset: String,
+    #[serde(default)]
+    pub rarity: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AdminProduct {
+    #[serde(flatten)]
+    pub product: ShopProduct,
+    #[serde(default)]
+    pub file_link: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ShopProductInput {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub cat: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub price: f64,
+    #[serde(default)]
+    pub fmt: String,
+    #[serde(default)]
+    pub size: String,
+    #[serde(default)]
+    pub lic: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub features: Vec<String>,
+    #[serde(default)]
+    pub file_link: String,
+    #[serde(default)]
+    pub cover: String,
+    #[serde(default)]
+    pub sort: i64,
+    #[serde(default = "default_true")]
+    pub active: bool,
+    #[serde(default)]
+    pub spec: serde_json::Value,
+    #[serde(default)]
+    pub aspect: String,
+    #[serde(default)]
+    pub stock: i64,
+    #[serde(default)]
+    pub per_limit: i64,
+}
+
+fn clean_text(raw: &str, max_chars: usize) -> String {
+    raw.trim().chars().take(max_chars).collect()
+}
+
+impl ForumStore {
+    fn quest_from_row(row: &sqlx::sqlite::SqliteRow) -> AdminQuest {
+        AdminQuest {
+            id: row.try_get("id").unwrap_or(0),
+            quest_type: row.try_get("quest_type").unwrap_or_default(),
+            title: row.try_get("title").unwrap_or_default(),
+            description: row.try_get("description").unwrap_or_default(),
+            requirement: row.try_get("requirement").unwrap_or(1),
+            exp_reward: row.try_get("exp_reward").unwrap_or(0),
+            points_reward: row.try_get("points_reward").unwrap_or(0),
+            active: row.try_get::<i64, _>("active").unwrap_or(1) != 0,
+            created_at: row.try_get("created_at").unwrap_or_default(),
+            updated_at: row.try_get("updated_at").unwrap_or_default(),
+        }
+    }
+
+    pub async fn admin_quests(&self) -> Result<Vec<AdminQuest>, WriteError> {
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let rows = sqlx::query(
+            "SELECT id, quest_type, title, description, requirement, exp_reward, points_reward,
+                    active, created_at, updated_at
+               FROM forum_quests ORDER BY quest_type ASC, id ASC",
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows.iter().map(Self::quest_from_row).collect())
+    }
+
+    async fn admin_quest_by_id(&self, id: i64) -> Result<AdminQuest, WriteError> {
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let row = sqlx::query(
+            "SELECT id, quest_type, title, description, requirement, exp_reward, points_reward,
+                    active, created_at, updated_at
+               FROM forum_quests WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| WriteError::NotFound("任务不存在".into()))?;
+        Ok(Self::quest_from_row(&row))
+    }
+
+    pub async fn save_quest(&self, input: QuestInput) -> Result<AdminQuest, WriteError> {
+        let quest_type = clean_text(&input.quest_type, 32);
+        if !matches!(quest_type.as_str(), "post" | "register") {
+            return Err(WriteError::BadRequest(
+                "任务类型只支持 post（发帖任务）或 register（注册任务）".into(),
+            ));
+        }
+        let title = clean_text(&input.title, 120);
+        if title.is_empty() {
+            return Err(WriteError::BadRequest("任务标题不能为空".into()));
+        }
+        if input.requirement < 1 || input.requirement > 100000 {
+            return Err(WriteError::BadRequest("目标数量需要在 1 到 100000 之间".into()));
+        }
+        if input.exp_reward < 0 || input.exp_reward > 1000000
+            || input.points_reward < 0 || input.points_reward > 1000000
+        {
+            return Err(WriteError::BadRequest("奖励数值不合法".into()));
+        }
+        let description = clean_text(&input.description, 500);
+        let active = if input.active { 1_i64 } else { 0_i64 };
+        let now = now_iso();
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let id = if input.id > 0 {
+            let res = sqlx::query(
+                "UPDATE forum_quests
+                    SET quest_type = ?, title = ?, description = ?, requirement = ?,
+                        exp_reward = ?, points_reward = ?, active = ?, updated_at = ?
+                  WHERE id = ?",
+            )
+            .bind(&quest_type)
+            .bind(&title)
+            .bind(&description)
+            .bind(input.requirement)
+            .bind(input.exp_reward)
+            .bind(input.points_reward)
+            .bind(active)
+            .bind(&now)
+            .bind(input.id)
+            .execute(pool)
+            .await?;
+            if res.rows_affected() == 0 {
+                return Err(WriteError::NotFound("任务不存在".into()));
+            }
+            input.id
+        } else {
+            let res = sqlx::query(
+                "INSERT INTO forum_quests
+                 (quest_type, title, description, requirement, exp_reward, points_reward, active, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&quest_type)
+            .bind(&title)
+            .bind(&description)
+            .bind(input.requirement)
+            .bind(input.exp_reward)
+            .bind(input.points_reward)
+            .bind(active)
+            .bind(&now)
+            .bind(&now)
+            .execute(pool)
+            .await?;
+            res.last_insert_rowid()
+        };
+        self.admin_quest_by_id(id).await
+    }
+
+    pub async fn delete_quest(&self, id: i64) -> Result<(), WriteError> {
+        if id <= 0 {
+            return Err(WriteError::BadRequest("任务 ID 不合法".into()));
+        }
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let mut tx = pool.begin().await?;
+        let res = sqlx::query("DELETE FROM forum_quests WHERE id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        if res.rows_affected() == 0 {
+            return Err(WriteError::NotFound("任务不存在".into()));
+        }
+        sqlx::query("DELETE FROM forum_user_quests WHERE quest_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn admin_decorations(&self) -> Result<Vec<Decoration>, WriteError> {
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let rows = sqlx::query(
+            "SELECT id, name, description, type, cost, asset, rarity FROM forum_decorations ORDER BY id ASC",
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|r| Decoration {
+                id: r.try_get("id").unwrap_or(0),
+                name: r.try_get("name").unwrap_or_default(),
+                description: r.try_get("description").unwrap_or_default(),
+                kind: r.try_get("type").unwrap_or_default(),
+                cost: r.try_get("cost").unwrap_or(0),
+                asset: r.try_get("asset").unwrap_or_default(),
+                rarity: r.try_get("rarity").unwrap_or_default(),
+            })
+            .collect())
+    }
+
+    async fn admin_decoration_by_id(&self, id: i64) -> Result<Decoration, WriteError> {
+        let all = self.admin_decorations().await?;
+        all.into_iter()
+            .find(|d| d.id == id)
+            .ok_or_else(|| WriteError::NotFound("装扮不存在".into()))
+    }
+
+    pub async fn save_decoration(&self, input: DecorationInput) -> Result<Decoration, WriteError> {
+        let name = clean_text(&input.name, 80);
+        if name.is_empty() {
+            return Err(WriteError::BadRequest("装扮名称不能为空".into()));
+        }
+        let kind = clean_text(&input.kind, 32);
+        if !matches!(kind.as_str(), "avatar_frame" | "head_accessory" | "name_card") {
+            return Err(WriteError::BadRequest(
+                "装扮类型只支持 avatar_frame / head_accessory / name_card".into(),
+            ));
+        }
+        if input.cost < 0 || input.cost > 10_000_000 {
+            return Err(WriteError::BadRequest("价格不合法".into()));
+        }
+        let rarity_raw = clean_text(&input.rarity, 24);
+        let rarity = if rarity_raw.is_empty() { "common".to_string() } else { rarity_raw };
+        let description = clean_text(&input.description, 400);
+        let asset = clean_text(&input.asset, 600);
+        let now = now_iso();
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let id = if input.id > 0 {
+            let res = sqlx::query(
+                "UPDATE forum_decorations
+                    SET name = ?, description = ?, type = ?, cost = ?, asset = ?, rarity = ?, updated_at = ?
+                  WHERE id = ?",
+            )
+            .bind(&name)
+            .bind(&description)
+            .bind(&kind)
+            .bind(input.cost)
+            .bind(&asset)
+            .bind(&rarity)
+            .bind(&now)
+            .bind(input.id)
+            .execute(pool)
+            .await?;
+            if res.rows_affected() == 0 {
+                return Err(WriteError::NotFound("装扮不存在".into()));
+            }
+            input.id
+        } else {
+            let res = sqlx::query(
+                "INSERT INTO forum_decorations
+                 (name, description, type, cost, asset, rarity, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&name)
+            .bind(&description)
+            .bind(&kind)
+            .bind(input.cost)
+            .bind(&asset)
+            .bind(&rarity)
+            .bind(&now)
+            .bind(&now)
+            .execute(pool)
+            .await?;
+            res.last_insert_rowid()
+        };
+        self.admin_decoration_by_id(id).await
+    }
+
+    pub async fn delete_decoration(&self, id: i64) -> Result<(), WriteError> {
+        if id <= 0 {
+            return Err(WriteError::BadRequest("装扮 ID 不合法".into()));
+        }
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let mut tx = pool.begin().await?;
+        let res = sqlx::query("DELETE FROM forum_decorations WHERE id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        if res.rows_affected() == 0 {
+            return Err(WriteError::NotFound("装扮不存在".into()));
+        }
+        sqlx::query("DELETE FROM forum_user_decorations WHERE decoration_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM forum_user_equipped WHERE decoration_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM forum_tag_dress WHERE decoration_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn admin_shop_products(&self) -> Result<Vec<AdminProduct>, WriteError> {
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let rows = sqlx::query(
+            "SELECT p.id, p.name, p.cat, p.description, p.price, p.fmt, p.size, p.lic, p.author, p.icon,
+                    p.features, p.spec, p.cover, p.sales, p.sort, p.active, p.aspect, p.stock, p.per_limit,
+                    p.file_link,
+                    (SELECT COUNT(*) FROM forum_shop_reviews r WHERE r.product_id = p.id) AS rating_count,
+                    (SELECT COALESCE(AVG(r.rating), 0) FROM forum_shop_reviews r WHERE r.product_id = p.id) AS rating_avg
+               FROM forum_shop_products p
+              ORDER BY p.sort ASC, p.id ASC",
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|r| AdminProduct {
+                product: Self::product_from_row(r),
+                file_link: r.try_get("file_link").unwrap_or_default(),
+            })
+            .collect())
+    }
+
+    async fn admin_shop_product_by_id(&self, id: i64) -> Result<AdminProduct, WriteError> {
+        let all = self.admin_shop_products().await?;
+        all.into_iter()
+            .find(|p| p.product.id == id)
+            .ok_or_else(|| WriteError::NotFound("商品不存在".into()))
+    }
+
+    pub async fn save_shop_product(
+        &self,
+        input: ShopProductInput,
+    ) -> Result<AdminProduct, WriteError> {
+        let name = clean_text(&input.name, 120);
+        if name.is_empty() {
+            return Err(WriteError::BadRequest("商品名称不能为空".into()));
+        }
+        if !input.price.is_finite() || input.price < 0.0 || input.price > 10_000_000.0 {
+            return Err(WriteError::BadRequest("商品价格不合法".into()));
+        }
+        if input.stock < -1 || input.stock > 100_000_000 {
+            return Err(WriteError::BadRequest("库存需要是 -1（不限）或非负整数".into()));
+        }
+        if input.per_limit < 0 || input.per_limit > 1_000_000 {
+            return Err(WriteError::BadRequest("限购数量不合法".into()));
+        }
+        let features: Vec<String> = input
+            .features
+            .iter()
+            .map(|s| clean_text(s, 120))
+            .filter(|s| !s.is_empty())
+            .take(30)
+            .collect();
+        let features_json = serde_json::to_string(&features).unwrap_or_else(|_| "[]".to_string());
+        let spec_map: serde_json::Map<String, serde_json::Value> = match &input.spec {
+            serde_json::Value::Object(m) => m.clone(),
+            serde_json::Value::String(s) => serde_json::from_str(s).unwrap_or_default(),
+            _ => serde_json::Map::new(),
+        };
+        let spec_json = serde_json::to_string(&spec_map).unwrap_or_else(|_| "{}".to_string());
+        let aspect_raw = clean_text(&input.aspect, 16);
+        let aspect = if aspect_raw.is_empty() { "4:5".to_string() } else { aspect_raw };
+        let active = if input.active { 1_i64 } else { 0_i64 };
+        let now = now_iso();
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let id = if input.id > 0 {
+            let res = sqlx::query(
+                "UPDATE forum_shop_products SET
+                    name = ?, cat = ?, description = ?, price = ?, fmt = ?, size = ?, lic = ?, author = ?,
+                    icon = ?, features = ?, file_link = ?, cover = ?, sort = ?, active = ?, spec = ?,
+                    aspect = ?, stock = ?, per_limit = ?, updated_at = ?
+                  WHERE id = ?",
+            )
+            .bind(&name)
+            .bind(clean_text(&input.cat, 60))
+            .bind(clean_text(&input.description, 4000))
+            .bind(input.price)
+            .bind(clean_text(&input.fmt, 60))
+            .bind(clean_text(&input.size, 60))
+            .bind(clean_text(&input.lic, 120))
+            .bind(clean_text(&input.author, 120))
+            .bind(clean_text(&input.icon, 40))
+            .bind(&features_json)
+            .bind(clean_text(&input.file_link, 4000))
+            .bind(clean_text(&input.cover, 1000))
+            .bind(input.sort)
+            .bind(active)
+            .bind(&spec_json)
+            .bind(&aspect)
+            .bind(input.stock)
+            .bind(input.per_limit)
+            .bind(&now)
+            .bind(input.id)
+            .execute(pool)
+            .await?;
+            if res.rows_affected() == 0 {
+                return Err(WriteError::NotFound("商品不存在".into()));
+            }
+            input.id
+        } else {
+            let res = sqlx::query(
+                "INSERT INTO forum_shop_products
+                 (name, cat, description, price, fmt, size, lic, author, icon, features, file_link,
+                  cover, sales, sort, active, created_at, updated_at, spec, aspect, stock, per_limit)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&name)
+            .bind(clean_text(&input.cat, 60))
+            .bind(clean_text(&input.description, 4000))
+            .bind(input.price)
+            .bind(clean_text(&input.fmt, 60))
+            .bind(clean_text(&input.size, 60))
+            .bind(clean_text(&input.lic, 120))
+            .bind(clean_text(&input.author, 120))
+            .bind(clean_text(&input.icon, 40))
+            .bind(&features_json)
+            .bind(clean_text(&input.file_link, 4000))
+            .bind(clean_text(&input.cover, 1000))
+            .bind(input.sort)
+            .bind(active)
+            .bind(&now)
+            .bind(&now)
+            .bind(&spec_json)
+            .bind(&aspect)
+            .bind(input.stock)
+            .bind(input.per_limit)
+            .execute(pool)
+            .await?;
+            res.last_insert_rowid()
+        };
+        self.admin_shop_product_by_id(id).await
+    }
+
+    pub async fn delete_shop_product(&self, id: i64) -> Result<(), WriteError> {
+        if id <= 0 {
+            return Err(WriteError::BadRequest("商品 ID 不合法".into()));
+        }
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let mut tx = pool.begin().await?;
+        let res = sqlx::query("DELETE FROM forum_shop_products WHERE id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        if res.rows_affected() == 0 {
+            return Err(WriteError::NotFound("商品不存在".into()));
+        }
+        sqlx::query("DELETE FROM forum_shop_reviews WHERE product_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn save_shop_settings(
+        &self,
+        notice: &str,
+        pay_name: &str,
+    ) -> Result<HashMap<String, String>, WriteError> {
+        let notice = clean_text(notice, 2000);
+        let pay_name = clean_text(pay_name, 80);
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        for (key, value) in [
+            ("cathi_shop_notice", notice.as_str()),
+            ("cathi_shop_pay_name", pay_name.as_str()),
+        ] {
+            sqlx::query("INSERT OR REPLACE INTO forum_shop_settings (key, value) VALUES (?, ?)")
+                .bind(key)
+                .bind(value)
+                .execute(pool)
+                .await?;
+        }
+        self.shop_settings().await
+    }
 }
 
 #[cfg(test)]

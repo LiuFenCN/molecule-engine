@@ -551,7 +551,8 @@ pub async fn import_social_json(
     store: &ForumStore,
     root: &Value,
 ) -> Result<SocialImportSummary, WriteError> {
-    let pool = store.pool().await.map_err(|e| WriteError::Internal(e.to_string()))?;
+    let __pool = store.pool().await.map_err(|e| WriteError::Internal(e.to_string()))?;
+    let pool = &__pool;
     let mut summary = SocialImportSummary::default();
 
     for t in root.get("tutorials").and_then(|v| v.as_array()).into_iter().flatten() {
@@ -934,7 +935,8 @@ pub async fn identity_map(
 
 impl ForumStore {
     pub async fn badge_catalog(&self) -> Result<Vec<Badge>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = sqlx::query(
             "SELECT id, name, color, description, icon, kind FROM forum_badges ORDER BY sort ASC, id ASC",
         )
@@ -954,7 +956,8 @@ impl ForumStore {
     }
 
     pub async fn legacy_levels(&self) -> Result<Vec<LegacyLevel>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = sqlx::query("SELECT id, name, min_exp_required FROM forum_legacy_levels ORDER BY min_exp_required ASC, id ASC")
             .fetch_all(pool)
             .await?;
@@ -971,7 +974,8 @@ impl ForumStore {
     /* ---------------------------- 收藏 / 历史 / 合集 ---------------------------- */
 
     pub async fn toggle_bookmark(&self, user_id: i64, discussion_id: i64) -> Result<bool, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let exists: i64 = sqlx::query(
             "SELECT COUNT(*) AS n FROM forum_discussions WHERE id = ? AND is_deleted = 0",
         )
@@ -1018,7 +1022,8 @@ impl ForumStore {
         page: i64,
         page_size: i64,
     ) -> Result<(Vec<SavedDiscussion>, i64), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let total: i64 = sqlx::query(
             "SELECT COUNT(*) AS n FROM forum_bookmarks b
                JOIN forum_discussions d ON d.id = b.discussion_id
@@ -1051,7 +1056,8 @@ impl ForumStore {
     }
 
     pub async fn record_view(&self, user_id: i64, discussion_id: i64) -> Result<(), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let exists: i64 = sqlx::query(
             "SELECT COUNT(*) AS n FROM forum_discussions WHERE id = ? AND is_deleted = 0",
         )
@@ -1095,7 +1101,8 @@ impl ForumStore {
         user_id: i64,
         limit: i64,
     ) -> Result<Vec<SavedDiscussion>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = sqlx::query(
             "SELECT d.id AS discussion_id, d.title, d.slug, d.excerpt, d.comment_count, d.votes, d.created_at,
                     COALESCE(NULLIF(u.display_name, ''), u.username, '匿名同好') AS author_name,
@@ -1115,7 +1122,8 @@ impl ForumStore {
     }
 
     pub async fn clear_history(&self, user_id: i64) -> Result<(), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         sqlx::query("DELETE FROM forum_view_history WHERE user_id = ?")
             .bind(user_id)
             .execute(pool)
@@ -1134,7 +1142,8 @@ impl ForumStore {
         let title = validate_collection_title(title)?;
         let desc = validate_short_text(description, 200, "合集简介最多 200 字")?;
         let kind = validate_collection_kind(kind)?;
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let count: i64 = sqlx::query("SELECT COUNT(*) AS n FROM forum_collections WHERE user_id = ?")
             .bind(user_id)
             .fetch_one(pool)
@@ -1173,7 +1182,8 @@ impl ForumStore {
     ) -> Result<Collection, WriteError> {
         let title = validate_collection_title(title)?;
         let desc = validate_short_text(description, 200, "合集简介最多 200 字")?;
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         ensure_collection_owner(pool, user_id, collection_id).await?;
         sqlx::query(
             "UPDATE forum_collections SET title = ?, description = ?, is_public = ?, updated_at = ? WHERE id = ?",
@@ -1189,7 +1199,8 @@ impl ForumStore {
     }
 
     pub async fn delete_collection(&self, user_id: i64, collection_id: i64) -> Result<(), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         ensure_collection_owner(pool, user_id, collection_id).await?;
         let mut tx = pool.begin().await?;
         sqlx::query("DELETE FROM forum_collection_items WHERE collection_id = ?")
@@ -1209,7 +1220,8 @@ impl ForumStore {
         owner_id: i64,
         viewer_id: Option<i64>,
     ) -> Result<Vec<Collection>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let own = viewer_id == Some(owner_id);
         let sql = if own {
             "SELECT c.*, COALESCE(NULLIF(u.display_name, ''), u.username, '同好') AS owner_name,
@@ -1237,7 +1249,8 @@ impl ForumStore {
         viewer_id: Option<i64>,
         collection_id: i64,
     ) -> Result<Collection, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query(
             "SELECT c.*, COALESCE(NULLIF(u.display_name, ''), u.username, '同好') AS owner_name,
                     (SELECT COUNT(*) FROM forum_collection_items ci
@@ -1282,7 +1295,8 @@ impl ForumStore {
         collection_id: i64,
         with_items: bool,
     ) -> Result<Collection, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query(
             "SELECT c.*, COALESCE(NULLIF(u.display_name, ''), u.username, '同好') AS owner_name,
                     (SELECT COUNT(*) FROM forum_collection_items ci
@@ -1328,7 +1342,8 @@ impl ForumStore {
         discussion_id: i64,
         note: &str,
     ) -> Result<Collection, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         ensure_collection_owner(pool, user_id, collection_id).await?;
         let note = validate_short_text(note, 120, "条目备注最多 120 字")?;
         let exists: i64 = sqlx::query(
@@ -1388,7 +1403,8 @@ impl ForumStore {
         collection_id: i64,
         discussion_id: i64,
     ) -> Result<Collection, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         ensure_collection_owner(pool, user_id, collection_id).await?;
         sqlx::query("DELETE FROM forum_collection_items WHERE collection_id = ? AND discussion_id = ?")
             .bind(collection_id)
@@ -1413,7 +1429,8 @@ impl ForumStore {
         if follower_id == followee_id {
             return Err(WriteError::BadRequest("不能关注自己".into()));
         }
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let exists: i64 = sqlx::query("SELECT COUNT(*) AS n FROM forum_users WHERE id = ?")
             .bind(followee_id)
             .fetch_one(pool)
@@ -1472,7 +1489,8 @@ impl ForumStore {
     }
 
     pub async fn toggle_tag_follow(&self, user_id: i64, tag_id: i64) -> Result<(bool, i64), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let exists: i64 = sqlx::query("SELECT COUNT(*) AS n FROM forum_tags WHERE id = ?")
             .bind(tag_id)
             .fetch_one(pool)
@@ -1517,7 +1535,8 @@ impl ForumStore {
     }
 
     pub async fn user_followed_tag_ids(&self, user_id: i64) -> Result<Vec<i64>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = sqlx::query("SELECT tag_id FROM forum_tag_follows WHERE user_id = ? ORDER BY created_at DESC")
             .bind(user_id)
             .fetch_all(pool)
@@ -1527,7 +1546,8 @@ impl ForumStore {
 
     /// 最近加入的成员（对应原站 /api/shop/recent-users 的公开字段）。
     pub async fn recent_users(&self, limit: i64) -> Result<Vec<ForumUser>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let limit = limit.clamp(1, 30);
         let rows = sqlx::query(
             "SELECT u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name,
@@ -1564,7 +1584,8 @@ impl ForumStore {
         page: i64,
         page_size: i64,
     ) -> Result<(Vec<SavedDiscussion>, i64), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let total: i64 = sqlx::query(
             "SELECT COUNT(*) AS n FROM forum_discussion_votes v
                JOIN forum_discussions d ON d.id = v.discussion_id
@@ -1601,7 +1622,8 @@ impl ForumStore {
         viewer_id: Option<i64>,
         target_id: i64,
     ) -> Result<UserProfile, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query(
             "SELECT u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name,
                     u.avatar_url AS u_avatar_url, u.bio AS u_bio, u.points AS u_points,
@@ -1706,7 +1728,8 @@ impl ForumStore {
         target_id: i64,
         kind: &str,
     ) -> Result<Vec<ForumUser>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let sql = match kind {
             "followers" => {
                 "SELECT u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name,
@@ -1869,7 +1892,8 @@ impl ForumStore {
         cat: Option<&str>,
         q: Option<&str>,
     ) -> Result<Vec<Tutorial>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let has_user = user_id.is_some();
         let mut sql = String::from(
             "SELECT t.*, COALESCE(p.steps_done, '[]') AS steps_done, COALESCE(p.percent, 0) AS percent,
@@ -1900,7 +1924,8 @@ impl ForumStore {
     }
 
     pub async fn learn_tutorial(&self, user_id: Option<i64>, id: i64) -> Result<Tutorial, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query(
             "SELECT t.*,
                     CASE WHEN ? IS NULL THEN '[]' ELSE COALESCE(p.steps_done, '[]') END AS steps_done,
@@ -1929,7 +1954,8 @@ impl ForumStore {
         tutorial_id: i64,
         steps_done: &[i64],
     ) -> Result<LearnProgress, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query("SELECT steps FROM forum_learn_tutorials WHERE id = ? AND active = 1")
             .bind(tutorial_id)
             .fetch_optional(pool)
@@ -1985,7 +2011,8 @@ impl ForumStore {
         q: Option<&str>,
         sort: Option<&str>,
     ) -> Result<Vec<ReviewSubject>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let mut sql = String::from("SELECT * FROM forum_review_subjects WHERE 1=1");
         let mut binds: Vec<String> = Vec::new();
         if let Some(t) = review_type.map(str::trim).filter(|s| !s.is_empty()) {
@@ -2016,7 +2043,8 @@ impl ForumStore {
         viewer_id: Option<i64>,
         key: &str,
     ) -> Result<ReviewSubjectDetail, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = if let Ok(id) = key.trim().parse::<i64>() {
             sqlx::query("SELECT * FROM forum_review_subjects WHERE id = ?")
                 .bind(id)
@@ -2078,7 +2106,8 @@ impl ForumStore {
         if content.chars().count() > 2000 {
             return Err(WriteError::BadRequest("评价内容最多 2000 字".into()));
         }
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let subject_id: i64 = if let Ok(id) = subject_key.trim().parse::<i64>() {
             sqlx::query("SELECT id FROM forum_review_subjects WHERE id = ?")
                 .bind(id)
@@ -2169,7 +2198,8 @@ impl ForumStore {
         product_id: i64,
         viewer_id: Option<i64>,
     ) -> Result<ShopReviewSummary, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = sqlx::query(
             "SELECT r.*, COALESCE(oi.name_snapshot, '') AS product_name,
                     u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name,
@@ -2218,7 +2248,8 @@ impl ForumStore {
                 "评价内容最多 {MAX_SHOP_REVIEW_CHARS} 字"
             )));
         }
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let order = sqlx::query("SELECT id, order_no, user_id, status FROM forum_shop_orders WHERE id = ?")
             .bind(order_id)
             .fetch_optional(pool)
@@ -2324,7 +2355,8 @@ impl ForumStore {
                 "投票需要 2-{MAX_POLL_OPTIONS} 个选项"
             )));
         }
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let now = now_iso();
         let options_json = serde_json::to_string(&cleaned).unwrap_or_else(|_| "[]".to_string());
         let res = sqlx::query(
@@ -2350,7 +2382,8 @@ impl ForumStore {
     }
 
     pub async fn get_poll(&self, viewer_id: Option<i64>, poll_id: i64) -> Result<Poll, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query("SELECT * FROM forum_inline_polls WHERE id = ?")
             .bind(poll_id)
             .fetch_optional(pool)
@@ -2404,7 +2437,8 @@ impl ForumStore {
         poll_id: i64,
         option_idx: i64,
     ) -> Result<Poll, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query("SELECT options FROM forum_inline_polls WHERE id = ?")
             .bind(poll_id)
             .fetch_optional(pool)
@@ -2433,7 +2467,8 @@ impl ForumStore {
     /* ---------------------------- 自定义表情 ---------------------------- */
 
     pub async fn list_chat_emojis(&self, user_id: i64) -> Result<Vec<ChatEmoji>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = sqlx::query(
             "SELECT id, user_id, name, hash, ext, created_at FROM forum_chat_emojis
               WHERE user_id = ? ORDER BY id DESC",
@@ -2458,7 +2493,8 @@ impl ForumStore {
         if !matches!(ext, "png" | "jpg" | "gif" | "webp") {
             return Err(WriteError::BadRequest("只支持 PNG/JPG/GIF/WebP 表情".into()));
         }
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let existing = sqlx::query("SELECT * FROM forum_chat_emojis WHERE user_id = ? AND hash = ?")
             .bind(user_id)
             .bind(hash)
@@ -2511,7 +2547,8 @@ impl ForumStore {
         user_id: i64,
         emoji_id: i64,
     ) -> Result<Option<String>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query("SELECT hash, ext FROM forum_chat_emojis WHERE id = ? AND user_id = ?")
             .bind(emoji_id)
             .bind(user_id)
@@ -2559,7 +2596,8 @@ impl ForumStore {
         if post_id == parent_post_id {
             return Err(WriteError::BadRequest("不能回复自己".into()));
         }
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let ok: i64 = sqlx::query(
             "SELECT COUNT(*) AS n FROM forum_posts WHERE id = ? AND discussion_id = ? AND is_deleted = 0",
         )
@@ -2794,6 +2832,134 @@ pub fn validate_emoji_image(data: &[u8]) -> Result<(&'static str, String), &'sta
     hasher.update(data);
     let hash = hex::encode(hasher.finalize());
     Ok((ext, hash))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AdminSubjectRating {
+    pub id: i64,
+    pub subject_id: i64,
+    pub subject_title: String,
+    pub subject_type: String,
+    pub user_id: i64,
+    pub username: String,
+    pub display_name: String,
+    pub overall: i64,
+    pub scores: HashMap<String, i64>,
+    pub content: String,
+    pub region: String,
+    pub age_band: String,
+    pub gender: String,
+    pub created_at: String,
+}
+
+impl ForumStore {
+    pub async fn admin_shop_reviews(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<ShopReview>, WriteError> {
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let limit = limit.clamp(1, 1000);
+        let rows = sqlx::query(
+            "SELECT r.*, COALESCE(oi.name_snapshot, '') AS product_name,
+                    u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name,
+                    u.avatar_url AS u_avatar_url, u.bio AS u_bio, u.points AS u_points,
+                    u.level AS u_level, u.exp AS u_exp, u.catcoins AS u_catcoins, u.join_time AS u_join_time
+               FROM forum_shop_reviews r
+               LEFT JOIN forum_shop_order_items oi ON oi.order_id = r.order_id AND oi.product_id = r.product_id
+               LEFT JOIN forum_users u ON u.id = r.user_id
+              ORDER BY r.id DESC
+              LIMIT ?",
+        )
+        .bind(limit)
+        .fetch_all(pool)
+        .await?;
+        Ok(rows.iter().map(shop_review_row).collect())
+    }
+
+    pub async fn delete_shop_review(&self, id: i64) -> Result<(), WriteError> {
+        if id <= 0 {
+            return Err(WriteError::BadRequest("评价 ID 不合法".into()));
+        }
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let res = sqlx::query("DELETE FROM forum_shop_reviews WHERE id = ?")
+            .bind(id)
+            .execute(pool)
+            .await?;
+        if res.rows_affected() == 0 {
+            return Err(WriteError::NotFound("评价不存在".into()));
+        }
+        Ok(())
+    }
+
+    pub async fn admin_review_ratings(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<AdminSubjectRating>, WriteError> {
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let limit = limit.clamp(1, 1000);
+        let rows = sqlx::query(
+            "SELECT r.id, r.subject_id, COALESCE(s.title, '') AS subject_title,
+                    COALESCE(s.type, '') AS subject_type, r.user_id,
+                    COALESCE(u.username, '') AS username,
+                    COALESCE(NULLIF(u.display_name, ''), u.username, '') AS display_name,
+                    r.overall, r.scores, r.content, r.region, r.age_band, r.gender, r.created_at
+               FROM forum_review_ratings r
+               LEFT JOIN forum_review_subjects s ON s.id = r.subject_id
+               LEFT JOIN forum_users u ON u.id = r.user_id
+              ORDER BY r.id DESC
+              LIMIT ?",
+        )
+        .bind(limit)
+        .fetch_all(pool)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|row| {
+                let scores_raw: String = row.try_get("scores").unwrap_or_default();
+                let scores: HashMap<String, i64> =
+                    serde_json::from_str(&scores_raw).unwrap_or_default();
+                AdminSubjectRating {
+                    id: row.try_get("id").unwrap_or(0),
+                    subject_id: row.try_get("subject_id").unwrap_or(0),
+                    subject_title: row.try_get("subject_title").unwrap_or_default(),
+                    subject_type: row.try_get("subject_type").unwrap_or_default(),
+                    user_id: row.try_get("user_id").unwrap_or(0),
+                    username: row.try_get("username").unwrap_or_default(),
+                    display_name: row.try_get("display_name").unwrap_or_default(),
+                    overall: row.try_get("overall").unwrap_or(0),
+                    scores,
+                    content: row.try_get("content").unwrap_or_default(),
+                    region: row.try_get("region").unwrap_or_default(),
+                    age_band: row.try_get("age_band").unwrap_or_default(),
+                    gender: row.try_get("gender").unwrap_or_default(),
+                    created_at: row.try_get("created_at").unwrap_or_default(),
+                }
+            })
+            .collect())
+    }
+
+    pub async fn delete_review_rating(&self, id: i64) -> Result<(), WriteError> {
+        if id <= 0 {
+            return Err(WriteError::BadRequest("评分 ID 不合法".into()));
+        }
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let row = sqlx::query("SELECT subject_id FROM forum_review_ratings WHERE id = ?")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| WriteError::NotFound("评分不存在".into()))?;
+        let subject_id: i64 = row.try_get("subject_id").unwrap_or(0);
+        sqlx::query("DELETE FROM forum_review_ratings WHERE id = ?")
+            .bind(id)
+            .execute(pool)
+            .await?;
+        recompute_subject_score(pool, subject_id).await?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -259,4 +259,173 @@ impl BackupService {
         tracing::info!("Backup restored: {}", filename);
         Ok(())
     }
+
+    /* ---------------- 整实例快照（自动备份 / 保留策略） ---------------- */
+
+    pub fn instance_snapshots_dir(&self) -> PathBuf {
+        self.backup_dir.join("instance-snapshots")
+    }
+
+    pub fn list_instance_snapshots(&self) -> Result<Vec<BackupInfo>> {
+        let dir = self.instance_snapshots_dir();
+        let mut out = Vec::new();
+        if !dir.is_dir() {
+            return Ok(out);
+        }
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("zip") {
+                continue;
+            }
+            let metadata = fs::metadata(&path)?;
+            let filename = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            let created = metadata
+                .modified()
+                .ok()
+                .and_then(|t| {
+                    let dt: chrono::DateTime<Local> = t.into();
+                    Some(dt.format("%Y-%m-%d %H:%M:%S").to_string())
+                })
+                .unwrap_or_default();
+            out.push(BackupInfo {
+                filename,
+                size: metadata.len(),
+                created,
+            });
+        }
+        // 文件名带时间戳，按名字倒序即最新在前。
+        out.sort_by(|a, b| b.filename.cmp(&a.filename));
+        Ok(out)
+    }
+
+    pub fn instance_snapshot_path(&self, filename: &str) -> Option<PathBuf> {
+        if filename.is_empty() || !filename.ends_with(".zip") {
+            return None;
+        }
+        crate::fs_util::safe_child(&self.instance_snapshots_dir(), filename)
+    }
+
+    /// 距离上一次整实例快照是否已经达到备份间隔（没有任何快照时返回 true）。
+    pub fn instance_snapshot_due(&self, interval_secs: u64) -> bool {
+        let dir = self.instance_snapshots_dir();
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return true;
+        };
+        let mut newest: Option<std::time::SystemTime> = None;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("zip") {
+                continue;
+            }
+            if let Ok(meta) = fs::metadata(&path) {
+                if let Ok(modified) = meta.modified() {
+                    newest = Some(match newest {
+                        Some(prev) => prev.max(modified),
+                        None => modified,
+                    });
+                }
+            }
+        }
+        match newest {
+            None => true,
+            Some(modified) => modified
+                .elapsed()
+                .map(|elapsed| elapsed.as_secs() >= interval_secs)
+                .unwrap_or(true),
+        }
+    }
+
+    /// 生成一份整实例快照（包含全部站点、全局用户、内容与 SQLite 一致快照）。
+    pub async fn create_instance_snapshot(
+        &self,
+        config_path: &Path,
+        prefix: &str,
+    ) -> Result<(String, u64)> {
+        let dir = self.instance_snapshots_dir();
+        fs::create_dir_all(&dir)?;
+        let stamp = Local::now().format("%Y%m%d-%H%M%S");
+        let mut filename = format!("{prefix}-{stamp}.zip");
+        if dir.join(&filename).exists() {
+            filename = format!(
+                "{prefix}-{}-{}.zip",
+                stamp,
+                Local::now().timestamp_subsec_millis()
+            );
+        }
+        let output = dir.join(&filename);
+        let tmp = dir.join(format!(".task-{filename}"));
+        let result = crate::site_archive::export_instance(&self.project_root, config_path, &tmp)
+            .await
+            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+        if output.exists() {
+            let _ = fs::remove_file(&output);
+        }
+        fs::rename(&tmp, &output).or_else(|_| {
+            let _ = fs::copy(&tmp, &output);
+            let _ = fs::remove_file(&tmp);
+            Ok::<(), std::io::Error>(())
+        })?;
+        Ok((filename, result.size))
+    }
+
+    pub fn delete_instance_snapshot(&self, filename: &str) -> Result<()> {
+        let path = self
+            .instance_snapshot_path(filename)
+            .ok_or_else(|| anyhow::anyhow!("非法的快照文件名：{}", filename))?;
+        if !path.is_file() {
+            anyhow::bail!("快照不存在：{}", filename);
+        }
+        fs::remove_file(&path)?;
+        Ok(())
+    }
+
+    /// 按份数和天数清理整实例快照；最新一份始终保留。返回被删除的文件名。
+    pub fn prune_instance_snapshots(
+        &self,
+        retain_count: u32,
+        retain_days: u64,
+    ) -> Result<Vec<String>> {
+        let mut deleted = Vec::new();
+        let mut list = self.list_instance_snapshots()?;
+        if list.is_empty() {
+            return Ok(deleted);
+        }
+        if retain_days > 0 {
+            let max_age = std::time::Duration::from_secs(retain_days.saturating_mul(86400));
+            let dir = self.instance_snapshots_dir();
+            let mut remaining = Vec::new();
+            for info in list.into_iter() {
+                let path = dir.join(&info.filename);
+                let too_old = fs::metadata(&path)
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.elapsed().ok())
+                    .map(|age| age > max_age)
+                    .unwrap_or(false);
+                // 最新一份（remaining 为空）绝不按天数删掉。
+                if too_old && !remaining.is_empty() {
+                    if fs::remove_file(&path).is_ok() {
+                        deleted.push(info.filename);
+                    }
+                } else {
+                    remaining.push(info);
+                }
+            }
+            list = remaining;
+        }
+        if retain_count > 0 && list.len() > retain_count as usize {
+            let dir = self.instance_snapshots_dir();
+            for info in list.into_iter().skip(retain_count as usize) {
+                if fs::remove_file(dir.join(&info.filename)).is_ok() {
+                    deleted.push(info.filename);
+                }
+            }
+        }
+        Ok(deleted)
+    }
 }

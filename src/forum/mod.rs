@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::OnceCell;
+use tokio::sync::Mutex;
 
 pub mod economy;
 pub mod flarum;
@@ -343,14 +343,14 @@ pub struct SnapshotPost {
 
 pub struct ForumStore {
     db_path: PathBuf,
-    pool: OnceCell<SqlitePool>,
+    pool: Mutex<Option<SqlitePool>>,
 }
 
 impl ForumStore {
     pub fn new(site_data_dir: &Path) -> Self {
         Self {
             db_path: site_data_dir.join("forum.db"),
-            pool: OnceCell::new(),
+            pool: Mutex::new(None),
         }
     }
 
@@ -358,29 +358,40 @@ impl ForumStore {
         &self.db_path
     }
 
-    async fn pool(&self) -> crate::Result<&SqlitePool> {
-        self.pool
-            .get_or_try_init(|| async {
-                if let Some(parent) = self.db_path.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                let opts = SqliteConnectOptions::new()
-                    .filename(&self.db_path)
-                    .create_if_missing(true)
-                    .journal_mode(SqliteJournalMode::Wal)
-                    .busy_timeout(Duration::from_secs(5));
-                let pool = SqlitePoolOptions::new()
-                    .max_connections(4)
-                    .connect_with(opts)
-                    .await?;
-                init_schema(&pool).await?;
-                Ok(pool)
-            })
-            .await
+    async fn pool(&self) -> crate::Result<SqlitePool> {
+        let mut guard = self.pool.lock().await;
+        if let Some(pool) = guard.as_ref() {
+            return Ok(pool.clone());
+        }
+        if let Some(parent) = self.db_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let opts = SqliteConnectOptions::new()
+            .filename(&self.db_path)
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .busy_timeout(Duration::from_secs(5));
+        let pool = SqlitePoolOptions::new()
+            .max_connections(4)
+            .connect_with(opts)
+            .await?;
+        init_schema(&pool).await?;
+        *guard = Some(pool.clone());
+        Ok(pool)
+    }
+
+    /// 关闭当前连接池并释放 SQLite 文件句柄。
+    /// Windows 下覆盖或删除正在使用的 forum.db 前必须调用；之后再访问会按需重新打开数据库。
+    pub async fn close_db(&self) {
+        let pool = self.pool.lock().await.take();
+        if let Some(pool) = pool {
+            pool.close().await;
+        }
     }
 
     pub async fn stats(&self) -> crate::Result<ForumStats> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query(
             "SELECT
                (SELECT COUNT(*) FROM forum_discussions WHERE is_deleted = 0) AS discussions,
@@ -404,7 +415,8 @@ impl ForumStore {
     }
 
     pub async fn tags(&self) -> crate::Result<Vec<ForumTag>> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = sqlx::query(
             "SELECT id, name, slug, description, color, icon, parent_id, position, discussion_count
              FROM forum_tags ORDER BY position ASC, id ASC",
@@ -433,7 +445,8 @@ impl ForumStore {
     /// Flarum 返回的父标签 `discussionCount` 会重复累计子孙标签，直接相加会虚高；
     /// 这里以本地 `forum_discussion_tags` 为准，用递归 CTE 统计每个标签子树下去重后的主题数。
     pub async fn tag_tree(&self) -> crate::Result<Vec<ForumTag>> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let mut flat = self.tags().await?;
         let rows = sqlx::query(
             "WITH RECURSIVE tree(root_id, node_id) AS (
@@ -470,7 +483,8 @@ impl ForumStore {
 
     /// 常逛标签：按主题数排序的叶子标签。
     pub async fn popular_tags(&self, limit: i64) -> crate::Result<Vec<ForumTag>> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = sqlx::query(
             "WITH RECURSIVE tree(root_id, node_id) AS (
                  SELECT id, id FROM forum_tags
@@ -532,7 +546,8 @@ impl ForumStore {
         viewer_auth_id: Option<&str>,
         followed_by: Option<i64>,
     ) -> crate::Result<(Vec<DiscussionCard>, i64)> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let tag_ids = match tag_id {
             Some(id) => self.tag_descendants(id).await?,
             None => Vec::new(),
@@ -697,7 +712,8 @@ impl ForumStore {
         id: i64,
         viewer_auth_id: Option<&str>,
     ) -> crate::Result<Option<DiscussionDetail>> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let sql = "SELECT d.*, u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name,
                           u.avatar_url AS u_avatar_url, u.bio AS u_bio, u.points AS u_points,
                           u.level AS u_level, u.exp AS u_exp, u.catcoins AS u_catcoins,
@@ -824,7 +840,8 @@ impl ForumStore {
     }
 
     async fn tags_for_discussion(&self, discussion_id: i64) -> crate::Result<Vec<ForumTag>> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = sqlx::query(
             "SELECT t.id, t.name, t.slug, t.description, t.color, t.icon,
                     t.parent_id, t.position, t.discussion_count
@@ -886,7 +903,8 @@ impl ForumStore {
         bio: &str,
         avatar_url: &str,
     ) -> Result<(), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         sqlx::query(
             "UPDATE forum_users SET
                display_name = CASE WHEN ? <> '' THEN ? ELSE display_name END,
@@ -913,7 +931,8 @@ impl ForumStore {
         display_name: &str,
         avatar_url: &str,
     ) -> Result<ForumUser, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         if let Some(row) = sqlx::query(
             "SELECT id, username, display_name, avatar_url, bio, points, level, exp, catcoins, join_time
              FROM forum_users WHERE auth_user_id = ?",
@@ -1001,7 +1020,8 @@ impl ForumStore {
     }
 
     pub async fn forum_user_stats(&self, auth_user_id: &str) -> Result<ForumUserStats, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query(
             "SELECT
                (SELECT COUNT(*) FROM forum_discussions d
@@ -1023,7 +1043,8 @@ impl ForumStore {
     }
 
     pub async fn bump_views(&self, discussion_id: i64) -> Result<(), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         sqlx::query("UPDATE forum_discussions SET views = views + 1 WHERE id = ? AND is_deleted = 0")
             .bind(discussion_id)
             .execute(pool)
@@ -1038,7 +1059,8 @@ impl ForumStore {
         content: &str,
         tag_ids: &[i64],
     ) -> Result<i64, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let title = validate_title(title)?;
         let content = validate_content(content)?;
         let tags = validate_leaf_tags(pool, tag_ids).await?;
@@ -1189,7 +1211,8 @@ impl ForumStore {
         can_bypass_lock: bool,
         parent_post_id: Option<i64>,
     ) -> Result<(i64, i64), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query(
             "SELECT is_locked, is_deleted, title, user_id FROM forum_discussions WHERE id = ?",
         )
@@ -1304,7 +1327,8 @@ impl ForumStore {
         can_moderate: bool,
         content: &str,
     ) -> Result<i64, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let content = validate_content(content)?;
         let row = sqlx::query(
             "SELECT p.user_id, p.is_first, p.discussion_id, d.is_deleted, d.is_locked
@@ -1361,7 +1385,8 @@ impl ForumStore {
         title: Option<&str>,
         tag_ids: Option<&[i64]>,
     ) -> Result<(), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query(
             "SELECT user_id, is_deleted, is_locked FROM forum_discussions WHERE id = ?",
         )
@@ -1421,7 +1446,8 @@ impl ForumStore {
         actor_user_id: i64,
         can_moderate: bool,
     ) -> Result<i64, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query(
             "SELECT p.user_id, p.is_first, p.discussion_id, d.is_deleted, d.is_locked
              FROM forum_posts p JOIN forum_discussions d ON d.id = p.discussion_id
@@ -1463,7 +1489,8 @@ impl ForumStore {
         actor_user_id: i64,
         can_moderate: bool,
     ) -> Result<(), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query("SELECT user_id, is_deleted FROM forum_discussions WHERE id = ?")
             .bind(discussion_id)
             .fetch_optional(pool)
@@ -1498,7 +1525,8 @@ impl ForumStore {
         is_locked: Option<bool>,
         has_best_answer: Option<bool>,
     ) -> Result<(), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let row = sqlx::query(
             "SELECT is_sticky, is_locked, has_best_answer FROM forum_discussions
              WHERE id = ? AND is_deleted = 0",
@@ -1532,7 +1560,8 @@ impl ForumStore {
         discussion_id: i64,
         auth_user_id: &str,
     ) -> Result<(bool, i64), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let mut tx = pool.begin().await?;
         let row = sqlx::query("SELECT is_deleted FROM forum_discussions WHERE id = ?")
             .bind(discussion_id)
@@ -1596,7 +1625,8 @@ impl ForumStore {
         post_id: i64,
         auth_user_id: &str,
     ) -> Result<(bool, i64), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let mut tx = pool.begin().await?;
         let row = sqlx::query(
             "SELECT p.is_deleted, d.is_deleted AS d_deleted
@@ -1665,7 +1695,8 @@ impl ForumStore {
         auth_user_id: &str,
         limit: i64,
     ) -> Result<(Vec<ForumNotification>, i64), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rid: Option<i64> = sqlx::query("SELECT id FROM forum_users WHERE auth_user_id = ? LIMIT 1")
             .bind(auth_user_id)
             .fetch_optional(pool)
@@ -1721,7 +1752,8 @@ impl ForumStore {
         auth_user_id: &str,
         notification_id: i64,
     ) -> Result<(), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rid: Option<i64> = sqlx::query("SELECT id FROM forum_users WHERE auth_user_id = ? LIMIT 1")
             .bind(auth_user_id)
             .fetch_optional(pool)
@@ -1744,7 +1776,8 @@ impl ForumStore {
     }
 
     pub async fn mark_all_notifications_read(&self, auth_user_id: &str) -> Result<(), WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         sqlx::query(
             "UPDATE forum_notifications SET is_read = 1
              WHERE user_id = (SELECT id FROM forum_users WHERE auth_user_id = ? LIMIT 1)",
@@ -1779,7 +1812,8 @@ impl ForumStore {
         if detail.chars().count() > 500 {
             return Err(WriteError::BadRequest("补充说明最多 500 字".into()));
         }
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let exists = if target_type == "discussion" {
             sqlx::query("SELECT 1 FROM forum_discussions WHERE id = ? AND is_deleted = 0")
                 .bind(target_id)
@@ -1831,7 +1865,8 @@ impl ForumStore {
     }
 
     pub async fn reports(&self, limit: i64) -> Result<Vec<ForumReport>, WriteError> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let rows = sqlx::query(
             "SELECT r.id, r.target_type, r.target_id, r.reason, r.detail, r.status, r.created_at,
                     CASE WHEN r.target_type = 'discussion' THEN r.target_id
@@ -1889,7 +1924,8 @@ impl ForumStore {
         if action != "resolved" && action != "dismissed" {
             return Err(WriteError::BadRequest("处理动作不正确".into()));
         }
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let mut tx = pool.begin().await?;
         let row = sqlx::query(
             "SELECT target_type, target_id, status FROM forum_reports WHERE id = ?",
@@ -1987,7 +2023,8 @@ impl ForumStore {
         if flarum_id <= 0 || auth_user_id.trim().is_empty() {
             return Err(WriteError::BadRequest("作者 id 或账号无效".to_string()));
         }
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let mut tx = pool.begin().await?;
 
         let existing: Option<(i64, Option<String>)> = sqlx::query_as(
@@ -2130,7 +2167,8 @@ impl ForumStore {
 
     /// 用一轮导入的完整快照替换当前站点的论坛库（单事务）。
     pub async fn replace_snapshot(&self, snapshot: &ForumSnapshot) -> crate::Result<()> {
-        let pool = self.pool().await?;
+        let __pool = self.pool().await?;
+        let pool = &__pool;
         let mut tx = pool.begin().await?;
         // 刷新公开快照不应丢掉已经认领的账号绑定，替换用户表后恢复同 id 的绑定。
         let claimed: Vec<(i64, String)> = sqlx::query_as(
@@ -2837,6 +2875,14 @@ impl ForumStores {
     pub fn get(&self, site_id: &str) -> Arc<ForumStore> {
         self.stores.get(site_id).cloned().unwrap_or_else(|| self.fallback.clone())
     }
+
+    /// 关闭全部站点论坛数据库连接池（用于整实例恢复前释放文件句柄）。
+    pub async fn close_all(&self) {
+        for store in self.stores.values() {
+            store.close_db().await;
+        }
+        self.fallback.close_db().await;
+    }
 }
 
 #[cfg(test)]
@@ -2886,7 +2932,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let store = ForumStore::new(&dir);
-        let pool = store.pool().await.unwrap();
+        let __pool = store.pool().await.unwrap();
+        let pool = &__pool;
         sqlx::query("INSERT INTO forum_tags (id, name, slug, parent_id, position) VALUES (99, '分类', 'cat', NULL, 1)")
             .execute(pool)
             .await
@@ -2966,7 +3013,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let store = ForumStore::new(&dir);
-        let pool = store.pool().await.unwrap();
+        let __pool = store.pool().await.unwrap();
+        let pool = &__pool;
         sqlx::query("INSERT INTO forum_tags (id, name, slug, parent_id, position) VALUES (99, '分类', 'cat', NULL, 1)")
             .execute(pool)
             .await
@@ -3095,7 +3143,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let store = ForumStore::new(&dir);
-        let pool = store.pool().await.unwrap();
+        let __pool = store.pool().await.unwrap();
+        let pool = &__pool;
         sqlx::query("INSERT INTO forum_tags (id, name, slug, parent_id, position) VALUES (99, '分类', 'cat', NULL, 1)")
             .execute(pool).await.unwrap();
         sqlx::query("INSERT INTO forum_tags (id, name, slug, parent_id, position) VALUES (100, '测试版块', 'test', 99, 1)")

@@ -804,6 +804,14 @@ pub struct SchedulerConfig {
     #[serde(default = "default_backup_interval_hours")]
     pub backup_interval_hours: u64,
 
+    /// 自动/手动整实例快照保留份数（按最新优先保留；0 表示不限制份数）
+    #[serde(default = "default_backup_retention_count")]
+    pub backup_retention_count: u32,
+
+    /// 整实例快照最长保留天数（0 表示不限制天数；最新一份始终保留）
+    #[serde(default = "default_backup_retention_days")]
+    pub backup_retention_days: u64,
+
     #[serde(default = "default_cache_cleanup_interval_hours")]
     pub cache_cleanup_interval_hours: u64,
 
@@ -817,6 +825,14 @@ fn default_scheduler_enabled() -> bool {
 
 fn default_backup_interval_hours() -> u64 {
     24
+}
+
+fn default_backup_retention_count() -> u32 {
+    7
+}
+
+fn default_backup_retention_days() -> u64 {
+    30
 }
 
 fn default_cache_cleanup_interval_hours() -> u64 {

@@ -443,6 +443,7 @@ const NAV = [
   { id: 'tags', label: '标签', path: 'M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z M7 7h.01' },
   { id: 'users', label: '用户', path: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M23 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75' },
   { id: 'stats', label: '统计', path: 'M18 20V10 M12 20V4 M6 20v-6' },
+  { id: 'forum', label: '论坛运营', path: 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22V12h6v10' },
   { id: 'backup', label: '备份', path: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3' },
   { id: 'settings', label: '设置', path: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z' },
   { id: 'changelog', label: '更新日志', path: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z' },
@@ -2018,6 +2019,14 @@ function BackupPage() {
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState('');
   const [importResult, setImportResult] = useState<any>(null);
+  const [preview, setPreview] = useState<any>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [previewError, setPreviewError] = useState('');
+  const [allowReplace, setAllowReplace] = useState(false);
+  const [exportingInstance, setExportingInstance] = useState(false);
+  const [snapshots, setSnapshots] = useState<any[]>([]);
+  const [snapshotConfig, setSnapshotConfig] = useState<any>(null);
+  const [creatingSnapshot, setCreatingSnapshot] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [restartStatus, setRestartStatus] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -2026,6 +2035,49 @@ function BackupPage() {
     api('/admin/backup/list/')
       .then(d => { setBackups(d.backups || []); setLoading(false); })
       .catch(() => setLoading(false));
+  };
+
+  const loadSnapshots = () => {
+    api('/admin/instance-snapshots/list/')
+      .then(d => {
+        if (!d?.success) return;
+        setSnapshots(Array.isArray(d.snapshots) ? d.snapshots : []);
+        setSnapshotConfig(d.config || null);
+      })
+      .catch(() => {});
+  };
+
+  const createSnapshotNow = async () => {
+    if (creatingSnapshot) return;
+    setCreatingSnapshot(true);
+    try {
+      const res = await api('/admin/instance-snapshots/create/', { method: 'POST' });
+      if (res?.success) {
+        const removed = res.data?.deleted?.length || 0;
+        toast.success(`整实例快照已创建${removed ? `，按保留策略清理了 ${removed} 份旧快照` : ''}`);
+        loadSnapshots();
+      } else {
+        toast.error(res?.error || '创建快照失败');
+      }
+    } catch {
+      toast.error('创建快照失败，请重试');
+    } finally {
+      setCreatingSnapshot(false);
+    }
+  };
+
+  const deleteSnapshot = async (filename: string) => {
+    if (!confirm(`确定删除快照 ${filename} 吗？`)) return;
+    const res = await api('/admin/instance-snapshots/delete/', {
+      method: 'POST',
+      body: JSON.stringify({ filename }),
+    });
+    if (res?.success) {
+      toast.success('快照已删除');
+      loadSnapshots();
+    } else {
+      toast.error(res?.error || '删除失败');
+    }
   };
 
   const loadSites = () => {
@@ -2066,6 +2118,7 @@ function BackupPage() {
 
   useEffect(() => {
     load();
+    loadSnapshots();
     checkStatus();
     loadSites();
     return () => {
@@ -2132,6 +2185,41 @@ function BackupPage() {
     }
   };
 
+  const downloadInstanceExport = async () => {
+    if (exportingInstance) return;
+    setExportingInstance(true);
+    try {
+      const res = await fetch('/admin/instance/export/', { credentials: 'include', cache: 'no-store' });
+      if (!res.ok) {
+        let msg = '导出整实例快照失败';
+        try {
+          const d = await res.json();
+          if (d?.error) msg = d.error;
+        } catch {}
+        toast.error(msg);
+        return;
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get('content-disposition') || '';
+      const matched = cd.match(/filename="([^"]+)"/);
+      const filename = matched ? matched[1] : 'molecule-instance.zip';
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      const siteCount = res.headers.get('x-instance-export-sites');
+      toast.success(siteCount ? `整实例快照已导出（${siteCount} 个站点）` : '整实例快照已导出');
+    } catch {
+      toast.error('导出整实例快照失败，请检查网络后重试');
+    } finally {
+      setExportingInstance(false);
+    }
+  };
+
   const restartEngine = async () => {
     if (restarting) return;
     if (!confirm('确定重启分子引擎吗？重启期间所有站点会短暂不可访问。')) return;
@@ -2186,45 +2274,106 @@ function BackupPage() {
     }
   };
 
+  const archiveHeaders = (): Record<string, string> => {
+    const headers: Record<string, string> = { 'X-CSRF-Token': getCookie('csrf_token') || '' };
+    const sid = localStorage.getItem('admin_site_id');
+    if (sid) headers['X-Site-Id'] = sid;
+    return headers;
+  };
+
+  const requestPreview = async (
+    file: File | null,
+    idValue: string,
+    domainValue: string,
+    allow: boolean,
+  ) => {
+    if (!file) {
+      setPreview(null);
+      setPreviewError('');
+      return;
+    }
+    if (!/\.zip$/i.test(file.name)) {
+      setPreviewError('归档需要是 .zip 文件。');
+      setPreview(null);
+      return;
+    }
+    setPreviewing(true);
+    setPreviewError('');
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+    if (idValue.trim()) fd.append('target_id', idValue.trim());
+    if (domainValue.trim()) fd.append('target_domain', domainValue.trim());
+    fd.append('allow_replace', allow ? 'true' : 'false');
+    try {
+      const res = await fetch('/admin/site/preview/', {
+        method: 'POST',
+        credentials: 'include',
+        headers: archiveHeaders(),
+        body: fd,
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d.success === false) {
+        setPreviewError(d.error || '无法解析这个归档包');
+        setPreview(null);
+      } else {
+        setPreview(d.data);
+      }
+    } catch {
+      setPreviewError('无法连接服务器，预览失败');
+      setPreview(null);
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
   const importSite = async () => {
     if (importing) return;
     if (!importFile) {
-      setImportError('请先选择要导入的站点数据包（.zip）。');
+      setImportError('请先选择要导入的数据包（.zip）。');
       return;
     }
-    if (!/\.zip$/i.test(importFile.name)) {
-      setImportError('站点数据包需要是 .zip 文件。');
+    if (!preview) {
+      setImportError('请先完成归档预览，确认冲突已解决后再导入。');
+      return;
+    }
+    if (!preview.can_import) {
+      setImportError('预览中仍有阻止导入的冲突，请先按提示调整。');
       return;
     }
     setImportError('');
     setImportResult(null);
     setImporting(true);
+    const kind = preview.kind === 'instance' ? 'instance' : 'site';
     const fd = new FormData();
     fd.append('file', importFile, importFile.name);
-    if (importId.trim()) fd.append('target_id', importId.trim());
-    if (importDomain.trim()) fd.append('target_domain', importDomain.trim());
-    const headers: Record<string, string> = { 'X-CSRF-Token': getCookie('csrf_token') || '' };
-    const sid = localStorage.getItem('admin_site_id');
-    if (sid) headers['X-Site-Id'] = sid;
+    if (kind === 'instance') {
+      fd.append('allow_replace', allowReplace ? 'true' : 'false');
+    } else {
+      if (importId.trim()) fd.append('target_id', importId.trim());
+      if (importDomain.trim()) fd.append('target_domain', importDomain.trim());
+    }
     try {
-      const res = await fetch('/admin/site/import/', {
+      const res = await fetch(kind === 'instance' ? '/admin/instance/import/' : '/admin/site/import/', {
         method: 'POST',
         credentials: 'include',
-        headers,
+        headers: archiveHeaders(),
         body: fd,
       });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok || d.ok === false) {
-        setImportError(d.error || '导入失败，请检查站点数据包');
+      const ok = d.success === true || d.ok === true;
+      if (!res.ok || !ok) {
+        setImportError(d.error || '导入失败，请检查数据包');
         return;
       }
-      setImportResult(d);
+      setImportResult({ kind, ...d });
       setImportFile(null);
+      setPreview(null);
       setImportId('');
       setImportDomain('');
+      setAllowReplace(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
-      toast.success('站点数据包已导入');
-      if (confirm('站点已导入，需要重启引擎后生效。现在立即重启吗？')) {
+      toast.success(kind === 'instance' ? '整实例快照已恢复' : '站点数据包已导入');
+      if (confirm('导入已完成，需要重启引擎后生效。现在立即重启吗？')) {
         restartEngine();
       }
     } catch {
@@ -2277,10 +2426,22 @@ function BackupPage() {
       )}
 
       <DCard className="p-5">
+        <DSectionHeader title="整实例快照（多站点 + 全局用户）" />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs leading-relaxed max-w-3xl" style={{ color: T.textSecondary }}>
+            把当前实例的全部站点配置、站点内容、运行数据（SQLite 一致快照）、全局管理员账号与导航站数据一次打包。适合整机迁移或在全新部署页面一键恢复；也可以在当前实例明确确认后覆盖恢复（导入前自动备份，失败自动回滚）。
+          </p>
+          <DButton onClick={downloadInstanceExport} disabled={exportingInstance}>
+            {exportingInstance ? '正在打包整实例…' : '导出整实例快照'}
+          </DButton>
+        </div>
+      </DCard>
+
+      <DCard className="p-5">
         <DSectionHeader title="站点数据包（可迁移 / 可恢复）" />
         <div className="grid gap-4 md:grid-cols-2">
           <div className="rounded-lg p-4" style={{ background: T.input, border: `1px solid ${T.border}` }}>
-            <div className="text-sm font-medium mb-1" style={{ color: T.text }}>导出站点</div>
+            <div className="text-sm font-medium mb-1" style={{ color: T.text }}>导出单个站点</div>
             <p className="text-xs leading-relaxed mb-3" style={{ color: T.textSecondary }}>
               把站点内容、运行数据（SQLite 自动生成一致快照）和站点配置打成 zip，可用于新实例恢复或迁移到其他引擎实例。
             </p>
@@ -2309,45 +2470,158 @@ function BackupPage() {
           </div>
 
           <div className="rounded-lg p-4" style={{ background: T.input, border: `1px solid ${T.border}` }}>
-            <div className="text-sm font-medium mb-1" style={{ color: T.text }}>导入站点</div>
+            <div className="text-sm font-medium mb-1" style={{ color: T.text }}>导入归档（先预览，再恢复）</div>
             <p className="text-xs leading-relaxed mb-3" style={{ color: T.textSecondary }}>
-              上传之前导出的站点 zip，会在当前实例追加一个站点，重启引擎后生效。首次部署恢复请在 <code>/setup</code> 页面直接导入。
+              支持单站点包和整实例快照。选择文件后会先解析并列出站点与冲突；单站点包会追加为独立站点，整实例快照需要勾选覆盖当前实例。导入失败会自动回滚。
             </p>
             <div className="space-y-2">
               <input
                 ref={fileInputRef}
                 type="file"
                 accept=".zip,application/zip"
-                onChange={(e) => { setImportFile(e.target.files?.[0] || null); setImportError(''); setImportResult(null); }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0] || null;
+                  setImportFile(f);
+                  setImportError('');
+                  setImportResult(null);
+                  setPreview(null);
+                  setAllowReplace(false);
+                  if (f) requestPreview(f, importId, importDomain, false);
+                }}
                 className="block w-full text-xs"
                 style={{ color: T.textSecondary }}
               />
-              <div className="grid gap-2 sm:grid-cols-2">
-                <DInput
-                  placeholder="站点 ID（可选，冲突时填新的）"
-                  value={importId}
-                  onChange={(e) => setImportId(e.target.value)}
-                />
-                <DInput
-                  placeholder="域名（可选，如 blog.example.com）"
-                  value={importDomain}
-                  onChange={(e) => setImportDomain(e.target.value)}
-                />
-              </div>
-              {importError && (
-                <p className="text-xs" style={{ color: T.red }}>{importError}</p>
+              {previewing && (
+                <div className="flex items-center gap-2 text-xs" style={{ color: T.textSecondary }}>
+                  <span className="h-3 w-3 animate-spin rounded-full" style={{ border: `2px solid ${T.border}`, borderTopColor: T.red }} />
+                  正在解析归档并检查冲突…
+                </div>
               )}
+              {previewError && <p className="text-xs" style={{ color: T.red }}>{previewError}</p>}
+              {!previewing && preview?.kind === 'site' && (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <DInput
+                    placeholder="站点 ID（可选，冲突时填新的）"
+                    value={importId}
+                    onChange={(e) => setImportId(e.target.value)}
+                    onBlur={() => requestPreview(importFile, importId, importDomain, allowReplace)}
+                  />
+                  <DInput
+                    placeholder="域名（可选，如 blog.example.com）"
+                    value={importDomain}
+                    onChange={(e) => setImportDomain(e.target.value)}
+                    onBlur={() => requestPreview(importFile, importId, importDomain, allowReplace)}
+                  />
+                </div>
+              )}
+              {!previewing && preview?.kind === 'instance' && (
+                <label className="flex items-start gap-2 text-xs cursor-pointer" style={{ color: T.textSecondary }}>
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={allowReplace}
+                    onChange={(e) => {
+                      const v = e.target.checked;
+                      setAllowReplace(v);
+                      requestPreview(importFile, importId, importDomain, v);
+                    }}
+                  />
+                  <span>覆盖当前实例（整实例恢复会替换现有全部站点、内容、数据与配置；当前站点数量：{preview.existing_sites?.length || 0}）</span>
+                </label>
+              )}
+              {preview && (
+                <div className="rounded-lg p-3 space-y-2" style={{ background: T.card, border: `1px solid ${T.border}` }}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium" style={{ color: T.text }}>
+                      {preview.kind === 'instance' ? '整实例快照' : '单站点包'} · {preview.sites?.length || 0} 个站点 · 用户 {preview.shared_users_count || 0}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => requestPreview(importFile, importId, importDomain, allowReplace)}
+                      className="text-[11px] px-2 py-1 rounded"
+                      style={{ background: T.input, color: T.textSecondary }}
+                    >
+                      重新预览
+                    </button>
+                  </div>
+                  <div className="text-[11px] space-y-0.5" style={{ color: T.textSecondary }}>
+                    {(preview.sites || []).map((s: any) => (
+                      <div key={s.id}>· {s.title || s.id}（{s.id} · {s.template} · {s.domain || '任意域名'} · 内容目录 {s.content_dir}）</div>
+                    ))}
+                  </div>
+                  {(preview.conflicts || []).length > 0 && (
+                    <div className="space-y-1">
+                      {(preview.conflicts || []).map((c: any, idx: number) => (
+                        <div key={idx} className="text-[11px] flex items-start gap-1.5" style={{ color: c.severity === 'error' ? T.red : T.yellow }}>
+                          <span>{c.severity === 'error' ? '✕' : '!'}</span>
+                          <span>{c.message}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="text-[11px]" style={{ color: preview.can_import ? T.green : T.red }}>
+                    {preview.can_import ? '预览通过：可以导入' : '存在阻止导入的冲突，请按上方提示处理'}
+                  </div>
+                </div>
+              )}
+              {importError && <p className="text-xs" style={{ color: T.red }}>{importError}</p>}
               {importResult && (
                 <p className="text-xs" style={{ color: T.green }}>
-                  已导入站点「{importResult.site?.title || importResult.site?.id}」（内容 {Number(importResult.restored?.content_files || 0)} 个 / 数据 {Number(importResult.restored?.data_files || 0)} 个），重启后生效。
+                  {importResult.kind === 'instance'
+                    ? `已恢复整实例快照：${importResult.data?.site_count || 0} 个站点，内容 ${Number(importResult.data?.content_files || 0)} 个 / 数据 ${Number(importResult.data?.data_files || 0)} 个 / 用户 ${Number(importResult.data?.local_users_count || 0)} 个，重启后生效。`
+                    : `已导入站点「${importResult.site?.title || importResult.site?.id}」（内容 ${Number(importResult.restored?.content_files || 0)} 个 / 数据 ${Number(importResult.restored?.data_files || 0)} 个），重启后生效。`}
                 </p>
               )}
-              <DButton variant="secondary" onClick={importSite} disabled={importing || !importFile}>
-                {importing ? '正在导入并恢复…' : '导入站点数据包'}
+              <DButton variant="secondary" onClick={importSite} disabled={importing || !importFile || !preview?.can_import || previewing}>
+                {importing ? '正在导入并恢复…' : preview?.kind === 'instance' ? '恢复整实例快照' : '导入站点数据包'}
               </DButton>
+              {importResult?.needs_restart && (
+                <DButton variant="secondary" onClick={restartEngine} disabled={restarting}>
+                  {restarting ? '重启中…' : '立即重启引擎'}
+                </DButton>
+              )}
             </div>
           </div>
         </div>
+      </DCard>
+
+      <DSectionHeader
+        title="自动整实例快照"
+        extra={
+          <span className="text-xs" style={{ color: T.textMuted }}>
+            {snapshotConfig
+              ? `${snapshotConfig.enabled ? `每 ${snapshotConfig.backup_interval_hours} 小时自动备份` : '自动备份已关闭'} · 保留 ${snapshotConfig.backup_retention_count || '不限'} 份${snapshotConfig.backup_retention_days ? ` / ${snapshotConfig.backup_retention_days} 天` : ''}`
+              : '加载中…'}
+          </span>
+        }
+      />
+      <DCard className="overflow-hidden">
+        <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-2" style={{ borderBottom: snapshots.length ? `1px solid ${T.border}` : 'none' }}>
+          <p className="text-xs" style={{ color: T.textSecondary }}>
+            自动快照保存在 data/backups/instance-snapshots，包含全部站点、全局用户与数据库一致快照；调度与保留份数可在「设置 → 定时任务」里修改。
+          </p>
+          <DButton size="sm" onClick={createSnapshotNow} disabled={creatingSnapshot}>
+            {creatingSnapshot ? '正在创建…' : '立即创建快照'}
+          </DButton>
+        </div>
+        {snapshots.length === 0 ? (
+          <div className="px-5 py-6 text-center text-xs" style={{ color: T.textMuted }}>暂无自动/手动快照</div>
+        ) : snapshots.map((snap: any, i: number) => (
+          <div
+            key={snap.filename}
+            className="flex items-center justify-between gap-3 px-5 py-3"
+            style={{ borderTop: i > 0 ? `1px solid ${T.border}` : 'none' }}
+          >
+            <div className="min-w-0">
+              <div className="text-sm truncate" style={{ color: T.text }}>{snap.filename}</div>
+              <div className="text-xs mt-0.5" style={{ color: T.textMuted }}>{snap.created || ''} · {fmtSize(snap.size || 0)}</div>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <DButton size="sm" onClick={() => window.open(`/admin/instance-snapshots/download/?name=${encodeURIComponent(snap.filename)}`, '_blank')}>下载</DButton>
+              <DButton variant="danger" size="sm" onClick={() => deleteSnapshot(snap.filename)}>删除</DButton>
+            </div>
+          </div>
+        ))}
       </DCard>
 
       <DSectionHeader
@@ -2466,6 +2740,8 @@ function SettingsPage() {
     'cdn.provider': 'CDN 服务商',
     'scheduler.enabled': '启用定时任务',
     'scheduler.backup_interval_hours': '备份间隔(小时)',
+    'scheduler.backup_retention_count': '快照保留份数(0 不限)',
+    'scheduler.backup_retention_days': '快照保留天数(0 不限)',
     'scheduler.cache_cleanup_interval_hours': '缓存清理间隔(小时)',
     'scheduler.stats_archive_days': '统计归档天数',
     'theme.active': '当前主题',
@@ -2778,6 +3054,635 @@ function ChangelogPage() {
   );
 }
 
+function ForumOpsPage() {
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<'orders' | 'quests' | 'products' | 'decorations' | 'reviews' | 'settings'>('orders');
+  const [reviewTab, setReviewTab] = useState<'shop' | 'subject'>('shop');
+  const [busy, setBusy] = useState('');
+  const [shipDraft, setShipDraft] = useState<{ order_no: string; note: string } | null>(null);
+
+  const [questForm, setQuestForm] = useState<any>(null);
+  const [decorForm, setDecorForm] = useState<any>(null);
+  const [productForm, setProductForm] = useState<any>(null);
+  const [settingsForm, setSettingsForm] = useState<{ notice: string; pay_name: string } | null>(null);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    api('/admin/forum/overview/')
+      .then((res) => {
+        if (res?.success) {
+          setData(res.data);
+          const s = res.data?.settings || {};
+          setSettingsForm({ notice: s.notice || '', pay_name: s.pay_name || '' });
+        } else {
+          toast.error(res?.error || '加载论坛数据失败');
+        }
+        setLoading(false);
+      })
+      .catch(() => {
+        setLoading(false);
+        toast.error('加载论坛数据失败');
+      });
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const post = async (path: string, body: any, okMsg?: string) => {
+    setBusy(path);
+    try {
+      const res = await api(path, { method: 'POST', body: JSON.stringify(body) });
+      if (res?.success) {
+        if (okMsg) toast.success(okMsg);
+        load();
+        return res.data;
+      }
+      toast.error(res?.error || res?.message || '操作失败');
+      return null;
+    } catch {
+      toast.error('操作失败，请重试');
+      return null;
+    } finally {
+      setBusy('');
+    }
+  };
+
+  if (loading && !data) {
+    return (
+      <div className="p-8 flex items-center justify-center" style={{ color: T.textSecondary }}>
+        <div className="h-6 w-6 animate-spin rounded-full mr-3" style={{ border: `2px solid ${T.border}`, borderTopColor: T.red }} />
+        正在加载论坛运营数据…
+      </div>
+    );
+  }
+
+  if (!data?.is_forum) {
+    return (
+      <div className="p-6 space-y-4">
+        <div>
+          <h1 className="text-xl font-semibold" style={{ color: T.text }}>论坛运营</h1>
+          <p className="text-sm mt-1" style={{ color: T.textSecondary }}>当前管理站点：{data?.site_title || '未知'}（{data?.template || '未知模板'}）</p>
+        </div>
+        <DCard className="p-8 text-center">
+          <div className="text-3xl mb-3">🗂</div>
+          <div className="text-base font-medium mb-1" style={{ color: T.text }}>当前站点不是论坛站点</div>
+          <p className="text-sm" style={{ color: T.textSecondary }}>在左侧「管理站点」切换到论坛站点（模板为 forum）后，这里会显示订单发货、任务、商品、装扮和评价管理。</p>
+        </DCard>
+      </div>
+    );
+  }
+
+  const orders: any[] = data.orders || [];
+  const quests: any[] = data.quests || [];
+  const products: any[] = data.products || [];
+  const decorations: any[] = data.decorations || [];
+  const shopReviews: any[] = data.shop_reviews || [];
+  const ratings: any[] = data.ratings || [];
+
+  const tabs = [
+    { id: 'orders', label: '订单发货', count: orders.filter(o => o.status === 'paid').length },
+    { id: 'quests', label: '任务配置', count: quests.length },
+    { id: 'products', label: '商城商品', count: products.length },
+    { id: 'decorations', label: '装扮管理', count: decorations.length },
+    { id: 'reviews', label: '评价管理', count: shopReviews.length + ratings.length },
+    { id: 'settings', label: '商城设置', count: null },
+  ] as const;
+
+  const statusMeta: Record<string, { label: string; color: string; bg: string }> = {
+    pending: { label: '待付款', color: T.yellow, bg: T.yellowBg },
+    paid: { label: '待发货', color: T.blue, bg: T.blueBg },
+    shipped: { label: '已发货', color: T.green, bg: T.greenBg },
+    cancelled: { label: '已取消', color: T.textMuted, bg: T.input },
+  };
+
+  const questTypeLabel: Record<string, string> = { post: '发帖任务', register: '注册任务' };
+  const decorTypeLabel: Record<string, string> = { avatar_frame: '头像框', head_accessory: '头饰', name_card: '名片' };
+  const inputStyle: React.CSSProperties = { background: T.input, border: `1px solid ${T.border}`, color: T.text };
+  const labelCls = 'block text-xs mb-1';
+  const fieldLabelStyle: React.CSSProperties = { color: T.textSecondary };
+
+  const Field = ({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) => (
+    <label className="block">
+      <span className={labelCls} style={fieldLabelStyle}>{label}</span>
+      {children}
+      {hint && <span className="block text-[11px] mt-1" style={{ color: T.textMuted }}>{hint}</span>}
+    </label>
+  );
+
+  const openQuestForm = (q?: any) => setQuestForm(q ? {
+    id: q.id, quest_type: q.quest_type, title: q.title, description: q.description,
+    requirement: String(q.requirement), exp_reward: String(q.exp_reward),
+    points_reward: String(q.points_reward), active: !!q.active,
+  } : {
+    id: 0, quest_type: 'post', title: '', description: '', requirement: '1',
+    exp_reward: '10', points_reward: '0', active: true,
+  });
+
+  const submitQuest = async () => {
+    if (!questForm) return;
+    const payload = {
+      ...questForm,
+      requirement: Number(questForm.requirement) || 0,
+      exp_reward: Number(questForm.exp_reward) || 0,
+      points_reward: Number(questForm.points_reward) || 0,
+    };
+    const ok = await post('/admin/forum/quest/save/', payload, questForm.id ? '任务已更新' : '任务已创建');
+    if (ok) setQuestForm(null);
+  };
+
+  const openDecorForm = (d?: any) => setDecorForm(d ? {
+    id: d.id, name: d.name, description: d.description, type: d.type,
+    cost: String(d.cost), asset: d.asset || '', rarity: d.rarity || 'common',
+  } : {
+    id: 0, name: '', description: '', type: 'avatar_frame', cost: '100', asset: '', rarity: 'common',
+  });
+
+  const submitDecor = async () => {
+    if (!decorForm) return;
+    const payload = { ...decorForm, cost: Number(decorForm.cost) || 0 };
+    const ok = await post('/admin/forum/decoration/save/', payload, decorForm.id ? '装扮已更新' : '装扮已创建');
+    if (ok) setDecorForm(null);
+  };
+
+  const openProductForm = (p?: any) => setProductForm(p ? {
+    id: p.id, name: p.name, cat: p.cat || '', description: p.description || '', price: String(p.price ?? 0),
+    fmt: p.fmt || '', size: p.size || '', lic: p.lic || '', author: p.author || '', icon: p.icon || '',
+    featuresText: Array.isArray(p.features) ? p.features.join('\n') : '',
+    file_link: p.file_link || '', cover: p.cover || '', sort: String(p.sort ?? 0), active: p.active !== false,
+    specText: JSON.stringify(p.spec || {}, null, 2), aspect: p.aspect || '4:5',
+    stock: String(p.stock ?? -1), per_limit: String(p.per_limit ?? 0),
+  } : {
+    id: 0, name: '', cat: '', description: '', price: '0', fmt: '', size: '', lic: '', author: '', icon: '',
+    featuresText: '', file_link: '', cover: '', sort: '0', active: true, specText: '{}', aspect: '4:5',
+    stock: '-1', per_limit: '0',
+  });
+
+  const submitProduct = async () => {
+    if (!productForm) return;
+    let spec: any = {};
+    try {
+      spec = productForm.specText.trim() ? JSON.parse(productForm.specText) : {};
+      if (spec === null || Array.isArray(spec) || typeof spec !== 'object') throw new Error('spec');
+    } catch {
+      toast.error('规格 JSON 格式不正确，需要是对象，例如 {"分辨率":"1920x1080"}');
+      return;
+    }
+    const payload = {
+      id: productForm.id,
+      name: productForm.name,
+      cat: productForm.cat,
+      description: productForm.description,
+      price: Number(productForm.price) || 0,
+      fmt: productForm.fmt,
+      size: productForm.size,
+      lic: productForm.lic,
+      author: productForm.author,
+      icon: productForm.icon,
+      features: productForm.featuresText.split('\n').map((s: string) => s.trim()).filter(Boolean),
+      file_link: productForm.file_link,
+      cover: productForm.cover,
+      sort: Number(productForm.sort) || 0,
+      active: !!productForm.active,
+      spec,
+      aspect: productForm.aspect,
+      stock: Number(productForm.stock),
+      per_limit: Number(productForm.per_limit) || 0,
+    };
+    if (!Number.isFinite(payload.stock)) payload.stock = -1;
+    const ok = await post('/admin/forum/product/save/', payload, productForm.id ? '商品已更新' : '商品已创建');
+    if (ok) setProductForm(null);
+  };
+
+  const toggleProductActive = async (p: any) => {
+    const payload = {
+      ...p,
+      active: !p.active,
+      features: p.features || [],
+      spec: p.spec || {},
+    };
+    await post('/admin/forum/product/save/', payload, p.active ? '商品已下架' : '商品已上架');
+  };
+
+  const submitShip = async () => {
+    if (!shipDraft || !shipDraft.note.trim()) {
+      toast.error('请填写发货内容（网盘链接 / 提取码等）');
+      return;
+    }
+    const ok = await post('/admin/forum/order/ship/', { order_no: shipDraft.order_no, ship_note: shipDraft.note }, '订单已发货');
+    if (ok) setShipDraft(null);
+  };
+
+  const saveSettings = async () => {
+    if (!settingsForm) return;
+    await post('/admin/forum/settings/save/', settingsForm, '商城设置已保存');
+  };
+
+  return (
+    <div className="p-6 space-y-5">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold" style={{ color: T.text }}>论坛运营</h1>
+          <p className="text-sm mt-1" style={{ color: T.textSecondary }}>站点：{data.site_title || data.site_id} · 订单发货、任务、商品、装扮与评价集中管理</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <a href="/" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-lg text-sm transition-colors" style={{ background: T.input, color: T.textSecondary }}>打开论坛 ↗</a>
+          <button onClick={load} disabled={loading} className="px-3 py-2 rounded-lg text-sm transition-colors" style={{ background: T.input, color: T.text }}>
+            {loading ? '刷新中…' : '刷新'}
+          </button>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {tabs.map(t => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id as any)}
+            className="px-3.5 py-2 rounded-lg text-sm flex items-center gap-2 transition-colors"
+            style={{ background: tab === t.id ? T.redBg : T.input, color: tab === t.id ? T.red : T.textSecondary, fontWeight: tab === t.id ? 600 : 400 }}
+          >
+            {t.label}
+            {t.count !== null && <span className="text-[11px] px-1.5 py-0.5 rounded" style={{ background: tab === t.id ? T.red : T.border, color: tab === t.id ? '#fff' : T.textSecondary }}>{t.count}</span>}
+          </button>
+        ))}
+      </div>
+
+      {/* ===== 订单发货 ===== */}
+      {tab === 'orders' && (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {(['pending', 'paid', 'shipped', 'cancelled'] as const).map(st => (
+              <DCard key={st} className="p-4">
+                <div className="text-xs" style={{ color: T.textSecondary }}>{statusMeta[st].label}</div>
+                <div className="text-2xl font-semibold mt-1" style={{ color: statusMeta[st].color }}>{orders.filter(o => o.status === st).length}</div>
+              </DCard>
+            ))}
+          </div>
+          {orders.length === 0 ? (
+            <DCard className="p-8 text-center" style={{ color: T.textSecondary }}>暂无订单</DCard>
+          ) : orders.map((o: any) => {
+            const meta = statusMeta[o.status] || { label: o.status, color: T.textSecondary, bg: T.input };
+            return (
+              <DCard key={o.order_no} className="p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-mono font-medium" style={{ color: T.text }}>{o.order_no}</span>
+                    <span className="text-[11px] px-2 py-0.5 rounded-full" style={{ background: meta.bg, color: meta.color }}>{meta.label}</span>
+                    <span className="text-xs" style={{ color: T.textSecondary }}>买家：{o.buyer}{o.contact ? ` · 联系方式：${o.contact}` : ''}</span>
+                  </div>
+                  <div className="text-sm font-medium" style={{ color: T.text }}>¥{Number(o.total || 0).toFixed(2)}</div>
+                </div>
+                <div className="text-xs space-y-1" style={{ color: T.textSecondary }}>
+                  {(o.items || []).map((it: any, idx: number) => (
+                    <div key={idx}>· {it.name_snapshot} × {it.qty}（¥{Number(it.price_snapshot || 0).toFixed(2)}）{it.file_link ? ` · 自动发货链接：${it.file_link}` : ''}</div>
+                  ))}
+                  <div>下单时间：{o.created_at || '-'}{o.paid_at ? ` · 付款：${o.paid_at}` : ''}{o.shipped_at ? ` · 发货：${o.shipped_at}` : ''}</div>
+                  {o.buyer_note && <div>买家留言：{o.buyer_note}</div>}
+                  {o.ship_note && <div style={{ color: T.green }}>已发货内容：{o.ship_note}</div>}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {o.status === 'pending' && (
+                    <button onClick={() => post('/admin/forum/order/mark-paid/', { order_no: o.order_no }, '已标记为已付款')} disabled={!!busy} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: T.blueBg, color: T.blue }}>标记已付款</button>
+                  )}
+                  {(o.status === 'paid' || o.status === 'pending') && (
+                    <button onClick={() => setShipDraft({ order_no: o.order_no, note: o.ship_note || '' })} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: T.greenBg, color: T.green }}>填写发货内容</button>
+                  )}
+                  {(o.status === 'shipped' || o.status === 'paid') && (
+                    <button onClick={() => setShipDraft({ order_no: o.order_no, note: o.ship_note || '' })} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: T.input, color: T.textSecondary }}>修改发货内容</button>
+                  )}
+                </div>
+                {shipDraft?.order_no === o.order_no && (
+                  <div className="rounded-xl p-3 space-y-2" style={{ background: T.input }}>
+                    <DTextarea rows={3} value={shipDraft?.note || ''} onChange={e => setShipDraft(prev => (prev ? { ...prev, note: e.target.value } : prev))} placeholder="网盘链接 / 提取码 / 发货说明（会通知买家，最多 2000 字）" />
+                    <div className="flex gap-2">
+                      <button onClick={submitShip} disabled={busy === '/admin/forum/order/ship/'} className="px-3 py-1.5 rounded-lg text-xs font-medium" style={{ background: T.green, color: '#fff' }}>确认发货并通知买家</button>
+                      <button onClick={() => setShipDraft(null)} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: T.card, color: T.textSecondary }}>取消</button>
+                    </div>
+                  </div>
+                )}
+              </DCard>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ===== 任务配置 ===== */}
+      {tab === 'quests' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs" style={{ color: T.textSecondary }}>任务来自旧站导入或在此手动维护；修改后立即影响任务中心进度与奖励。</p>
+            <button onClick={() => openQuestForm()} className="px-3 py-2 rounded-lg text-sm font-medium" style={{ background: T.red, color: '#fff' }}>+ 新建任务</button>
+          </div>
+          {questForm && (
+            <DCard className="p-4 space-y-3">
+              <div className="text-sm font-medium" style={{ color: T.text }}>{questForm.id ? `编辑任务 #${questForm.id}` : '新建任务'}</div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <Field label="任务类型">
+                  <select value={questForm.quest_type} onChange={e => setQuestForm({ ...questForm, quest_type: e.target.value })} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle}>
+                    <option value="post">发帖任务（post）</option>
+                    <option value="register">注册任务（register）</option>
+                  </select>
+                </Field>
+                <Field label="标题">
+                  <DInput value={questForm.title} onChange={e => setQuestForm({ ...questForm, title: e.target.value })} placeholder="例如：完成首次发帖" />
+                </Field>
+                <Field label="目标数量" hint="发帖任务达到该发帖数即完成">
+                  <DInput type="number" min={1} value={questForm.requirement} onChange={e => setQuestForm({ ...questForm, requirement: e.target.value })} />
+                </Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="经验奖励">
+                    <DInput type="number" min={0} value={questForm.exp_reward} onChange={e => setQuestForm({ ...questForm, exp_reward: e.target.value })} />
+                  </Field>
+                  <Field label="猫猫币奖励">
+                    <DInput type="number" min={0} value={questForm.points_reward} onChange={e => setQuestForm({ ...questForm, points_reward: e.target.value })} />
+                  </Field>
+                </div>
+              </div>
+              <Field label="说明">
+                <DTextarea rows={2} value={questForm.description} onChange={e => setQuestForm({ ...questForm, description: e.target.value })} placeholder="展示在任务中心的说明文字" />
+              </Field>
+              <label className="flex items-center gap-2 text-sm" style={{ color: T.text }}>
+                <input type="checkbox" checked={!!questForm.active} onChange={e => setQuestForm({ ...questForm, active: e.target.checked })} />
+                启用任务
+              </label>
+              <div className="flex gap-2">
+                <button onClick={submitQuest} disabled={busy === '/admin/forum/quest/save/'} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: T.red, color: '#fff' }}>保存任务</button>
+                <button onClick={() => setQuestForm(null)} className="px-4 py-2 rounded-lg text-sm" style={{ background: T.input, color: T.textSecondary }}>取消</button>
+              </div>
+            </DCard>
+          )}
+          {quests.length === 0 ? (
+            <DCard className="p-8 text-center" style={{ color: T.textSecondary }}>暂无任务，点击「新建任务」添加，或导入旧站数据。</DCard>
+          ) : (
+            <DCard className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr style={{ color: T.textSecondary, borderBottom: `1px solid ${T.border}` }}>
+                    <th className="text-left font-normal px-4 py-3">类型</th>
+                    <th className="text-left font-normal px-4 py-3">标题 / 说明</th>
+                    <th className="text-right font-normal px-4 py-3">目标</th>
+                    <th className="text-right font-normal px-4 py-3">经验</th>
+                    <th className="text-right font-normal px-4 py-3">猫猫币</th>
+                    <th className="text-center font-normal px-4 py-3">状态</th>
+                    <th className="text-right font-normal px-4 py-3">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {quests.map((q: any) => (
+                    <tr key={q.id} style={{ borderBottom: `1px solid ${T.border}` }}>
+                      <td className="px-4 py-3" style={{ color: T.textSecondary }}>{questTypeLabel[q.quest_type] || q.quest_type}</td>
+                      <td className="px-4 py-3">
+                        <div style={{ color: T.text }}>{q.title}</div>
+                        {q.description && <div className="text-xs mt-0.5" style={{ color: T.textMuted }}>{q.description}</div>}
+                      </td>
+                      <td className="px-4 py-3 text-right" style={{ color: T.textSecondary }}>{q.requirement}</td>
+                      <td className="px-4 py-3 text-right" style={{ color: T.textSecondary }}>+{q.exp_reward}</td>
+                      <td className="px-4 py-3 text-right" style={{ color: T.textSecondary }}>+{q.points_reward}</td>
+                      <td className="px-4 py-3 text-center">
+                        <span className="text-[11px] px-2 py-0.5 rounded-full" style={{ background: q.active ? T.greenBg : T.input, color: q.active ? T.green : T.textMuted }}>{q.active ? '启用' : '停用'}</span>
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <button onClick={() => openQuestForm(q)} className="text-xs px-2 py-1 rounded mr-1" style={{ background: T.input, color: T.text }}>编辑</button>
+                        <button onClick={() => { if (confirm(`确定删除任务「${q.title}」吗？用户的该任务进度也会一并删除。`)) post('/admin/forum/quest/delete/', { id: q.id }, '任务已删除'); }} className="text-xs px-2 py-1 rounded" style={{ background: T.redBg, color: T.red }}>删除</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </DCard>
+          )}
+        </div>
+      )}
+
+      {/* ===== 商城商品 ===== */}
+      {tab === 'products' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs" style={{ color: T.textSecondary }}>支持上架/下架、库存、限购、规格与交付链接管理；删除商品会同时移除该商品下的评价。</p>
+            <button onClick={() => openProductForm()} className="px-3 py-2 rounded-lg text-sm font-medium" style={{ background: T.red, color: '#fff' }}>+ 新建商品</button>
+          </div>
+          {productForm && (
+            <DCard className="p-4 space-y-3">
+              <div className="text-sm font-medium" style={{ color: T.text }}>{productForm.id ? `编辑商品 #${productForm.id}` : '新建商品'}</div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <Field label="商品名称"><DInput value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} placeholder="必填" /></Field>
+                <Field label="分类"><DInput value={productForm.cat} onChange={e => setProductForm({ ...productForm, cat: e.target.value })} placeholder="例如：壁纸 / 模型 / 字体" /></Field>
+                <Field label="价格（元）"><DInput type="number" min={0} step="0.01" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} /></Field>
+                <Field label="库存" hint="-1 表示不限库存"><DInput type="number" min={-1} value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} /></Field>
+                <Field label="每人限购" hint="0 表示不限购"><DInput type="number" min={0} value={productForm.per_limit} onChange={e => setProductForm({ ...productForm, per_limit: e.target.value })} /></Field>
+                <Field label="排序" hint="数值越小越靠前"><DInput type="number" value={productForm.sort} onChange={e => setProductForm({ ...productForm, sort: e.target.value })} /></Field>
+                <Field label="作者"><DInput value={productForm.author} onChange={e => setProductForm({ ...productForm, author: e.target.value })} /></Field>
+                <Field label="格式"><DInput value={productForm.fmt} onChange={e => setProductForm({ ...productForm, fmt: e.target.value })} placeholder="ZIP / PSD …" /></Field>
+                <Field label="体积"><DInput value={productForm.size} onChange={e => setProductForm({ ...productForm, size: e.target.value })} placeholder="120MB" /></Field>
+                <Field label="授权"><DInput value={productForm.lic} onChange={e => setProductForm({ ...productForm, lic: e.target.value })} /></Field>
+                <Field label="图标 / Emoji"><DInput value={productForm.icon} onChange={e => setProductForm({ ...productForm, icon: e.target.value })} placeholder="🎨" /></Field>
+                <Field label="封面图 URL"><DInput value={productForm.cover} onChange={e => setProductForm({ ...productForm, cover: e.target.value })} placeholder="/forum-assets/... 或 https://..." /></Field>
+                <Field label="展示比例"><DInput value={productForm.aspect} onChange={e => setProductForm({ ...productForm, aspect: e.target.value })} placeholder="4:5" /></Field>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <Field label="商品描述"><DTextarea rows={2} value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} /></Field>
+                <Field label="卖点特点（每行一条）"><DTextarea rows={2} value={productForm.featuresText} onChange={e => setProductForm({ ...productForm, featuresText: e.target.value })} placeholder={'高清原图\n可商用'} /></Field>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <Field label="自动发货链接" hint="下单付款后自动展示给买家；人工发货可在订单里填写">
+                  <DTextarea rows={2} value={productForm.file_link} onChange={e => setProductForm({ ...productForm, file_link: e.target.value })} placeholder="网盘链接 / 提取码" />
+                </Field>
+                <Field label="规格 JSON（对象）">
+                  <DTextarea rows={2} value={productForm.specText} onChange={e => setProductForm({ ...productForm, specText: e.target.value })} placeholder='{"分辨率":"1920x1080"}' className="font-mono text-xs" />
+                </Field>
+              </div>
+              <label className="flex items-center gap-2 text-sm" style={{ color: T.text }}>
+                <input type="checkbox" checked={!!productForm.active} onChange={e => setProductForm({ ...productForm, active: e.target.checked })} />
+                上架销售
+              </label>
+              <div className="flex gap-2">
+                <button onClick={submitProduct} disabled={busy === '/admin/forum/product/save/'} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: T.red, color: '#fff' }}>保存商品</button>
+                <button onClick={() => setProductForm(null)} className="px-4 py-2 rounded-lg text-sm" style={{ background: T.input, color: T.textSecondary }}>取消</button>
+              </div>
+            </DCard>
+          )}
+          {products.length === 0 ? (
+            <DCard className="p-8 text-center" style={{ color: T.textSecondary }}>暂无商品，点击「新建商品」添加。</DCard>
+          ) : products.map((p: any) => (
+            <DCard key={p.id} className="p-4">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start gap-3 min-w-0">
+                  {p.cover ? (
+                    <div className="w-14 h-16 rounded-lg overflow-hidden shrink-0" style={{ background: T.input }}>
+                      <img src={p.cover} alt="" className="w-full h-full object-cover" />
+                    </div>
+                  ) : (
+                    <div className="w-14 h-16 rounded-lg flex items-center justify-center text-2xl shrink-0" style={{ background: T.input }}>{p.icon || '📦'}</div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-medium" style={{ color: T.text }}>{p.name}</span>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full" style={{ background: p.active ? T.greenBg : T.input, color: p.active ? T.green : T.textMuted }}>{p.active ? '已上架' : '已下架'}</span>
+                      {p.cat && <span className="text-[11px] px-2 py-0.5 rounded-full" style={{ background: T.blueBg, color: T.blue }}>{p.cat}</span>}
+                    </div>
+                    <div className="text-xs mt-1" style={{ color: T.textSecondary }}>
+                      ¥{Number(p.price || 0).toFixed(2)} · 库存 {p.stock < 0 ? '不限' : p.stock} · 已售 {p.sales || 0} · 限购 {p.per_limit > 0 ? p.per_limit : '不限'} · 排序 {p.sort} · 评价 {p.rating_count || 0} 条 / 平均 {Number(p.rating_avg || 0).toFixed(1)} 星
+                    </div>
+                    {p.description && <div className="text-xs mt-1 line-clamp-2" style={{ color: T.textMuted }}>{p.description}</div>}
+                    <div className="text-[11px] mt-1 break-all" style={{ color: T.textMuted }}>{p.author ? `作者：${p.author} · ` : ''}{p.fmt ? `格式：${p.fmt} · ` : ''}{p.lic ? `授权：${p.lic} · ` : ''}{p.file_link ? `发货链接：已配置` : '发货链接：未配置'}</div>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1.5 shrink-0">
+                  <button onClick={() => openProductForm(p)} className="text-xs px-2.5 py-1.5 rounded" style={{ background: T.input, color: T.text }}>编辑</button>
+                  <button onClick={() => toggleProductActive(p)} className="text-xs px-2.5 py-1.5 rounded" style={{ background: p.active ? T.yellowBg : T.greenBg, color: p.active ? T.yellow : T.green }}>{p.active ? '下架' : '上架'}</button>
+                  <button onClick={() => { if (confirm(`确定删除商品「${p.name}」吗？会同时删除该商品的评价，且不可恢复。`)) post('/admin/forum/product/delete/', { id: p.id }, '商品已删除'); }} className="text-xs px-2.5 py-1.5 rounded" style={{ background: T.redBg, color: T.red }}>删除</button>
+                </div>
+              </div>
+            </DCard>
+          ))}
+        </div>
+      )}
+
+      {/* ===== 装扮管理 ===== */}
+      {tab === 'decorations' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs" style={{ color: T.textSecondary }}>装扮分头像框、头饰、名片三类；删除会同步移除用户已拥有与已装备的记录。</p>
+            <button onClick={() => openDecorForm()} className="px-3 py-2 rounded-lg text-sm font-medium" style={{ background: T.red, color: '#fff' }}>+ 新建装扮</button>
+          </div>
+          {decorForm && (
+            <DCard className="p-4 space-y-3">
+              <div className="text-sm font-medium" style={{ color: T.text }}>{decorForm.id ? `编辑装扮 #${decorForm.id}` : '新建装扮'}</div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <Field label="名称"><DInput value={decorForm.name} onChange={e => setDecorForm({ ...decorForm, name: e.target.value })} /></Field>
+                <Field label="类型">
+                  <select value={decorForm.type} onChange={e => setDecorForm({ ...decorForm, type: e.target.value })} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle}>
+                    <option value="avatar_frame">头像框（avatar_frame）</option>
+                    <option value="head_accessory">头饰（head_accessory）</option>
+                    <option value="name_card">名片（name_card）</option>
+                  </select>
+                </Field>
+                <Field label="稀有度">
+                  <select value={decorForm.rarity} onChange={e => setDecorForm({ ...decorForm, rarity: e.target.value })} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle}>
+                    <option value="common">common · 普通</option>
+                    <option value="rare">rare · 稀有</option>
+                    <option value="epic">epic · 史诗</option>
+                    <option value="legendary">legendary · 传说</option>
+                  </select>
+                </Field>
+                <Field label="价格（猫猫币）"><DInput type="number" min={0} value={decorForm.cost} onChange={e => setDecorForm({ ...decorForm, cost: e.target.value })} /></Field>
+                <Field label="资源地址（图片 / CSS）"><DInput value={decorForm.asset} onChange={e => setDecorForm({ ...decorForm, asset: e.target.value })} placeholder="https://... 或 /forum-assets/..." /></Field>
+                <Field label="说明"><DInput value={decorForm.description} onChange={e => setDecorForm({ ...decorForm, description: e.target.value })} /></Field>
+              </div>
+              <div className="flex gap-2">
+                <button onClick={submitDecor} disabled={busy === '/admin/forum/decoration/save/'} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: T.red, color: '#fff' }}>保存装扮</button>
+                <button onClick={() => setDecorForm(null)} className="px-4 py-2 rounded-lg text-sm" style={{ background: T.input, color: T.textSecondary }}>取消</button>
+              </div>
+            </DCard>
+          )}
+          {decorations.length === 0 ? (
+            <DCard className="p-8 text-center" style={{ color: T.textSecondary }}>暂无装扮，点击「新建装扮」添加。</DCard>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {decorations.map((d: any) => (
+                <DCard key={d.id} className="p-4 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-medium" style={{ color: T.text }}>{d.name}</span>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full" style={{ background: T.purpleBg, color: T.purple }}>{decorTypeLabel[d.type] || d.type}</span>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full" style={{ background: T.input, color: T.textSecondary }}>{d.rarity || 'common'}</span>
+                    </div>
+                    <div className="text-xs mt-1" style={{ color: T.textSecondary }}>价格：{d.cost} 猫猫币 · ID {d.id}</div>
+                    {d.description && <div className="text-xs mt-1" style={{ color: T.textMuted }}>{d.description}</div>}
+                    {d.asset && <div className="text-[11px] mt-1 break-all" style={{ color: T.textMuted }}>{d.asset}</div>}
+                  </div>
+                  <div className="flex flex-col gap-1.5 shrink-0">
+                    <button onClick={() => openDecorForm(d)} className="text-xs px-2.5 py-1.5 rounded" style={{ background: T.input, color: T.text }}>编辑</button>
+                    <button onClick={() => { if (confirm(`确定删除装扮「${d.name}」吗？用户已拥有和已装备的该装扮也会被移除。`)) post('/admin/forum/decoration/delete/', { id: d.id }, '装扮已删除'); }} className="text-xs px-2.5 py-1.5 rounded" style={{ background: T.redBg, color: T.red }}>删除</button>
+                  </div>
+                </DCard>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ===== 评价管理 ===== */}
+      {tab === 'reviews' && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <button onClick={() => setReviewTab('shop')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: reviewTab === 'shop' ? T.redBg : T.input, color: reviewTab === 'shop' ? T.red : T.textSecondary }}>商城商品评价（{shopReviews.length}）</button>
+            <button onClick={() => setReviewTab('subject')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: reviewTab === 'subject' ? T.redBg : T.input, color: reviewTab === 'subject' ? T.red : T.textSecondary }}>站点评分（{ratings.length}）</button>
+          </div>
+          {reviewTab === 'shop' ? (
+            shopReviews.length === 0 ? (
+              <DCard className="p-8 text-center" style={{ color: T.textSecondary }}>暂无商品评价</DCard>
+            ) : shopReviews.map((r: any) => (
+              <DCard key={r.id} className="p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap text-sm">
+                      <span className="font-medium" style={{ color: T.text }}>{r.user?.display_name || r.user?.username || '用户'}</span>
+                      <span style={{ color: T.yellow }}>{'★'.repeat(r.rating || 0)}<span style={{ color: T.textDim }}>{'★'.repeat(Math.max(0, 5 - (r.rating || 0)))}</span></span>
+                      <span className="text-xs" style={{ color: T.textSecondary }}>评价商品：{r.product_name || `#${r.product_id}`}</span>
+                      <span className="text-xs" style={{ color: T.textMuted }}>订单 {r.order_no || r.order_id} · {r.created_at || ''}</span>
+                    </div>
+                    <div className="text-sm mt-2 whitespace-pre-wrap break-words" style={{ color: T.textSecondary }}>{r.content || '（未填写文字）'}</div>
+                  </div>
+                  <button onClick={() => { if (confirm('确定删除这条商品评价吗？该商品的平均分和评价数会同步更新。')) post('/admin/forum/shop-review/delete/', { id: r.id }, '评价已删除'); }} className="text-xs px-2.5 py-1.5 rounded shrink-0" style={{ background: T.redBg, color: T.red }}>删除</button>
+                </div>
+              </DCard>
+            ))
+          ) : (
+            ratings.length === 0 ? (
+              <DCard className="p-8 text-center" style={{ color: T.textSecondary }}>暂无站点评分</DCard>
+            ) : ratings.map((r: any) => (
+              <DCard key={r.id} className="p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap text-sm">
+                      <span className="font-medium" style={{ color: T.text }}>{r.display_name || r.username || '用户'}</span>
+                      <span className="text-xs px-2 py-0.5 rounded-full" style={{ background: T.blueBg, color: T.blue }}>{r.overall} / 10</span>
+                      <span className="text-xs" style={{ color: T.textSecondary }}>评分对象：{r.subject_title || `#${r.subject_id}`}{r.subject_type ? `（${r.subject_type}）` : ''}</span>
+                      <span className="text-xs" style={{ color: T.textMuted }}>{r.created_at || ''}</span>
+                    </div>
+                    {r.content && <div className="text-sm mt-2 whitespace-pre-wrap break-words" style={{ color: T.textSecondary }}>{r.content}</div>}
+                    {r.scores && Object.keys(r.scores).length > 0 && (
+                      <div className="text-[11px] mt-1 flex flex-wrap gap-x-3 gap-y-1" style={{ color: T.textMuted }}>
+                        {Object.entries(r.scores).map(([k, v]: any) => <span key={k}>{k}：{v}</span>)}
+                      </div>
+                    )}
+                  </div>
+                  <button onClick={() => { if (confirm('确定删除这条站点评分吗？该条目的平均分会重新计算。')) post('/admin/forum/rating/delete/', { id: r.id }, '评分已删除'); }} className="text-xs px-2.5 py-1.5 rounded shrink-0" style={{ background: T.redBg, color: T.red }}>删除</button>
+                </div>
+              </DCard>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* ===== 商城设置 ===== */}
+      {tab === 'settings' && (
+        <DCard className="p-5 space-y-4 max-w-3xl">
+          <div>
+            <h2 className="text-base font-medium" style={{ color: T.text }}>商城设置</h2>
+            <p className="text-xs mt-1" style={{ color: T.textSecondary }}>这里对应前台商城页展示的购买说明与收款人名称。</p>
+          </div>
+          {settingsForm && (
+            <>
+              <Field label="购买须知（展示在商城页顶部）">
+                <DTextarea rows={4} value={settingsForm.notice} onChange={e => setSettingsForm({ ...settingsForm, notice: e.target.value })} placeholder="付款时请在备注里填写订单号……" />
+              </Field>
+              <Field label="收款人名称（pay_name）" hint="展示给买家的收款方称呼，可留空">
+                <DInput value={settingsForm.pay_name} onChange={e => setSettingsForm({ ...settingsForm, pay_name: e.target.value })} />
+              </Field>
+              <div className="flex gap-2">
+                <button onClick={saveSettings} disabled={busy === '/admin/forum/settings/save/'} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: T.red, color: '#fff' }}>保存设置</button>
+                <button onClick={() => { const s = data.settings || {}; setSettingsForm({ notice: s.notice || '', pay_name: s.pay_name || '' }); }} className="px-4 py-2 rounded-lg text-sm" style={{ background: T.input, color: T.textSecondary }}>重置</button>
+              </div>
+            </>
+          )}
+          <p className="text-[11px]" style={{ color: T.textMuted }}>支付通道暂时不在这里配置（按计划暂缓接入在线支付）；当前仍走人工核对后由「订单发货」填写内容。</p>
+        </DCard>
+      )}
+    </div>
+  );
+}
+
 // ===== Main App =====
 export default function AdminApp() {
   const { auth, loading, login, logout } = useAuth();
@@ -2857,6 +3762,7 @@ export default function AdminApp() {
     tags: <TagsPage />,
     users: <UsersPage />,
     stats: <StatsPage />,
+    forum: <ForumOpsPage />,
     backup: <BackupPage />,
     settings: <SettingsPage />,
     changelog: <ChangelogPage />,
@@ -2905,7 +3811,7 @@ export default function AdminApp() {
         )}
 
         {/* Navigation */}
-        <nav className="flex-1 flex flex-col gap-0.5 px-2">
+        <nav className="flex-1 flex flex-col gap-0.5 px-2 overflow-y-auto">
           {NAV.map(n => (
             <button
               key={n.id}
