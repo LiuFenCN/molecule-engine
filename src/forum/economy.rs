@@ -374,6 +374,18 @@ pub async fn init_economy_schema(pool: &SqlitePool) -> crate::Result<()> {
             created_at TEXT NOT NULL DEFAULT ''
         )",
         "CREATE INDEX IF NOT EXISTS idx_forum_shop_coin_ledger_user ON forum_shop_coin_ledger(user_id, id DESC)",
+        // 原站 fcl_exp_logs 的经验变动历史（只增不改，供迁移与审计）
+        "CREATE TABLE IF NOT EXISTS forum_exp_logs (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            exp INTEGER NOT NULL DEFAULT 0,
+            old_exp INTEGER NOT NULL DEFAULT 0,
+            new_exp INTEGER NOT NULL DEFAULT 0,
+            type TEXT NOT NULL DEFAULT '',
+            relationship TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT ''
+        )",
+        "CREATE INDEX IF NOT EXISTS idx_forum_exp_logs_user ON forum_exp_logs(user_id, id DESC)",
         "CREATE TABLE IF NOT EXISTS forum_shop_history (
             id INTEGER PRIMARY KEY,
             user_id INTEGER NOT NULL,
@@ -877,37 +889,60 @@ impl ForumStore {
         let daily = self.daily_progress(forum_user_id, auth_user_id, &today).await?;
         let me = self.economy_me(forum_user_id).await?;
         let rows = sqlx::query(
-            "SELECT q.id, q.quest_type, q.title, q.description, q.requirement,
-                    q.exp_reward, q.points_reward,
-                    COALESCE(uq.progress, 0) AS progress,
-                    COALESCE(uq.completed, 0) AS completed,
-                    COALESCE(uq.claimed, 0) AS claimed
-               FROM forum_quests q
-               LEFT JOIN forum_user_quests uq
-                 ON uq.quest_id = q.id AND uq.user_id = ? AND uq.period = ?
-              WHERE q.active = 1
-              ORDER BY q.id ASC",
+            "SELECT id, quest_type, title, description, requirement, exp_reward, points_reward
+               FROM forum_quests
+              WHERE active = 1
+              ORDER BY id ASC",
         )
-        .bind(forum_user_id)
-        .bind(&today)
         .fetch_all(pool)
         .await?;
-        let achievements = rows
-            .iter()
-            .map(|r| AchievementQuest {
-                id: r.try_get("id").unwrap_or(0),
-                quest_type: r.try_get("quest_type").unwrap_or_default(),
+        let mut achievements = Vec::with_capacity(rows.len());
+        for r in &rows {
+            let id: i64 = r.try_get("id").unwrap_or(0);
+            let quest_type: String = r.try_get("quest_type").unwrap_or_default();
+            let requirement: i64 = r.try_get("requirement").unwrap_or(1).max(1);
+            // 成长任务按历史累计统计，不能被「今天」的 period 行清零。
+            let progress: i64 = if quest_type == "post" {
+                sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM forum_posts WHERE user_id = ? AND is_deleted = 0",
+                )
+                .bind(forum_user_id)
+                .fetch_one(pool)
+                .await?
+            } else if quest_type == "register" {
+                1
+            } else {
+                sqlx::query_scalar(
+                    "SELECT COALESCE(MAX(progress), 0) FROM forum_user_quests
+                      WHERE user_id = ? AND quest_id = ?",
+                )
+                .bind(forum_user_id)
+                .bind(id)
+                .fetch_one(pool)
+                .await?
+            };
+            let claimed: i64 = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM forum_user_quests
+                                WHERE user_id = ? AND quest_id = ? AND claimed = 1)",
+            )
+            .bind(forum_user_id)
+            .bind(id)
+            .fetch_one(pool)
+            .await?;
+            achievements.push(AchievementQuest {
+                id,
+                quest_type,
                 title: r.try_get("title").unwrap_or_default(),
                 description: r.try_get("description").unwrap_or_default(),
-                requirement: r.try_get("requirement").unwrap_or(1),
-                progress: r.try_get("progress").unwrap_or(0),
-                completed: r.try_get::<i64, _>("completed").unwrap_or(0) != 0,
-                claimed: r.try_get::<i64, _>("claimed").unwrap_or(0) != 0,
+                requirement,
+                progress,
+                completed: progress >= requirement,
+                claimed: claimed != 0,
                 exp_reward: r.try_get("exp_reward").unwrap_or(0),
                 points_reward: r.try_get("points_reward").unwrap_or(0),
                 period: today.clone(),
-            })
-            .collect();
+            });
+        }
         Ok(QuestCenter {
             daily,
             achievements,
@@ -1011,7 +1046,8 @@ impl ForumStore {
         let iso = now_iso();
         let mut tx = pool.begin().await?;
         let quest = sqlx::query(
-            "SELECT id, exp_reward, points_reward, active FROM forum_quests WHERE id = ?",
+            "SELECT id, quest_type, requirement, exp_reward, points_reward, active
+               FROM forum_quests WHERE id = ?",
         )
         .bind(quest_id)
         .fetch_optional(&mut *tx)
@@ -1022,35 +1058,60 @@ impl ForumStore {
         if quest.try_get::<i64, _>("active").unwrap_or(0) == 0 {
             return Err(WriteError::BadRequest("任务未启用".into()));
         }
-        let uq = sqlx::query(
-            "SELECT progress, completed, claimed FROM forum_user_quests
-              WHERE user_id = ? AND quest_id = ? AND period = ?",
+        let quest_type: String = quest.try_get("quest_type").unwrap_or_default();
+        let requirement: i64 = quest.try_get("requirement").unwrap_or(1).max(1);
+        let progress: i64 = if quest_type == "post" {
+            sqlx::query_scalar(
+                "SELECT COUNT(*) FROM forum_posts WHERE user_id = ? AND is_deleted = 0",
+            )
+            .bind(forum_user_id)
+            .fetch_one(&mut *tx)
+            .await?
+        } else if quest_type == "register" {
+            1
+        } else {
+            sqlx::query_scalar(
+                "SELECT COALESCE(MAX(progress), 0) FROM forum_user_quests
+                  WHERE user_id = ? AND quest_id = ?",
+            )
+            .bind(forum_user_id)
+            .bind(quest_id)
+            .fetch_one(&mut *tx)
+            .await?
+        };
+        if progress < requirement {
+            return Err(WriteError::BadRequest("任务尚未完成".into()));
+        }
+        let already_claimed: i64 = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM forum_user_quests
+                            WHERE user_id = ? AND quest_id = ? AND claimed = 1)",
         )
         .bind(forum_user_id)
         .bind(quest_id)
-        .bind(&today)
-        .fetch_optional(&mut *tx)
+        .fetch_one(&mut *tx)
         .await?;
-        let Some(uq) = uq else {
-            return Err(WriteError::BadRequest("任务尚未完成".into()));
-        };
-        if uq.try_get::<i64, _>("completed").unwrap_or(0) == 0 {
-            return Err(WriteError::BadRequest("任务尚未完成".into()));
-        }
-        if uq.try_get::<i64, _>("claimed").unwrap_or(0) != 0 {
+        if already_claimed != 0 {
             return Err(WriteError::BadRequest("任务奖励已领取".into()));
         }
         let exp: i64 = quest.try_get("exp_reward").unwrap_or(0);
         let points: i64 = quest.try_get("points_reward").unwrap_or(0);
         let stats = award_tx(&mut tx, forum_user_id, exp, points, &iso).await?;
         sqlx::query(
-            "UPDATE forum_user_quests SET claimed = 1, updated_at = ?
-              WHERE user_id = ? AND quest_id = ? AND period = ?",
+            "INSERT INTO forum_user_quests
+             (user_id, quest_id, progress, completed, claimed, period, created_at, updated_at)
+             VALUES (?, ?, ?, 1, 1, ?, ?, ?)
+             ON CONFLICT(user_id, quest_id, period) DO UPDATE SET
+               progress = MAX(progress, excluded.progress),
+               completed = 1,
+               claimed = 1,
+               updated_at = excluded.updated_at",
         )
-        .bind(&iso)
         .bind(forum_user_id)
         .bind(quest_id)
+        .bind(requirement)
         .bind(&today)
+        .bind(&iso)
+        .bind(&iso)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;

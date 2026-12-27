@@ -103,7 +103,7 @@ molecule-engine --config config.toml forum import-flarum --url https://bbs.examp
 
 ### Flarum 全量用户迁移与作者认领
 
-公开 API 只有作者资料，不含邮箱和密码哈希。要迁移完整账号并让老用户用原密码登录、自动认领历史帖子，在原站 `forum import-flarum` 之后执行（**先停引擎进程**，否则运行中进程持有的 `users.json` 内存副本会覆盖导入结果）：
+公开 API 只有作者资料，不含邮箱和密码哈希。要迁移完整账号并让老用户用原密码登录、自动认领历史帖子，在原站 `forum import-flarum` 之后执行（**先停引擎进程**，否则运行中进程持有的 `users.json` 内存副本会覆盖导入结果）。账号统一写入全局 `data/users.json`（引擎服务端只读取这一个账号库），论坛身份绑定写入目标站点的 `forum.db`：
 
 ```bash
 # 方式一：直接只读连接原站 MySQL（连接串放环境变量，避免密码进 shell 历史）
@@ -122,7 +122,8 @@ molecule-engine --config config.toml forum claim-flarum-author --site <站点id>
 
 导入规则：
 
-- 引擎账号 id 为 `flarum-<原用户id>`，保留原 bcrypt 密码哈希，老用户直接用原邮箱/用户名和原密码登录，登录成功后自动升级为 Argon2；
+- 引擎账号 id 为 `flarum-<原用户id>`，保留原密码哈希（支持 bcrypt `$2y$` 与早期 WordPress/phpass `$P$`/`$H$`），老用户直接用原邮箱/用户名和原密码登录，登录成功后自动升级为 Argon2；
+- 原站没有可用邮箱的历史账号（如 `QAQ`）仍会导入，邮箱填 `flarum-<原用户id>@flarum.invalid` 占位（`.invalid` 为保留域名，不可投递），凭用户名与原密码登录；
 - 重复执行幂等：同 id 更新资料；同邮箱并入已有引擎账号（保留现有密码与角色，不覆盖）；
 - 用户名被其他邮箱占用时跳过并列出用户名，需管理员人工处理；
 - 作者认领优先绑定 `forum_users.id = 原用户id` 的历史作者行，保留原帖/楼层归属与原用户 id；如果该引擎账号此前已在新论坛发过言，会把新论坛身份的内容并回历史作者行并删除重复行，后续刷新公开快照时绑定仍会按原 id 自动恢复；已被其他账号认领的作者返回冲突，不会抢号；
@@ -164,7 +165,7 @@ molecule-engine --config config.toml forum claim-flarum-author --site <站点id>
 规则与数据：
 
 - 发帖、回复各自奖励 `+10 EXP / +5 猫猫币`；等级只升不降，阈值为 `exp_for_level(level) = 100 × k × (k+1) / 2`（`k = level - 1`，1 级为 0）；`exp_to_next` 为界面展示值（`max(1, level × 100)`）。
-- 每日任务：签到 +10、发布讨论 +20、参与回复 +5、点赞互动 +3；成长任务 3 个（初次发帖、活跃发言、初来乍到）。新用户首次创建论坛身份时自动初始化统计，并写入当天的注册成长任务进度。
+- 每日任务：签到 +10、发布讨论 +20、参与回复 +5、点赞互动 +3；成长任务 3 个（初次发帖、活跃发言、初来乍到）。成长任务按历史累计统计（发帖数 / 是否已注册），领取状态跨天保留，不会因为跨天清零后重复领取。
 - 投币会从投币者扣除 `amount` 猫猫币，作者获得 `amount` 猫猫币并额外获得 `amount × 3` EXP；双方各写一条流水。帖子详情返回 `equipped` 装扮映射，前端用于渲染头像框（`avf-N`）、头环 emoji 与名片图。
 - 商城订单号格式 `MH` + `yyMMdd` + 6 位大写十六进制；支持支付方式（支付宝/微信，仅记录选择）、联系方式、买家备注。当前不接真实支付宝支付/回调，流程为买家下单并标记已付款 → 管理员核对后填写发货内容（网盘链接/提取码）→ 买家在「我的订单」与通知中查看。
 - 前端入口：顶部导航与用户卡新增「任务 /quests」「装扮 /dress」「商城 /shop」「我的订单 /orders」，管理员在商城或订单页进入「订单发货管理 /admin/orders」；话题详情页新增投币栏，头像与名片自动同步已装备装扮。
@@ -177,6 +178,17 @@ molecule-engine --config config.toml forum import-flarum-economy --site <站点i
 ```
 
 离线 JSON 键：`stats`、`quests`、`user_quests`、`daily_claims`、`decorations`、`user_decorations`、`user_equipped`、`tag_dress`、`products`、`orders`、`order_items`、`tips`、`coin_ledger`、`history`、`settings`。导入会整表替换经济与商城相关表，并同步 `forum_users.exp / level / catcoins`；MySQL 的时间格式会规范为 ISO 8601。商城封面随模板静态资源放在 `templates/forum/site/assets/shop-covers/`。
+
+### 历史记录增量迁移（通知 / 经验流水 / 楼中楼 / 商城浏览历史）
+
+已有线上数据后不要重跑 `import-flarum-economy`（会整表替换），改用增量导入：
+
+```bash
+php scripts/export-flarum-history.php /path/to/flarum/config.php /tmp/flarum-history.json
+molecule-engine --config config.toml forum import-flarum-history --site <站点id> --json-file /tmp/flarum-history.json
+```
+
+`notifications` 会把旧 Flarum 通知类型映射为新站 `mention / reply / like / level_updated / quest_done`，并保留已读状态与时间；`exp_logs` 写入 `forum_exp_logs`；`reply_parents` 与 `shop_history` 分别写入 `forum_post_parents` / `forum_shop_history`。按主键 `INSERT OR REPLACE` 幂等，不删除任何现有数据；不存在的用户或跨话题楼层关系会被跳过。
 
 #### 原站定制扩展取舍
 

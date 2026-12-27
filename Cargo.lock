@@ -2105,6 +2105,7 @@ dependencies = [
  "image",
  "lazy_static",
  "lettre",
+ "md-5",
  "mime_guess",
  "moka",
  "notify",

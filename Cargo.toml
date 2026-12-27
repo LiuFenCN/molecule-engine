@@ -69,6 +69,8 @@ zip = "2"
 # 安全
 argon2 = "0.5"
 bcrypt = "0.19"
+# WordPress/phpass 旧口令哈希（$P$B...）校验；Flarum 早期迁入用户仍在用
+md-5 = "0.10"
 dotenvy = "0.15"
 
 # 邮件发送

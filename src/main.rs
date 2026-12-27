@@ -145,6 +145,16 @@ enum ForumCommands {
         #[arg(long, value_name = "FILE")]
         json_file: PathBuf,
     },
+    /// 增量导入原站历史记录（通知 / 经验流水 / 楼中楼关系 / 商城浏览历史）
+    ImportFlarumHistory {
+        /// 目标站点 id
+        #[arg(long, value_name = "SITE_ID")]
+        site: String,
+
+        /// 历史记录 JSON 文件（notifications / exp_logs / reply_parents / shop_history）
+        #[arg(long, value_name = "FILE")]
+        json_file: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -597,16 +607,20 @@ async fn handle_forum(config_path: PathBuf, action: ForumCommands) -> molecule_e
                     molecule_engine::forum::flarum_users::fetch_users_from_mysql(&db_url, &table_prefix).await?
                 }
             };
+            // 引擎的登录账号统一存放在全局 data/users.json（服务端只读取这一个账号库）；
+            // 论坛历史身份绑定仍写入目标站点的 forum.db。
+            let auth_dir = PathBuf::from("data");
             println!(
-                "==> 导入 {} 位 Flarum 用户到站点 {}（{}）",
+                "==> 导入 {} 位 Flarum 用户到站点 {}（账号：{}，论坛数据：{}）",
                 raw_users.len(),
                 site,
-                data_dir.join("users.json").display()
+                auth_dir.join("users.json").display(),
+                data_dir.join("forum.db").display()
             );
             let store = molecule_engine::forum::ForumStore::new(&data_dir);
             let summary = molecule_engine::forum::flarum_users::import_flarum_users(
                 &store,
-                &data_dir,
+                &auth_dir,
                 raw_users,
             )
             .await?;
@@ -726,6 +740,33 @@ async fn handle_forum(config_path: PathBuf, action: ForumCommands) -> molecule_e
                 s.badge_users,
                 s.legacy_profiles,
                 s.reply_parents
+            );
+        }
+        ForumCommands::ImportFlarumHistory { site, json_file } => {
+            let data_dir = data_dir_for(&site)?;
+            println!(
+                "==> 增量导入历史记录 {} 到站点 {}（{}）",
+                json_file.display(),
+                site,
+                data_dir.join("forum.db").display()
+            );
+            let raw = std::fs::read_to_string(&json_file).map_err(|e| {
+                molecule_engine::Error::Config(format!(
+                    "读取历史记录文件失败 {}: {e}",
+                    json_file.display()
+                ))
+            })?;
+            let store = molecule_engine::forum::ForumStore::new(&data_dir);
+            let s = molecule_engine::forum::history::import_flarum_history_json(&store, &raw).await?;
+            println!(
+                "历史记录导入完成：通知 {}、经验流水 {}、楼中楼 {}、商城浏览历史 {}、补统计 {}、补成长任务 {}、跳过 {}",
+                s.notifications,
+                s.exp_logs,
+                s.reply_parents,
+                s.shop_history,
+                s.user_stats,
+                s.user_quests,
+                s.skipped
             );
         }
     }

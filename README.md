@@ -144,6 +144,17 @@ molecule-engine -c config.toml forum import-flarum-social --site forum --json-fi
 
 导入文件为 JSON，顶层字段包括 `tutorials`、`subjects`、`ratings`、`legacy`（内含 `levels`、`exp`、`badges`、`badge_users`）与 `reply_parents`。教程、评价条目按 `id` 幂等更新；同一用户对同一条目只保留一条评分；`reply_parents` 中父楼层或所属话题不存在的关系会被跳过；导入结束后输出各类数量统计。
 
+### 历史记录增量迁移
+
+```bash
+# 从旧站 MySQL 只读导出通知 / 经验流水 / 楼中楼 / 商城浏览历史
+php scripts/export-flarum-history.php /path/to/flarum/config.php /tmp/flarum-history.json
+# 增量导入（按主键覆盖，只补历史，不清空新站现有数据）
+molecule-engine -c config.toml forum import-flarum-history --site forum --json-file /tmp/flarum-history.json
+```
+
+`import-flarum-history` 仅按主键写入 `notifications`、`exp_logs`、`reply_parents`、`shop_history`，不会像 `import-flarum-economy` 那样整表替换。旧站用户可先用 `forum import-flarum-users` 迁移到全局 `data/users.json`（引擎服务端统一读取这一个账号库）；密码哈希支持 Argon2、bcrypt（`$2y$`）以及 WordPress/phpass 旧格式（`$P$`/`$H$`），首次登录成功后自动升级为 Argon2。
+
 ### P2-5 / P2-6 主要接口
 
 | 模块 | 接口 |

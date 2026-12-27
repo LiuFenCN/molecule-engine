@@ -406,6 +406,8 @@ impl UserStore {
             let valid_hash = raw.password_hash.starts_with("$2a$")
                 || raw.password_hash.starts_with("$2b$")
                 || raw.password_hash.starts_with("$2y$")
+                || raw.password_hash.starts_with("$P$")
+                || raw.password_hash.starts_with("$H$")
                 || raw.password_hash.starts_with("$argon2");
             if raw.id.trim().is_empty()
                 || username.is_empty()
@@ -434,7 +436,11 @@ impl UserStore {
                     user.created_at = raw.created_at;
                 }
                 // 仅在尚未升级为 argon2 时同步原站密码（首次登录后自动升级，不再回退）。
-                if !user.password_hash.starts_with("$argon2") && raw.password_hash.starts_with("$2") {
+                if !user.password_hash.starts_with("$argon2")
+                    && (raw.password_hash.starts_with("$2")
+                        || raw.password_hash.starts_with("$P$")
+                        || raw.password_hash.starts_with("$H$"))
+                {
                     user.password_hash = raw.password_hash.clone();
                 }
                 summary.links.push(ImportUserLink {
@@ -585,8 +591,80 @@ fn verify_password(hash: &str, password: &str) -> bool {
     if hash.starts_with("$2a$") || hash.starts_with("$2b$") || hash.starts_with("$2y$") {
         return bcrypt::verify(password, hash).unwrap_or(false);
     }
+    // 早期从 WordPress/phpass 体系迁入的老账号使用 `$P$B...` 便携哈希；
+    // 同样校验成功后由 `authenticate` 静默升级为 argon2。
+    if hash.starts_with("$P$") || hash.starts_with("$H$") {
+        return verify_phpass(hash, password);
+    }
     // 旧格式：SHA256 + 硬编码盐（仅用于已存数据的平滑迁移）
     legacy_sha256_hash(password) == hash
+}
+
+/// 校验 portable phpass 哈希（`$P$`/`$H$`，WordPress 及老 Flarum 站点常见）。
+/// 格式：`$P$` + 1 位迭代次数 log2 字符 + 8 位盐 + 22 位哈希，共 34 字符。
+fn verify_phpass(hash: &str, password: &str) -> bool {
+    use md5::{Digest, Md5};
+    const ITOA64: &[u8] = b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    let bytes = hash.as_bytes();
+    if bytes.len() != 34
+        || !hash.is_ascii()
+        || !(hash.starts_with("$P$") || hash.starts_with("$H$"))
+    {
+        return false;
+    }
+    let Some(count_log2) = ITOA64.iter().position(|&c| c == bytes[3]) else {
+        return false;
+    };
+    if !(7..=30).contains(&count_log2) {
+        return false;
+    }
+    let salt = &hash[4..12];
+    let mut digest = {
+        let mut h = Md5::new();
+        h.update(salt.as_bytes());
+        h.update(password.as_bytes());
+        h.finalize().to_vec()
+    };
+    let count = 1usize << count_log2;
+    for _ in 0..count {
+        let mut h = Md5::new();
+        h.update(&digest);
+        h.update(password.as_bytes());
+        digest = h.finalize().to_vec();
+    }
+    let encoded = phpass_encode64(&digest[..16]);
+    encoded.len() == 22 && encoded.as_str() == &hash[12..]
+}
+
+/// phpass 自定义 base64 编码（16 字节 → 22 字符），与 `verify_phpass` 配套。
+fn phpass_encode64(input: &[u8]) -> String {
+    const ITOA64: &[u8] = b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    let count = input.len();
+    let mut out = String::with_capacity(22);
+    let mut i = 0usize;
+    while i < count {
+        let mut value = input[i] as usize;
+        i += 1;
+        out.push(ITOA64[value & 0x3f] as char);
+        if i < count {
+            value |= (input[i] as usize) << 8;
+        }
+        out.push(ITOA64[(value >> 6) & 0x3f] as char);
+        if i >= count {
+            break;
+        }
+        i += 1;
+        if i < count {
+            value |= (input[i] as usize) << 16;
+        }
+        out.push(ITOA64[(value >> 12) & 0x3f] as char);
+        if i >= count {
+            break;
+        }
+        i += 1;
+        out.push(ITOA64[(value >> 18) & 0x3f] as char);
+    }
+    out
 }
 
 fn verify_argon2(hash: &str, password: &str) -> bool {
@@ -687,6 +765,43 @@ mod tests {
         let hash = "$2y$10$cepaDdsWqmhKYHZUpm342eg2J3LC89jRwVt3BgWcuVoLHI3Q1UAJ2";
         assert!(verify_password(hash, "ForumTest123!"));
         assert!(!verify_password(hash, "wrong"));
+    }
+
+    #[test]
+    fn verifies_phpass_p_hash() {
+        // 参考向量由 PHP portable phpass 实现生成
+        let hash = "$P$Babcdefghx/yNDUqhjzalSZ/q97Kdr0";
+        assert!(verify_password(hash, "CorrectHorse!9"));
+        assert!(!verify_password(hash, "wrong"));
+        let high = "$P$9zzzzzzzzmC8GV6laW/fVVDPROx5u1.";
+        assert!(verify_password(high, "x"));
+        assert!(!verify_password(high, "x!"));
+    }
+
+    #[tokio::test]
+    async fn phpass_login_upgrades_to_argon2_and_import_accepts_p_hash() {
+        let dir = temp_data_dir("phpass-upgrade");
+        let store = UserStore::new(&dir);
+        let summary = store
+            .import_users(vec![ImportedUser {
+                id: "flarum-179".to_string(),
+                username: "li17".to_string(),
+                display_name: "Li17".to_string(),
+                email: "li17@example.com".to_string(),
+                password_hash: "$P$Babcdefghx/yNDUqhjzalSZ/q97Kdr0".to_string(),
+                created_at: 1700000000,
+                bio: None,
+                avatar: None,
+            }])
+            .await
+            .unwrap();
+        assert_eq!(summary.inserted, 1);
+        assert_eq!(summary.skipped, 0);
+        assert!(store.authenticate("li17", "wrong").await.is_none());
+        let logged = store.authenticate("li17", "CorrectHorse!9").await.expect("phpass 旧密码应可登录");
+        assert!(logged.password_hash.starts_with("$argon2"), "登录后应升级为 argon2");
+        assert_eq!(store.get_user("flarum-179").await.unwrap().password_hash, logged.password_hash);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

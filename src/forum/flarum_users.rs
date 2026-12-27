@@ -179,6 +179,9 @@ pub async fn fetch_users_from_mysql(
     }
     let display_col = if cols.contains("display_name") {
         "COALESCE(display_name, '')"
+    } else if cols.contains("nickname") {
+        // 旧站 Flarum 定制表用 nickname 保存展示名
+        "COALESCE(nickname, '')"
     } else {
         "''"
     };
@@ -239,7 +242,15 @@ pub async fn import_flarum_users(
     let user_store = UserStore::new(data_dir);
     let incoming: Vec<ImportedUser> = raw_users
         .iter()
-        .map(|u| ImportedUser {
+        .map(|u| {
+            // 原站存在没有邮箱的历史账号（例如 id=5 QAQ）：这类账号仍要能凭原用户名与原密码登录，
+            // 用保留域名 .invalid 生成不可投递的占位邮箱，避免被全局账号校验跳过。
+            let email = if u.email.contains('@') {
+                u.email.clone()
+            } else {
+                format!("flarum-{}@flarum.invalid", u.id)
+            };
+            ImportedUser {
             id: format!("flarum-{}", u.id),
             username: u.username.clone(),
             display_name: if u.display_name.trim().is_empty() {
@@ -247,11 +258,12 @@ pub async fn import_flarum_users(
             } else {
                 u.display_name.clone()
             },
-            email: u.email.clone(),
+            email,
             password_hash: u.password.clone(),
             created_at: u.joined_at,
             bio: (!u.bio.trim().is_empty()).then(|| u.bio.clone()),
             avatar: (!u.avatar_url.trim().is_empty()).then(|| u.avatar_url.clone()),
+        }
         })
         .collect();
 

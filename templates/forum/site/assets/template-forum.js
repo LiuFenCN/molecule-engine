@@ -563,7 +563,7 @@
       msg.appendChild(el('strong', '', actorName));
       msg.appendChild(document.createTextNode(' ' + (n.message || '')));
       row.appendChild(msg);
-      const kindText = n.kind === 'mention' ? '@ 提及' : (n.kind === 'reply' ? '回复通知' : (n.kind === 'tag_topic' ? '版块提醒' : '通知'));
+      const kindText = n.kind === 'mention' ? '@ 提及' : (n.kind === 'reply' ? '回复通知' : (n.kind === 'tag_topic' ? '版块提醒' : (n.kind === 'like' ? '点赞通知' : (n.kind === 'level_updated' ? '等级提升' : (n.kind === 'quest_done' ? '任务完成' : '通知')))));
       row.appendChild(el('div', 'notif-meta', kindText + ' · ' + formatRelative(n.created_at)));
       row.addEventListener('click', async function () {
         try {

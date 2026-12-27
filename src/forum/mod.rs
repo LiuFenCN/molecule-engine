@@ -17,6 +17,7 @@ use tokio::sync::Mutex;
 pub mod economy;
 pub mod flarum;
 pub mod flarum_users;
+pub mod history;
 pub mod social;
 pub use economy::{
     AchievementQuest, BuyResult, ClaimResult, DailyQuests, Decoration, EconomyImportSummary,
