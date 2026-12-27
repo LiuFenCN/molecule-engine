@@ -1668,7 +1668,7 @@ impl ForumStore {
         let posts: i64 = sqlx::query(
             "SELECT COUNT(*) AS n FROM forum_posts p
                JOIN forum_discussions d ON d.id = p.discussion_id
-              WHERE p.user_id = ? AND p.is_deleted = 0 AND d.is_deleted = 0",
+              WHERE p.user_id = ? AND p.is_deleted = 0 AND d.is_deleted = 0 AND p.is_first = 0",
         )
         .bind(target_id)
         .fetch_one(pool)

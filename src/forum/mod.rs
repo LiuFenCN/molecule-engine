@@ -397,7 +397,7 @@ impl ForumStore {
                (SELECT COUNT(*) FROM forum_discussions WHERE is_deleted = 0) AS discussions,
                (SELECT COUNT(*) FROM forum_posts p
                   JOIN forum_discussions d ON d.id = p.discussion_id
-                 WHERE p.is_deleted = 0 AND d.is_deleted = 0) AS posts,
+                 WHERE p.is_deleted = 0 AND d.is_deleted = 0 AND p.is_first = 0) AS posts,
                (SELECT COUNT(*) FROM forum_users) AS users,
                (SELECT COUNT(*) FROM forum_tags) AS tags,
                (SELECT COUNT(*) FROM forum_tags t
@@ -1030,7 +1030,7 @@ impl ForumStore {
                (SELECT COUNT(*) FROM forum_posts p
                   JOIN forum_discussions d ON d.id = p.discussion_id
                   JOIN forum_users u ON u.id = p.user_id
-                 WHERE u.auth_user_id = ? AND p.is_deleted = 0 AND d.is_deleted = 0) AS posts",
+                 WHERE u.auth_user_id = ? AND p.is_deleted = 0 AND d.is_deleted = 0 AND p.is_first = 0) AS posts",
         )
         .bind(auth_user_id)
         .bind(auth_user_id)
