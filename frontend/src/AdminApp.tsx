@@ -359,10 +359,10 @@ function LoginPage({ onLogin }: { onLogin: (u: string, p: string) => Promise<boo
         <div className="absolute inset-0" style={{ background: 'radial-gradient(circle at 30% 50%, rgba(10,132,255,0.12) 0%, transparent 50%)' }} />
         <div className="relative z-10 text-center px-12">
           <div className="w-24 h-24 mx-auto mb-6 rounded-2xl flex items-center justify-center" style={{ background: T.red, boxShadow: '0 20px 40px rgba(255,59,48,0.25)' }}>
-            <span className="text-4xl font-black text-white">N</span>
+            <span className="text-4xl font-black text-white">分</span>
           </div>
-          <h2 className="text-3xl font-bold tracking-tight" style={{ color: T.text }}>NAIROBI</h2>
-          <p className="mt-2 text-base" style={{ color: T.textSecondary }}>Blog Admin Dashboard</p>
+          <h2 className="text-3xl font-bold tracking-tight" style={{ color: T.text }}>分子引擎</h2>
+          <p className="mt-2 text-base" style={{ color: T.textSecondary }}>站点管理后台</p>
         </div>
       </div>
 
@@ -372,7 +372,7 @@ function LoginPage({ onLogin }: { onLogin: (u: string, p: string) => Promise<boo
           {/* Mobile Logo */}
           <div className="lg:hidden mb-10 text-center">
             <div className="w-16 h-16 mx-auto mb-4 rounded-xl flex items-center justify-center" style={{ background: T.red }}>
-              <span className="text-2xl font-black text-white">N</span>
+              <span className="text-2xl font-black text-white">分</span>
             </div>
           </div>
 
@@ -3781,7 +3781,7 @@ export default function AdminApp() {
             className="w-9 h-9 rounded-xl flex items-center justify-center text-base font-bold shrink-0"
             style={{ background: T.red, color: '#fff' }}
           >
-            N
+            分
           </div>
           <span className="text-sm font-semibold" style={{ color: T.text }}>管理后台</span>
         </div>
