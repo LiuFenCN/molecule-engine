@@ -850,6 +850,10 @@ impl Server {
             .layer(middleware::from_fn(security_headers_middleware))
             .layer(middleware::from_fn_with_state(
                 state.clone(),
+                crate::middleware::auth::refresh_session_cookie_middleware,
+            ))
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
                 crate::middleware::security::rate_limit_middleware,
             ))
             .layer(middleware::from_fn_with_state(

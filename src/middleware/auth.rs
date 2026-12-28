@@ -30,10 +30,12 @@ pub fn verify_password(password: &str, hash: &str) -> bool {
 const SESSION_COOKIE_NAME: &str = "site_admin_session";
 const SESSION_TOKEN_LENGTH: usize = 32;
 
-/// 会话有效期。原实现的 token 永不过期：只要 cookie 还在，被盗/遗留在公共机上
-/// 的会话就能一直改文章、加管理员。这里给 12 小时绝对过期，并在每次命中时滑窗续期
-/// （有活动才续，闲置超过 TTL 即失效），与 Cookie 上的 Max-Age 保持一致。
-pub const SESSION_TTL_SECS: u64 = 12 * 3600;
+/// 会话有效期：30 天，并在每次命中时滑窗续期。
+/// 旧实现只有 12 小时且 Cookie 不续期，正常使用也会突然掉线，体验很差。
+/// 现在只要 30 天内访问过站点，服务端与浏览器 Cookie 都会自动续满 30 天。
+pub const SESSION_TTL_SECS: u64 = 30 * 24 * 3600;
+/// 会话距上次续期超过 1 天才再次下发 Cookie / 落盘，避免每个请求都写盘。
+const SESSION_RENEW_INTERVAL_SECS: u64 = 24 * 3600;
 const SESSION_FILE_NAME: &str = "sessions.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -47,7 +49,7 @@ pub struct SessionData {
 ///
 /// 之前会话只放内存里，每次部署、重启或进程崩溃都会把所有已登录用户踢下线，
 /// 表现为“刷新一下登录态就没了”。现在登录/登出/清理时原子落盘，启动时自动恢复，
-/// 同时保留 12 小时过期与滑窗续期。
+/// 同时保留 30 天过期与滑窗续期。
 pub struct SessionStore {
     path: Option<PathBuf>,
     sessions: Mutex<HashMap<String, SessionData>>,
@@ -78,6 +80,8 @@ pub fn open_session_store(data_dir: &Path) -> ActiveSessions {
         .and_then(|raw| serde_json::from_str::<HashMap<String, SessionData>>(&raw).ok())
         .unwrap_or_default()
         .into_iter()
+        // 保留原有过期时间：旧 12 小时会话加载后，首次访问会触发滑动续期，
+        // 由中间件重新下发 30 天 Cookie 并更新过期时间。
         .filter(|(_, data)| data.expires_at > now)
         .collect();
     if let Some(parent) = path.parent() {
@@ -150,18 +154,20 @@ pub async fn insert_session(sessions: &ActiveSessions, token: &str, username: &s
     save_sessions(sessions);
 }
 
-/// 校验并续期：命中且未过期则返回用户名（同时把有效期滑到 TTL 之后）；
-/// 已过期则顺手删除该 token。锁竞争下不再像旧的 `try_read` 那样误判为未登录。
-/// 续期只改内存值，不每次请求都写盘；登录时的过期时间已经落盘，重启后仍保持 12 小时会话。
-pub async fn lookup_session(sessions: &ActiveSessions, token: &str) -> Option<String> {
+/// 校验并续期：返回用户名以及是否需要重新下发 Cookie（至少 1 天未续期）。
+/// 已过期则顺手删除；命中后把有效期滑到 30 天后，但落盘最多每天一次。
+pub async fn lookup_session_info(sessions: &ActiveSessions, token: &str) -> Option<(String, bool)> {
     let now = now_unix();
     let mut removed_expired = false;
+    let mut should_renew = false;
     let result = {
         let mut guard = sessions.sessions.lock().unwrap_or_else(|e| e.into_inner());
         match guard.get_mut(token) {
             Some(data) if data.expires_at > now => {
-                data.expires_at = now + SESSION_TTL_SECS;
-                Some(data.username.clone())
+                let target = now + SESSION_TTL_SECS;
+                should_renew = data.expires_at < target.saturating_sub(SESSION_RENEW_INTERVAL_SECS);
+                data.expires_at = target;
+                Some((data.username.clone(), should_renew))
             }
             Some(_) => {
                 guard.remove(token);
@@ -171,10 +177,47 @@ pub async fn lookup_session(sessions: &ActiveSessions, token: &str) -> Option<St
             None => None,
         }
     };
-    if removed_expired {
+    if removed_expired || should_renew {
         save_sessions(sessions);
     }
     result
+}
+
+pub async fn lookup_session(sessions: &ActiveSessions, token: &str) -> Option<String> {
+    lookup_session_info(sessions, token).await.map(|(username, _)| username)
+}
+
+/// 滑动续期中间件：登录态访问时自动延长服务端会话，并按天重新下发 30 天 Max-Age 的 Cookie。
+/// 登录、登出、注册接口跳过，避免覆盖这些接口自己下发的 Set-Cookie。
+pub async fn refresh_session_cookie_middleware(
+    axum::extract::State(state): axum::extract::State<crate::server::AppState>,
+    request: Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let path = request.uri().path();
+    let skip = matches!(
+        path,
+        "/api/auth/login" | "/api/auth/logout" | "/api/auth/register"
+    );
+    let mut renewed_cookie = None;
+    if !skip {
+        if let Some(token) = extract_session_token(&request) {
+            if let Some((_, should_renew)) =
+                lookup_session_info(&state.sessions, &token).await
+            {
+                if should_renew {
+                    renewed_cookie = Some(session_cookie(&token, state.config.server.force_https));
+                }
+            }
+        }
+    }
+    let mut response = next.run(request).await;
+    if let Some(cookie) = renewed_cookie {
+        if let Ok(value) = axum::http::HeaderValue::from_str(&cookie) {
+            response.headers_mut().append(header::SET_COOKIE, value);
+        }
+    }
+    response
 }
 
 pub async fn remove_session(sessions: &ActiveSessions, token: &str) {
@@ -287,7 +330,7 @@ mod tests {
     #[test]
     fn cookie_carries_ttl_and_optional_secure() {
         let c = session_cookie("abc", false);
-        assert!(c.contains("Max-Age=43200"), "{c}");
+        assert!(c.contains("Max-Age=2592000"), "{c}");
         assert!(!c.contains("Secure"), "{c}");
         assert!(session_cookie("abc", true).contains("Secure"));
     }
