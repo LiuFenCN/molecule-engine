@@ -2,6 +2,97 @@
 // 通过 use super::* 复用父模块的类型、常量和导入。
 use super::*;
 
+#[derive(Debug, Clone, Default)]
+pub(super) struct NavLinkInfo {
+    pub name: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct NavGroupInfo {
+    pub name: String,
+    pub links: Vec<NavLinkInfo>,
+}
+
+/// 读取导航站书签数据并按分组整理（SEO 首屏 / RSS 共用）。
+/// 兼容正式数据 `public/navcathi/index/all.json` 与开源示例 `all.example.json`。
+pub(super) fn load_nav_groups() -> (Vec<NavGroupInfo>, Option<chrono::DateTime<chrono::Utc>>) {
+    let mut file_path = std::path::PathBuf::from("public/navcathi/index/all.json");
+    if !file_path.is_file() {
+        let example = std::path::PathBuf::from("public/navcathi/all.example.json");
+        if example.is_file() {
+            file_path = example;
+        } else {
+            return (Vec::new(), None);
+        }
+    }
+    let modified = std::fs::metadata(&file_path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .map(|t| -> chrono::DateTime<chrono::Utc> { t.into() });
+    let Ok(content) = std::fs::read_to_string(&file_path) else {
+        return (Vec::new(), modified);
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) else {
+        return (Vec::new(), modified);
+    };
+    let data = value.get("data").unwrap_or(&value);
+    let Some(items) = data.get("link").and_then(|v| v.as_array()) else {
+        return (Vec::new(), modified);
+    };
+    let mut groups: Vec<NavGroupInfo> = Vec::new();
+    let mut group_index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for item in items {
+        if item.get("type").and_then(|v| v.as_str()) == Some("pageGroup") {
+            let id = item.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let name = item
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("未分组")
+                .trim()
+                .to_string();
+            group_index.insert(id, groups.len());
+            groups.push(NavGroupInfo {
+                name: if name.is_empty() { "未分组".into() } else { name },
+                links: Vec::new(),
+            });
+        }
+    }
+    for item in items {
+        let kind = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        if kind == "pageGroup" || kind == "component" {
+            continue;
+        }
+        let url = item.get("url").and_then(|v| v.as_str()).unwrap_or("").trim();
+        if url.is_empty() || url.starts_with("/plugins/") {
+            continue;
+        }
+        let name = item
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let link = NavLinkInfo {
+            name: if name.is_empty() { url.to_string() } else { name },
+            url: url.to_string(),
+        };
+        let gid = item.get("pageGroup").and_then(|v| v.as_str()).unwrap_or("");
+        let idx = group_index.get(gid).copied().or_else(|| {
+            group_index.get("__ungrouped").copied().or_else(|| {
+                group_index.insert("__ungrouped".into(), groups.len());
+                groups.push(NavGroupInfo { name: "未分组".into(), links: Vec::new() });
+                Some(groups.len() - 1)
+            })
+        });
+        if let Some(i) = idx {
+            groups[i].links.push(link);
+        }
+    }
+    groups.retain(|g| !g.links.is_empty());
+    (groups, modified)
+}
+
 
 
 // ============================================================================

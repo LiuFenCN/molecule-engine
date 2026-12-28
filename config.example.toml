@@ -87,6 +87,22 @@ port = 3002
 request_timeout = 30
 workers = 16
 
+# 爬虫治理（可省略，以下为默认值）
+# 注意：服务端无法验证爬虫是否“真的遵守 robots.txt”，这里按 UA/IP 行为做兜底拦截：
+#  - 放行主流搜索引擎（Googlebot/Bingbot/Baiduspider 等）；
+#  - 默认封禁 SEO 外链爬虫（SemrushBot/AhrefsBot/MJ12bot 等）；
+#  - block_ai_crawlers 默认关闭，设为 true 后封禁 GPTBot/ClaudeBot/CCBot/Bytespider 等 AI 采集 UA；
+#  - 对机器人/可疑 UA 与高频访问不存在页面的 IP 限速（429）。
+[bot_protection]
+enabled = true
+block_ai_crawlers = false
+block_seo_scrapers = true
+blocked_user_agents = []
+allowed_user_agents = []
+bot_requests_per_minute = 120
+suspicious_requests_per_minute = 30
+scan_requests_per_minute = 60
+
 [server.cors]
 allowed_headers = []
 allowed_methods = []

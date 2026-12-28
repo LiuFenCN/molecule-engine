@@ -161,8 +161,159 @@ pub(super) async fn handle_api_post(
             "url": format!("/blog/article/{}", slug),
         })).into_response()
     } else {
-        Json(serde_json::json!({"error": "Post not found", "success": false})).into_response()
+        (StatusCode::NOT_FOUND, Json(serde_json::json!({"error": "Post not found", "success": false}))).into_response()
     }
+}
+
+// ============================================================================
+// 博客文章解析（API / SEO 首屏 / RSS 共用）
+// ============================================================================
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct BlogPostMeta {
+    pub slug: String,
+    pub title: String,
+    pub date: String,
+    pub excerpt: String,
+    pub tags: Vec<String>,
+    pub cover: String,
+    /// 文件最后修改时间（RFC3339），用于 sitemap lastmod。
+    pub modified: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct BlogPost {
+    pub meta: BlogPostMeta,
+    pub content_html: String,
+}
+
+fn fm_value<'a>(lines: &'a [&'a str], key: &str) -> Option<&'a str> {
+    let prefix = format!("{}:", key);
+    lines
+        .iter()
+        .find(|l| l.trim_start().starts_with(&prefix))
+        .and_then(|l| l.splitn(2, ':').nth(1))
+        .map(|s| s.trim().trim_matches('"').trim_matches('\''))
+        .filter(|s| !s.is_empty())
+}
+
+fn parse_front_matter(raw: &str) -> (Vec<&str>, String) {
+    let mut fm = Vec::new();
+    let lines: Vec<&str> = raw.lines().collect();
+    if lines.first().map(|l| l.trim() == "---").unwrap_or(false) {
+        if let Some(end) = lines.iter().skip(1).position(|l| l.trim() == "---") {
+            fm.extend_from_slice(&lines[1..=end]);
+            let body = lines[end + 2..].join("\n");
+            return (fm, body);
+        }
+    }
+    (fm, raw.to_string())
+}
+
+pub(super) fn parse_blog_post(slug: &str, raw: &str, modified: Option<String>) -> BlogPost {
+    let (fm, body) = parse_front_matter(raw);
+    let title = fm_value(&fm, "title")
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| slug.to_string());
+    let date = fm_value(&fm, "date").unwrap_or_default().to_string();
+    let cover = fm_value(&fm, "cover").unwrap_or_default().to_string();
+    let tags: Vec<String> = fm_value(&fm, "tags")
+        .map(|s| {
+            s.trim()
+                .trim_matches('[')
+                .trim_matches(']')
+                .split(',')
+                .map(|t| t.trim().trim_matches('"').trim_matches('\'').to_string())
+                .filter(|t| !t.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let content_html = markdown_to_html(&body);
+    let plain = super::seo::strip_html_text(&content_html);
+    let explicit_excerpt = fm_value(&fm, "excerpt").or_else(|| fm_value(&fm, "summary"));
+    let excerpt = match explicit_excerpt {
+        Some(s) => s.to_string(),
+        None => super::seo::truncate_chars(&plain, 200),
+    };
+    BlogPost {
+        meta: BlogPostMeta {
+            slug: slug.to_string(),
+            title,
+            date,
+            excerpt,
+            tags,
+            cover,
+            modified,
+        },
+        content_html,
+    }
+}
+
+fn file_modified_rfc3339(path: &std::path::Path) -> Option<String> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+    let dt: chrono::DateTime<chrono::Utc> = modified.into();
+    Some(dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
+
+/// 读取某站点全部 Markdown 文章元数据，按日期倒序。
+pub(super) fn list_blog_posts(site: &SiteEntry) -> Vec<BlogPostMeta> {
+    let posts_dir = site.content_dir.join("posts");
+    let mut posts = Vec::new();
+    let Ok(entries) = std::fs::read_dir(&posts_dir) else {
+        return posts;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.extension().map(|e| e == "md").unwrap_or(false) {
+            continue;
+        }
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let slug = path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let post = parse_blog_post(&slug, &raw, file_modified_rfc3339(&path));
+        posts.push(post.meta);
+    }
+    posts.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| a.slug.cmp(&b.slug)));
+    posts
+}
+
+/// 读取单篇文章的完整内容；slug 经 safe_child 校验，禁止路径穿越。
+pub(super) fn load_blog_post(site: &SiteEntry, slug: &str) -> Option<BlogPost> {
+    let posts_dir = site.content_dir.join("posts");
+    let file_path = crate::fs_util::safe_child(&posts_dir, &format!("{slug}.md"))?;
+    let raw = std::fs::read_to_string(&file_path).ok()?;
+    Some(parse_blog_post(slug, &raw, file_modified_rfc3339(&file_path)))
+}
+
+/// 把文章日期解析为 UTC 时间；支持 `YYYY-MM-DD`、RFC3339 与常见 ISO 日期时间。
+pub(super) fn parse_post_datetime(date: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    use chrono::{NaiveDate, NaiveDateTime, TimeZone, Utc};
+    let d = date.trim();
+    if d.is_empty() {
+        return None;
+    }
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(d) {
+        return Some(dt.with_timezone(&Utc));
+    }
+    for fmt in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M:%S", "%Y/%m/%d"] {
+        if let Ok(ndt) = NaiveDateTime::parse_from_str(d, fmt) {
+            return Some(Utc.from_utc_datetime(&ndt));
+        }
+    }
+    let date_part = d.split(['T', ' ']).next().unwrap_or(d).replace('/', "-");
+    for fmt in ["%Y-%m-%d", "%Y-%m-%d%H:%M:%S"] {
+        if let Ok(nd) = NaiveDate::parse_from_str(&date_part, fmt) {
+            if let Some(ndt) = nd.and_hms_opt(0, 0, 0) {
+                return Some(Utc.from_utc_datetime(&ndt));
+            }
+        }
+    }
+    None
 }
 
 
@@ -696,107 +847,7 @@ pub(super) async fn handle_collection_image(State(state): State<AppState>, Path(
 
 
 
-pub(super) async fn handle_rss(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
-    let content_dir = state.posts_dir(&host_of(&headers));
-    let site = state.resolve_site(&host_of(&headers));
-    let mut posts = Vec::new();
-    
-    if let Ok(entries) = std::fs::read_dir(content_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().map_or(false, |e| e == "md") {
-                if let Ok(content) = std::fs::read_to_string(&path) {
-                    let title = content.lines()
-                        .find(|l| l.starts_with("title:"))
-                        .and_then(|l| l.splitn(2, ':').nth(1))
-                        .map(|s| s.trim().trim_matches('"').trim_matches('\'').to_string())
-                        .unwrap_or_else(|| path.file_stem().unwrap_or_default().to_string_lossy().to_string());
-                    
-                    let date = content.lines()
-                        .find(|l| l.starts_with("date:"))
-                        .and_then(|l| l.splitn(2, ':').nth(1))
-                        .map(|s| s.trim().to_string())
-                        .unwrap_or_default();
-                    
-                    let excerpt = content.lines()
-                        .skip_while(|l| !l.starts_with("---"))
-                        .skip(1)
-                        .skip_while(|l| !l.starts_with("---"))
-                        .skip(1)
-                        .take_while(|l| !l.is_empty())
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                        .chars().take(200).collect::<String>();
-                    
-                    let slug = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
-                    let url = format!("{}/blog/article/{}", site.url.trim_end_matches('/'), slug);
-                    
-                    posts.push((title, url, date, excerpt, slug));
-                }
-            }
-        }
-    }
-    
-    posts.sort_by(|a, b| b.2.cmp(&a.2));
-    
-    let mut items_xml = String::new();
-    for (title, url, date, description, _slug) in posts.iter().take(20) {
-        items_xml.push_str(&format!(
-            "<item><title>{}</title><link>{}</link><pubDate>{}</pubDate><description>{}</description></item>\n",
-            escape_xml(title),
-            url,
-            date_to_rfc2822(date),
-            escape_xml(description)
-        ));
-    }
-    
-    let site_title = &site.title;
-    let site_desc = &site.description;
-    let site_url = &site.url;
-    
-    let rss = format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0">
-<channel>
-<title>{}</title>
-<description>{}</description>
-<link>{}</link>
-{}
-</channel>
-</rss>"#,
-        escape_xml(site_title),
-        escape_xml(site_desc),
-        site_url,
-        items_xml
-    );
-    
-    Response::builder()
-        .header(header::CONTENT_TYPE, "application/rss+xml; charset=utf-8")
-        .body(Body::from(rss))
-        .unwrap()
-}
-
-
-
-pub(super) fn escape_xml(s: &str) -> String {
-    s.replace('&', "&amp;")
-     .replace('<', "&lt;")
-     .replace('>', "&gt;")
-     .replace('"', "&quot;")
-     .replace('\'', "&apos;")
-}
-
-
-
-pub(super) fn date_to_rfc2822(date: &str) -> String {
-    if date.is_empty() {
-        return String::new();
-    }
-    date.to_string()
-}
+// RSS 生成已统一迁移到 seo.rs（按站点模板输出博客文章 / 论坛话题 / 导航书签）。
 
 
 

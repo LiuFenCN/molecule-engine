@@ -378,68 +378,177 @@ impl LoginThrottler {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BotVerdict {
+    /// 普通浏览器（不额外限速，按接口级限流处理）
+    Normal,
+    /// 放行的主流搜索引擎（允许抓取，但按爬虫速率限速）
+    AllowedBot,
+    /// 明确要拦截的 AI 采集器 / 批量外链爬虫 / 无头浏览器 / 自定义封禁
+    Blocked(&'static str),
+    /// 声称自己是机器人，但不属于放行名单 → 按爬虫速率限速
+    OtherBot,
+    /// 空 UA、脚本库或伪装不完整的 UA → 按更严格的速率限速
+    Suspicious,
+}
+
+#[derive(Clone)]
 pub struct BotDetector {
-    blocked_agents: Vec<String>,
-    required_agents: Vec<String>,
+    enabled: bool,
+    custom_blocked: Vec<String>,
+    allowed_bots: Vec<String>,
+    suspicious_agents: Vec<String>,
 }
 
 impl BotDetector {
     pub fn new() -> Self {
+        Self::from_config(&crate::config::BotProtectionConfig::default())
+    }
+
+    pub fn from_config(cfg: &crate::config::BotProtectionConfig) -> Self {
+        let mut allowed_bots: Vec<String> = [
+            "googlebot",
+            "bingbot",
+            "baiduspider",
+            "yandexbot",
+            "applebot",
+            "duckduckbot",
+            "sogou web spider",
+            "360spider",
+            "haosouspider",
+            "msnbot",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        allowed_bots.extend(cfg.allowed_user_agents.iter().map(|s| s.to_lowercase()));
+
+        let mut custom_blocked: Vec<String> = cfg
+            .blocked_user_agents
+            .iter()
+            .map(|s| s.trim().to_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if cfg.block_ai_crawlers {
+            custom_blocked.extend(
+                [
+                    "gptbot",
+                    "chatgpt-user",
+                    "oai-searchbot",
+                    "ccbot",
+                    "anthropic-ai",
+                    "claudebot",
+                    "claude-web",
+                    "perplexitybot",
+                    "perplexity-user",
+                    "google-extended",
+                    "applebot-extended",
+                    "bytespider",
+                    "amazonbot",
+                    "meta-externalagent",
+                    "facebookbot",
+                    "youbot",
+                    "diffbot",
+                ]
+                .iter()
+                .map(|s| s.to_string()),
+            );
+        }
+        if cfg.block_seo_scrapers {
+            custom_blocked.extend(
+                [
+                    "semrushbot",
+                    "ahrefsbot",
+                    "mj12bot",
+                    "dotbot",
+                    "blexbot",
+                    "dataforseo",
+                    "serpstatbot",
+                ]
+                .iter()
+                .map(|s| s.to_string()),
+            );
+        }
+
         Self {
-            blocked_agents: vec![
-                "curl".to_string(),
-                "wget".to_string(),
-                "python-requests".to_string(),
-                "scrapy".to_string(),
-                "axios".to_string(),
-                "go-http-client".to_string(),
-                "java/".to_string(),
-                "libwww-perl".to_string(),
-                "HttpClient".to_string(),
-                "phantomjs".to_string(),
-                "selenium".to_string(),
-                "puppeteer".to_string(),
-            ].iter().map(|s| s.to_lowercase()).collect(),
-            required_agents: vec![
-                "mozilla".to_string(),
-                "chrome".to_string(),
-                "safari".to_string(),
-                "firefox".to_string(),
-                "edg".to_string(),
-                "opera".to_string(),
-            ].iter().map(|s| s.to_lowercase()).collect(),
+            enabled: cfg.enabled,
+            custom_blocked,
+            allowed_bots,
+            suspicious_agents: [
+                "curl",
+                "wget",
+                "python-requests",
+                "python-urllib",
+                "scrapy",
+                "axios",
+                "go-http-client",
+                "java/",
+                "libwww-perl",
+                "httpclient",
+                "okhttp",
+                "phantomjs",
+                "selenium",
+                "puppeteer",
+                "playwright",
+                "masscan",
+                "nmap",
+                "zgrab",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
         }
     }
 
-    pub fn is_suspicious(&self, user_agent: &str) -> bool {
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// 根据 UA 给出处置建议。顺序很重要：显式封禁优先于搜索引擎放行，
+    /// 避免 `Applebot-Extended` 被 `applebot` 子串误放行。
+    pub fn classify(&self, user_agent: &str) -> BotVerdict {
+        if !self.enabled {
+            return BotVerdict::Normal;
+        }
         let ua = user_agent.to_lowercase();
-        for blocked in &self.blocked_agents {
-            if ua.contains(blocked) {
-                return true;
+        let trimmed = ua.trim();
+        if trimmed.is_empty() || trimmed == "-" {
+            return BotVerdict::Suspicious;
+        }
+        if ua.contains("headless") || ua.contains("phantom") || ua.contains("puppeteer") {
+            return BotVerdict::Blocked("headless");
+        }
+        for pat in &self.custom_blocked {
+            if ua.contains(pat) {
+                return BotVerdict::Blocked("unwanted-bot");
             }
         }
-        if ua.is_empty() || ua == " " || ua == "-" {
-            return true;
+        if self.allowed_bots.iter().any(|a| !a.is_empty() && ua.contains(a)) {
+            return BotVerdict::AllowedBot;
         }
-        let has_required = self.required_agents.iter().any(|r| ua.contains(r));
-        !has_required && !ua.contains("bot") && !ua.contains("spider") && !ua.contains("crawl")
+        if ua.contains("bot") || ua.contains("spider") || ua.contains("crawl") || ua.contains("slurp") {
+            return BotVerdict::OtherBot;
+        }
+        let looks_like_browser = ["mozilla", "chrome", "safari", "firefox", "edg", "opera"]
+            .iter()
+            .any(|r| ua.contains(r));
+        if !looks_like_browser || self.suspicious_agents.iter().any(|a| ua.contains(a)) {
+            return BotVerdict::Suspicious;
+        }
+        BotVerdict::Normal
     }
 
+    /// 旧接口保留：是否应直接拒绝。
     pub fn should_block(&self, user_agent: &str) -> bool {
-        let ua = user_agent.to_lowercase();
-        if ua.contains("headless") || ua.contains("phantom") || ua.contains("puppeteer") {
-            return true;
-        }
-        false
+        matches!(self.classify(user_agent), BotVerdict::Blocked(_))
     }
-}
 
-impl Clone for BotDetector {
-    fn clone(&self) -> Self {
-        Self {
-            blocked_agents: self.blocked_agents.clone(),
-            required_agents: self.required_agents.clone(),
-        }
+    /// 旧接口保留：是否属于需要限速的可疑 UA。
+    pub fn is_suspicious(&self, user_agent: &str) -> bool {
+        matches!(
+            self.classify(user_agent),
+            BotVerdict::OtherBot | BotVerdict::Suspicious
+        )
     }
 }
 
@@ -449,35 +558,140 @@ impl Default for BotDetector {
     }
 }
 
+/// 爬虫治理中间件：
+/// 1. 对明确不合规/未授权采集的 UA 返回 403；
+/// 2. 对放行搜索引擎、其他 bot、可疑/空 UA 分桶按 IP 限速；
+/// 3. 对不是搜索引擎却高频访问不存在页面（目录扫描）的 IP 返回 429。
 pub async fn check_bot_protection(
     State(state): State<AppState>,
     request: Request,
     next: Next,
 ) -> Response {
-    let ua = request.headers()
+    let ua = request
+        .headers()
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
+    let verdict = state.bot_detector.classify(ua);
+    let client_ip = extract_client_ip(&request);
+    let path = request.uri().path().to_string();
 
-    if state.bot_detector.should_block(ua) {
+    match verdict {
+        BotVerdict::Blocked(reason) => {
+            tracing::debug!(reason, ua = %ua.chars().take(120).collect::<String>(), "拦截不合规爬虫");
+            return Response::builder()
+                .status(StatusCode::FORBIDDEN)
+                .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                .header(header::CACHE_CONTROL, "no-store")
+                .body(Body::from("Forbidden: automated crawling is not allowed.\n"))
+                .unwrap();
+        }
+        BotVerdict::AllowedBot | BotVerdict::OtherBot => {
+            if !state
+                .bot_limiter
+                .check_rate_limit(&format!("bot:{}", client_ip))
+                .await
+            {
+                return too_many_requests();
+            }
+        }
+        BotVerdict::Suspicious => {
+            if !state
+                .suspicious_limiter
+                .check_rate_limit(&format!("suspicious:{}", client_ip))
+                .await
+            {
+                return too_many_requests();
+            }
+        }
+        BotVerdict::Normal => {}
+    }
+
+    // 明显的目录/漏洞探测（.php/.env/wp-admin 等）直接 404 并计入扫描限流，
+    // 不让 SPA fallback 返回 200（既是 soft-404 问题，也会掩盖扫描行为）。
+    if verdict != BotVerdict::AllowedBot && looks_like_probe_path(&path) {
+        if !state
+            .scan_limiter
+            .check_rate_limit(&format!("scan:{}", client_ip))
+            .await
+        {
+            return too_many_requests();
+        }
         return Response::builder()
-            .status(StatusCode::FORBIDDEN)
-            .body(Body::empty())
+            .status(StatusCode::NOT_FOUND)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .body(Body::from("Not Found\n"))
             .unwrap();
     }
 
-    if state.bot_detector.is_suspicious(ua) && !ua.is_empty() {
-        let client_ip = extract_client_ip(&request);
-        if !state.rate_limiter.check_rate_limit(&format!("suspicious:{}", client_ip)).await {
-            return Response::builder()
-                .status(StatusCode::TOO_MANY_REQUESTS)
-                .header(header::RETRY_AFTER, "60")
-                .body(Body::empty())
-                .unwrap();
-        }
+    let response = next.run(request).await;
+    if response.status() == StatusCode::NOT_FOUND
+        && verdict != BotVerdict::AllowedBot
+        && looks_like_scan_path(&path)
+        && !state
+            .scan_limiter
+            .check_rate_limit(&format!("scan:{}", client_ip))
+            .await
+    {
+        return too_many_requests();
     }
+    response
+}
 
-    next.run(request).await
+fn too_many_requests() -> Response {
+    Response::builder()
+        .status(StatusCode::TOO_MANY_REQUESTS)
+        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .header(header::RETRY_AFTER, "60")
+        .body(Body::from("Too Many Requests\n"))
+        .unwrap()
+}
+
+/// 明显的目录扫描/漏洞探测路径。
+fn looks_like_probe_path(path: &str) -> bool {
+    let p = path.to_lowercase();
+    if p.contains("..")
+        || p.contains("%2e%2e")
+        || p.starts_with("/.env")
+        || p.starts_with("/.git")
+        || p.starts_with("/.svn")
+        || p.starts_with("/.aws")
+        || p.starts_with("/.ds_store")
+        || p.starts_with("/.vscode")
+    {
+        return true;
+    }
+    let exts = [".php", ".asp", ".aspx", ".jsp", ".cgi", ".action", ".do"];
+    if exts.iter().any(|e| p.ends_with(e)) {
+        return true;
+    }
+    [
+        "/wp-admin",
+        "/wp-login",
+        "/wp-content",
+        "/wp-includes",
+        "/wordpress",
+        "/phpmyadmin",
+        "/pma/",
+        "/cgi-bin/",
+        "/vendor/phpunit",
+        "/actuator",
+        "/xmlrpc",
+        "/administrator",
+        "/config.php",
+        "/backup.sql",
+    ]
+    .iter()
+    .any(|m| p.contains(m))
+}
+
+/// 只把「看起来是页面/目录探测」的 404 计入扫描阈值；缺图片/静态资源不算。
+fn looks_like_scan_path(path: &str) -> bool {
+    if path.starts_with("/assets/") || path.starts_with("/navcathi/") {
+        return false;
+    }
+    let last = path.rsplit('/').next().unwrap_or("");
+    !last.contains('.')
 }
 
 pub async fn rate_limit_middleware(

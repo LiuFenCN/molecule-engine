@@ -134,10 +134,18 @@ async fn serve_spa_index(
     let host = host_of(headers);
     let origin = seo::origin_for(site, headers);
     let is_forum = site.template.eq_ignore_ascii_case("forum");
+    let is_blog = site.template.eq_ignore_ascii_case("blog");
+    let is_nav = site.template.eq_ignore_ascii_case("nav");
     let is_admin = path == "/admin" || path.starts_with("/admin/");
     let private = is_admin || seo::is_private_path(path);
     let site_desc = if site.description.trim().is_empty() {
-        format!("{} 社区站点，发现话题、分享经验、认识同好。", site.title)
+        if is_forum {
+            format!("{} 社区站点，发现话题、分享经验、认识同好。", site.title)
+        } else if is_blog {
+            format!("{} · 记录生活、技术与思考。", site.title)
+        } else {
+            format!("{} · 网址导航与书签收藏。", site.title)
+        }
     } else {
         site.description.clone()
     };
@@ -224,6 +232,75 @@ async fn serve_spa_index(
                     );
                 }
             }
+        } else if is_blog {
+            let article_prefix = "/blog/article/";
+            if path.starts_with(article_prefix) {
+                let slug = path[article_prefix.len()..].trim_end_matches('/');
+                let post = if slug.is_empty() || slug.contains('/') {
+                    None
+                } else {
+                    content::load_blog_post(site, slug)
+                };
+                if let Some(post) = post {
+                    let m = &post.meta;
+                    let canonical = format!("{origin}/blog/article/{}", m.slug);
+                    meta.title = format!("{} · {}", m.title, site.title);
+                    meta.description = seo::meta_description(&m.excerpt, &site_desc);
+                    meta.canonical = Some(canonical.clone());
+                    meta.og_type = "article";
+                    meta.jsonld = Some(seo::blog_posting_jsonld(&post, &canonical, site, &origin));
+                    let ssr = seo::render_blog_post_ssr(&post, site);
+                    html = seo::inject_root_html(&html, &ssr);
+                } else {
+                    status = StatusCode::NOT_FOUND;
+                    meta.title = format!("文章不存在 · {}", site.title);
+                    meta.description = "这篇文章可能已被删除，或者链接有误。".to_string();
+                    meta.canonical = None;
+                    meta.robots = Some("noindex, nofollow");
+                    let ssr = format!(
+                        "<main class=\"seo-ssr\" style=\"max-width:760px;margin:0 auto;padding:48px 18px;font-family:system-ui,sans-serif\"><h1>文章不存在</h1><p>这篇文章可能已被删除，或者链接有误。</p><p><a href=\"/\">返回首页</a></p></main>"
+                    );
+                    html = seo::inject_root_html(&html, &ssr);
+                }
+            } else if path == "/"
+                || path == "/blog"
+                || path == "/blog/"
+                || path == "/blog/articles"
+                || path == "/blog/articles/"
+            {
+                let posts = content::list_blog_posts(site);
+                if path == "/" {
+                    meta.canonical = Some(format!("{origin}/"));
+                    meta.jsonld = Some(seo::website_jsonld(site, &origin));
+                } else {
+                    meta.title = format!("文章 · {}", site.title);
+                    let canon_path = if path.starts_with("/blog/articles") { "/blog/articles" } else { "/blog" };
+                    meta.canonical = Some(format!("{origin}{canon_path}"));
+                    meta.description = format!("{} 的全部文章与随笔。", site.title);
+                }
+                let ssr = seo::render_blog_list_ssr(&posts, site);
+                html = seo::inject_root_html(&html, &ssr);
+            } else if let Some((title, desc)) = seo::static_page_meta(path) {
+                meta.title = format!("{title} · {}", site.title);
+                meta.description = desc.to_string();
+                meta.canonical = Some(seo::canonical_for(&origin, path));
+            } else {
+                meta.canonical = Some(seo::canonical_for(&origin, path));
+            }
+        } else if is_nav {
+            if path == "/" || path == "/nav" || path == "/nav/" {
+                meta.canonical = Some(format!("{origin}/"));
+                meta.jsonld = Some(seo::website_jsonld(site, &origin));
+                let (groups, _) = nav::load_nav_groups();
+                let ssr = seo::render_nav_ssr(&groups, site);
+                html = seo::inject_root_html(&html, &ssr);
+            } else if let Some((title, desc)) = seo::static_page_meta(path) {
+                meta.title = format!("{title} · {}", site.title);
+                meta.description = desc.to_string();
+                meta.canonical = Some(seo::canonical_for(&origin, path));
+            } else {
+                meta.canonical = Some(seo::canonical_for(&origin, path));
+            }
         } else if let Some((title, desc)) = seo::static_page_meta(path) {
             meta.title = format!("{title} · {}", site.title);
             meta.description = desc.to_string();
@@ -233,7 +310,11 @@ async fn serve_spa_index(
         }
     }
 
-    let tags = seo::render_head_tags(&meta, &site.title);
+    html = seo::remove_meta_description(&html);
+    let mut tags = seo::render_head_tags(&meta, &site.title);
+    if !private && meta.robots.is_none() {
+        tags.push_str(&seo::rss_autodiscovery(&origin, &site.title));
+    }
     html = seo::inject_head_tags(&html, &tags);
     html = inject_site_title(&html, &seo::html_escape(&meta.title));
     let mut response = Html(html).into_response();

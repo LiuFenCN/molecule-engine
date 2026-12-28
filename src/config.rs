@@ -61,7 +61,70 @@ pub struct Config {
     pub smtp: SmtpConfig,
 
     #[serde(default)]
+    pub bot_protection: BotProtectionConfig,
+
+    #[serde(default)]
     pub extra: HashMap<String, serde_json::Value>,
+}
+
+/// 爬虫治理配置（`[bot_protection]`）。
+///
+/// 说明：服务端无法验证对方是否真的遵守了 robots.txt，能做的是：
+/// 1. 按 UA 放行主流搜索引擎，封禁已知的 AI 采集器 / SEO 外链爬虫 / 无头浏览器；
+/// 2. 对声明自己是 bot 或 UA 可疑的请求按 IP 限速；
+/// 3. 对短时间内高频请求不存在页面（目录扫描/暴力探测）的 IP 限速。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BotProtectionConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// 是否封禁主流 AI 训练/采集器（默认关闭，开启后对这些 UA 返回 403）。
+    #[serde(default)]
+    pub block_ai_crawlers: bool,
+    /// 是否封禁常见 SEO 外链/批量抓取工具（默认开启，主流搜索引擎不受影响）。
+    #[serde(default = "default_true")]
+    pub block_seo_scrapers: bool,
+    /// 额外按 UA 子串封禁（大小写不敏感）。
+    #[serde(default)]
+    pub blocked_user_agents: Vec<String>,
+    /// 额外放行的搜索引擎 UA 子串（大小写不敏感，优先于封禁规则）。
+    #[serde(default)]
+    pub allowed_user_agents: Vec<String>,
+    /// 声明为爬虫（bot/spider/crawl）的请求每 IP 每分钟上限。
+    #[serde(default = "default_bot_rate_limit")]
+    pub bot_requests_per_minute: usize,
+    /// 可疑 UA / 空 UA 的请求每 IP 每分钟上限。
+    #[serde(default = "default_suspicious_rate_limit")]
+    pub suspicious_requests_per_minute: usize,
+    /// 高频访问不存在页面（目录扫描）每 IP 每分钟上限。
+    #[serde(default = "default_scan_rate_limit")]
+    pub scan_requests_per_minute: usize,
+}
+
+impl Default for BotProtectionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            block_ai_crawlers: false,
+            block_seo_scrapers: true,
+            blocked_user_agents: Vec::new(),
+            allowed_user_agents: Vec::new(),
+            bot_requests_per_minute: default_bot_rate_limit(),
+            suspicious_requests_per_minute: default_suspicious_rate_limit(),
+            scan_requests_per_minute: default_scan_rate_limit(),
+        }
+    }
+}
+
+fn default_bot_rate_limit() -> usize {
+    120
+}
+
+fn default_suspicious_rate_limit() -> usize {
+    30
+}
+
+fn default_scan_rate_limit() -> usize {
+    60
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -436,6 +499,7 @@ impl Default for Config {
             scheduler: SchedulerConfig::default(),
             register: default_register(),
             smtp: default_smtp(),
+            bot_protection: BotProtectionConfig::default(),
             extra: HashMap::new(),
         }
     }

@@ -101,7 +101,6 @@ mod admin;
 mod setup;
 mod restart;
 use spa::*;
-use seo::*;
 use guards::*;
 use nav::*;
 use media::*;
@@ -132,6 +131,9 @@ pub struct Server {
     pub rate_limiter: crate::middleware::security::RateLimiter,
     pub login_throttler: crate::middleware::security::LoginThrottler,
     pub bot_detector: crate::middleware::security::BotDetector,
+    pub bot_limiter: crate::middleware::security::RateLimiter,
+    pub suspicious_limiter: crate::middleware::security::RateLimiter,
+    pub scan_limiter: crate::middleware::security::RateLimiter,
     pub user_store: Arc<crate::user::UserStore>,
     pub captcha_store: CaptchaStore,
     pub csrf_store: CsrfStore,
@@ -168,6 +170,9 @@ pub struct AppState {
     pub rate_limiter: crate::middleware::security::RateLimiter,
     pub login_throttler: crate::middleware::security::LoginThrottler,
     pub bot_detector: crate::middleware::security::BotDetector,
+    pub bot_limiter: crate::middleware::security::RateLimiter,
+    pub suspicious_limiter: crate::middleware::security::RateLimiter,
+    pub scan_limiter: crate::middleware::security::RateLimiter,
     pub user_store: Arc<crate::user::UserStore>,
     pub captcha_store: CaptchaStore,
     pub csrf_store: CsrfStore,
@@ -234,7 +239,11 @@ impl Server {
 
         let rate_limiter = crate::middleware::security::RateLimiter::new(30, 60);
         let login_throttler = crate::middleware::security::LoginThrottler::new(5, 900);
-        let bot_detector = crate::middleware::security::BotDetector::new();
+        let bp = &config.bot_protection;
+        let bot_detector = crate::middleware::security::BotDetector::from_config(bp);
+        let bot_limiter = crate::middleware::security::RateLimiter::new(bp.bot_requests_per_minute.max(1), 60);
+        let suspicious_limiter = crate::middleware::security::RateLimiter::new(bp.suspicious_requests_per_minute.max(1), 60);
+        let scan_limiter = crate::middleware::security::RateLimiter::new(bp.scan_requests_per_minute.max(1), 60);
         let user_store = Arc::new(crate::user::UserStore::new(&data_dir));
         let backup_service = Arc::new(BackupService::new(std::path::Path::new(".")));
         let backup_progress = Arc::new(RwLock::new(crate::backup::BackupProgress::default()));
@@ -256,6 +265,9 @@ impl Server {
             rate_limiter,
             login_throttler,
             bot_detector,
+            bot_limiter,
+            suspicious_limiter,
+            scan_limiter,
             user_store,
             captcha_store: CaptchaStore::new(),
             csrf_store: CsrfStore::new(),
@@ -306,6 +318,9 @@ impl Server {
             rate_limiter: self.rate_limiter.clone(),
             login_throttler: self.login_throttler.clone(),
             bot_detector: self.bot_detector.clone(),
+            bot_limiter: self.bot_limiter.clone(),
+            suspicious_limiter: self.suspicious_limiter.clone(),
+            scan_limiter: self.scan_limiter.clone(),
             user_store: self.user_store.clone(),
             captcha_store: self.captcha_store.clone(),
             csrf_store: self.csrf_store.clone(),
@@ -628,9 +643,12 @@ impl Server {
             .route("/gallery-img/{*path}", get(handle_gallery_image))
             .route("/gallery-uploads/{*path}", get(handle_gallery_upload_image))
             .route("/collection-images/{id}/{filename}", get(handle_collection_image))
-            .route("/rss.xml", get(handle_rss))
-            .route("/robots.txt", get(handle_robots_txt))
-            .route("/sitemap.xml", get(handle_sitemap))
+            .route("/rss.xml", get(seo::handle_rss))
+            .route("/feed.xml", get(seo::handle_rss))
+            .route("/rss", get(seo::handle_rss))
+            .route("/feed", get(seo::handle_rss))
+            .route("/robots.txt", get(seo::handle_robots_txt))
+            .route("/sitemap.xml", get(seo::handle_sitemap))
             .route("/navcathi/{*path}", get(handle_navcathi_static))
             .route("/images/{*path}", get(handle_navcathi_static))
             .route("/static/{*path}", get(handle_navcathi_static))
@@ -714,6 +732,9 @@ impl Server {
                 loop {
                     ticker.tick().await;
                     state.rate_limiter.cleanup().await;
+                    state.bot_limiter.cleanup().await;
+                    state.suspicious_limiter.cleanup().await;
+                    state.scan_limiter.cleanup().await;
                     state.login_throttler.cleanup().await;
                     auth::cleanup_sessions(&state.sessions).await;
                     state.csrf_store.cleanup();
