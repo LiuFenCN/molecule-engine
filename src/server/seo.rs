@@ -225,7 +225,42 @@ pub(super) fn is_private_path(path: &str) -> bool {
         || p.starts_with("/admin/")
 }
 
-/// 将站点模板自带的空壳容器替换为首屏 HTML（React/Vue 挂载后会整体覆盖）。
+/// 判断路径是否是 React 站点（博客/导航模板）真实注册的前端路由。
+/// 只有白名单内的路径才回落到 SPA；其他未知子路径返回真实 404，避免 soft-404。
+pub(super) fn is_known_react_route(path: &str) -> bool {
+    let raw = path.trim();
+    if raw.is_empty() || raw == "/" {
+        return true;
+    }
+    let p = raw.trim_end_matches('/');
+    match p {
+        "/camp" | "/galaxy" | "/nav" | "/gallery" | "/login" | "/register" | "/admin"
+        | "/blog" | "/blog/articles" | "/blog/search" | "/blog/gallery" | "/blog/diary"
+        | "/blog/tags" | "/blog/about" | "/blog/movies" | "/blog/games"
+        | "/blog/projects" | "/blog/links" | "/blog/products" => true,
+        _ => {
+            if let Some(rest) = p.strip_prefix("/admin/") {
+                return !rest.is_empty();
+            }
+            if let Some(rest) = p.strip_prefix("/blog/article/") {
+                return !rest.is_empty() && !rest.contains('/');
+            }
+            if let Some(rest) = p.strip_prefix("/blog/tags/") {
+                return !rest.is_empty() && !rest.contains('/');
+            }
+            false
+        }
+    }
+}
+
+pub(super) fn render_react_not_found_ssr(site: &SiteEntry) -> String {
+    format!(
+        "<main class=\"seo-ssr\" style=\"{SSR_STYLE}\"><h1>页面不存在</h1><p>你访问的页面可能已被删除，或者链接有误。</p><p><a href=\"/\">返回{}首页</a></p></main>",
+        html_escape(&site.title)
+    )
+}
+
+/// 站点模板自带的空壳容器替换为首屏 HTML（React/Vue 挂载后会整体覆盖）。
 pub(super) fn inject_root_html(html: &str, inner: &str) -> String {
     if let Some(root) = html.find("<div id=\"root\"></div>") {
         let mut s = String::with_capacity(html.len() + inner.len());

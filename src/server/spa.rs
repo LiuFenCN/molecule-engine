@@ -157,7 +157,19 @@ async fn serve_spa_index(
         meta.canonical = None;
     }
 
-    if !private {
+    let react_not_found = (is_blog || is_nav)
+        && !is_admin
+        && !seo::is_known_react_route(path);
+
+    if react_not_found {
+        status = StatusCode::NOT_FOUND;
+        meta.title = format!("页面不存在 · {}", site.title);
+        meta.description = "你访问的页面可能已被删除，或者链接有误。".to_string();
+        meta.canonical = None;
+        meta.robots = Some("noindex, nofollow");
+        let ssr = seo::render_react_not_found_ssr(site);
+        html = seo::inject_root_html(&html, &ssr);
+    } else if !private {
         // 论坛详情页：服务端注入独立元信息 + 话题与楼层首屏正文。
         let detail_id: Option<Option<i64>> = path.strip_prefix("/d/").map(|rest| {
             let trimmed = rest.trim_end_matches('/');
@@ -383,7 +395,9 @@ pub(super) async fn handle_site_boot_js(
 ) -> impl IntoResponse {
     let host = host_of(&headers);
     let site = state.resolve_site(&host);
-    let js = format!("window.__SITE__={};", site_boot_json(site));
+    let boot = site_boot_json(site);
+    let title_sync = client_title_sync_js(site);
+    let js = format!("window.__SITE__={};\n{}", boot, title_sync);
     let mut resp = Response::new(Body::from(js));
     resp.headers_mut().insert(
         header::CONTENT_TYPE,
@@ -394,6 +408,64 @@ pub(super) async fn handle_site_boot_js(
         HeaderValue::from_static("no-cache"),
     );
     resp
+}
+
+/// 前端路由切换后同步 `document.title`（挂在同源 /site-boot.js 里，兼容 CSP）。
+/// 仅处理博客/导航的 React 前端；论坛模板自己维护标题。
+pub(super) fn client_title_sync_js(site: &SiteEntry) -> String {
+    let title_json = serde_json::to_string(&site.title).unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        r#"(function(){{
+  var site=window.__SITE__||{{}};
+  var tpl=String(site.template||'').toLowerCase();
+  if(tpl==='forum'||!tpl) return;
+  var SITE_TITLE={title_json};
+  var MAP={{'/blog/articles':'文章','/blog/tags':'标签','/blog/about':'关于','/blog/gallery':'相册','/blog/diary':'日记','/blog/movies':'影视','/blog/games':'游戏','/blog/projects':'项目','/blog/links':'友链','/blog/products':'好物','/blog/search':'搜索','/blog':'文章'}};
+  function clean(p){{ p=String(p||'/'); if(p.length>1) p=p.replace(/\/+$/,''); return p||'/'; }}
+  function desired(){{
+    var p=clean(location.pathname);
+    if(p==='/'||p==='/camp'||p==='/galaxy'||p==='/nav') return SITE_TITLE;
+    if(MAP[p]) return MAP[p]+' · '+SITE_TITLE;
+    if(p.indexOf('/blog/article/')===0){{
+      var h=document.querySelector('#root h1,article h1');
+      var t=h&&h.textContent?h.textContent.trim():'';
+      if(t && t.length<=120) return t+' · '+SITE_TITLE;
+      return null;
+    }}
+    if(p.indexOf('/blog/tags/')===0) return '标签 · '+SITE_TITLE;
+    if(p==='/login') return '登录 · '+SITE_TITLE;
+    if(p==='/register') return '注册 · '+SITE_TITLE;
+    if(p==='/admin'||p.indexOf('/admin/')===0) return '管理后台 · '+SITE_TITLE;
+    return null;
+  }}
+  var timer=null;
+  function sync(){{
+    if(timer) clearTimeout(timer);
+    timer=setTimeout(function(){{
+      try{{ var d=desired(); if(d && document.title!==d) document.title=d; }}catch(e){{}}
+    }},80);
+  }}
+  try{{
+    var _ps=history.pushState, _rs=history.replaceState;
+    if(!_ps.__seoSync){{
+      history.pushState=function(){{ var r=_ps.apply(this,arguments); sync(); return r; }};
+      history.pushState.__seoSync=true;
+    }}
+    if(!_rs.__seoSync){{
+      history.replaceState=function(){{ var r=_rs.apply(this,arguments); sync(); return r; }};
+      history.replaceState.__seoSync=true;
+    }}
+    window.addEventListener('popstate',sync);
+    function init(){{
+      sync();
+      try{{ new MutationObserver(sync).observe(document.body,{{childList:true,subtree:true}}); }}catch(e){{}}
+    }}
+    if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init);
+    else init();
+  }}catch(e){{}}
+}})();"#,
+        title_json = title_json
+    )
 }
 
 /// 在 HTML 的 `</head>` 之前插入同源启动脚本引用；真正的站点数据由 `/site-boot.js` 下发。
