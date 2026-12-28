@@ -118,26 +118,139 @@ pub(super) async fn handle_spa_asset(
 }
 
 async fn serve_spa_index(
-    _state: &AppState,
+    state: &AppState,
     site: &SiteEntry,
     frontend_dist: &std::path::Path,
+    path: &str,
+    headers: &HeaderMap,
 ) -> axum::response::Response {
-    if let Ok(html) = tokio::fs::read_to_string(frontend_dist.join("index.html")).await {
-        // 注入当前站点标题与站点信息（模板名等），使前端不再硬编码任何域名。
-        let html = inject_site_title(&html, &site.title);
-        let html = inject_site_boot(&html);
-        let mut response = Html(html).into_response();
-        response.headers_mut().insert(
-            axum::http::header::CACHE_CONTROL,
-            HeaderValue::from_static("no-cache"),
-        );
-        response
+    let Ok(raw_html) = tokio::fs::read_to_string(frontend_dist.join("index.html")).await else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response();
+    };
+    // 先注入站点标题与站点信息（模板名等），使前端不再硬编码任何域名。
+    let mut html = inject_site_title(&raw_html, &seo::html_escape(&site.title));
+    html = inject_site_boot(&html);
+
+    let host = host_of(headers);
+    let origin = seo::origin_for(site, headers);
+    let is_forum = site.template.eq_ignore_ascii_case("forum");
+    let is_admin = path == "/admin" || path.starts_with("/admin/");
+    let private = is_admin || seo::is_private_path(path);
+    let site_desc = if site.description.trim().is_empty() {
+        format!("{} 社区站点，发现话题、分享经验、认识同好。", site.title)
     } else {
-        (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+        site.description.clone()
+    };
+    let mut status = StatusCode::OK;
+    let mut meta = seo::SeoMeta::new(site.title.clone(), site_desc.clone());
+    meta.canonical = Some(seo::canonical_for(&origin, if private { "/" } else { path }));
+    if private {
+        meta.robots = Some("noindex, nofollow");
+        meta.canonical = None;
     }
+
+    if !private {
+        // 论坛详情页：服务端注入独立元信息 + 话题与楼层首屏正文。
+        let detail_id: Option<Option<i64>> = path.strip_prefix("/d/").map(|rest| {
+            let trimmed = rest.trim_end_matches('/');
+            trimmed
+                .split(['-', '_'])
+                .next()
+                .unwrap_or("")
+                .parse::<i64>()
+                .ok()
+        });
+        if is_forum && detail_id.is_some() {
+            let id_opt = detail_id.unwrap_or(None);
+            let mut found = None;
+            if let Some(id) = id_opt {
+                match state.forum_store(&host).discussion(id).await {
+                    Ok(d) => found = d,
+                    Err(e) => tracing::warn!("SEO 首屏读取话题 {id} 失败: {e}"),
+                }
+            }
+            if let Some(detail) = found {
+                let d = &detail.discussion;
+                let canonical = format!("{origin}/d/{}", d.id);
+                let (topic_html, posts_html, summary) = seo::render_topic_ssr(&detail);
+                meta.title = format!("{} · {}", d.title, site.title);
+                meta.description = seo::meta_description(&summary, &site_desc);
+                meta.canonical = Some(canonical.clone());
+                meta.og_type = "article";
+                meta.jsonld = Some(seo::topic_jsonld(&detail, &canonical));
+                // 首屏直接展示详情、隐藏首页壳；前端加载后会接管并重渲染同一容器。
+                html = html.replace(
+                    "<section id=\"home-view\" aria-live=\"polite\">",
+                    "<section id=\"home-view\" aria-live=\"polite\" hidden>",
+                );
+                html = html.replace(
+                    "<section id=\"detail-view\" hidden aria-live=\"polite\">",
+                    "<section id=\"detail-view\" aria-live=\"polite\">",
+                );
+                if let Some(next) = seo::replace_inner(&html, "id=\"topic-card\">", "</article>", &topic_html) {
+                    html = next;
+                }
+                if let Some(next) = seo::replace_inner(&html, "id=\"post-list\">", "</div>", &posts_html) {
+                    html = next;
+                }
+            } else {
+                status = StatusCode::NOT_FOUND;
+                meta.title = format!("话题不存在 · {}", site.title);
+                meta.description = "这个话题可能还没有发布，或者已被删除。".to_string();
+                meta.canonical = None;
+                meta.robots = Some("noindex, nofollow");
+                html = html.replace(
+                    "<section id=\"home-view\" aria-live=\"polite\">",
+                    "<section id=\"home-view\" aria-live=\"polite\" hidden>",
+                );
+                html = html.replace(
+                    "<section id=\"not-found\" class=\"card not-found\" hidden>",
+                    "<section id=\"not-found\" class=\"card not-found\">",
+                );
+            }
+        } else if is_forum && (path == "/" || path.is_empty()) {
+            meta.canonical = Some(format!("{origin}/"));
+            meta.jsonld = Some(seo::website_jsonld(site, &origin));
+            if let Ok((cards, _)) = state
+                .forum_store(&host)
+                .discussions(None, "latest", None, 1, 20, None, None)
+                .await
+            {
+                let cards_html = seo::render_home_cards(&cards);
+                if !cards_html.is_empty() {
+                    html = html.replace(
+                        "<div class=\"state\">正在加载话题…</div>",
+                        &cards_html,
+                    );
+                }
+            }
+        } else if let Some((title, desc)) = seo::static_page_meta(path) {
+            meta.title = format!("{title} · {}", site.title);
+            meta.description = desc.to_string();
+            meta.canonical = Some(seo::canonical_for(&origin, path));
+        } else if !is_forum {
+            meta.canonical = Some(seo::canonical_for(&origin, path));
+        }
+    }
+
+    let tags = seo::render_head_tags(&meta, &site.title);
+    html = seo::inject_head_tags(&html, &tags);
+    html = inject_site_title(&html, &seo::html_escape(&meta.title));
+    let mut response = Html(html).into_response();
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        HeaderValue::from_static("no-cache"),
+    );
+    response
 }
 
-pub(super) async fn handle_react_spa(state: &AppState, host: Option<&str>) -> axum::response::Response {
+pub(super) async fn handle_react_spa(
+    state: &AppState,
+    host: Option<&str>,
+    path: &str,
+    headers: &HeaderMap,
+) -> axum::response::Response {
     // 解析当前站点（无 host 时回退到首个站点，用于 /admin 等全局页面）。
     let site = match host {
         Some(h) => state.resolve_site(h),
@@ -145,7 +258,7 @@ pub(super) async fn handle_react_spa(state: &AppState, host: Option<&str>) -> ax
     };
 
     let frontend_dist = spa_dist_dir(state, site);
-    serve_spa_index(state, site, &frontend_dist).await
+    serve_spa_index(state, site, &frontend_dist, path, headers).await
 }
 
 
@@ -294,7 +407,7 @@ pub(super) async fn handle_frontend_spa_or_404(
             .get(header::HOST)
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
-        handle_react_spa(&state, Some(host)).await.into_response()
+        handle_react_spa(&state, Some(host), path, request.headers()).await.into_response()
     }
 }
 
@@ -309,6 +422,6 @@ pub(super) async fn handle_admin_spa(State(state): State<AppState>, headers: Hea
     // 仍按当前 Host 解析站点以注入对应站点信息。
     let site = state.resolve_site(&host_of(&headers));
     let dist = global_spa_dist_dir(&state);
-    serve_spa_index(&state, site, &dist).await
+    serve_spa_index(&state, site, &dist, "/admin", &headers).await
 }
 

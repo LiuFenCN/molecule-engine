@@ -155,6 +155,24 @@ enum ForumCommands {
         #[arg(long, value_name = "FILE")]
         json_file: PathBuf,
     },
+    /// 给仍在使用旧密码哈希的账号批量发送“论坛安全升级”邮件（默认只预览，不实际发送）
+    NotifyLegacyUsers {
+        /// 目标站点 id
+        #[arg(long, value_name = "SITE_ID")]
+        site: String,
+
+        /// 真正发送邮件；不加此参数只列出收件人（干跑）
+        #[arg(long)]
+        send: bool,
+
+        /// 本次最多发送/预览多少个账号（从上次断点继续）
+        #[arg(long, value_name = "N")]
+        limit: Option<usize>,
+
+        /// 邮件里附带的论坛地址（默认取站点配置的 url/domain）
+        #[arg(long, value_name = "URL")]
+        site_url: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -769,6 +787,121 @@ async fn handle_forum(config_path: PathBuf, action: ForumCommands) -> molecule_e
                 s.skipped
             );
         }
+        ForumCommands::NotifyLegacyUsers { site, send, limit, site_url } => {
+            const NOTICE: &str = "legacy_security_upgrade_2026";
+            let data_dir = data_dir_for(&site)?;
+            let entry = sites.iter().find(|s| s.id == site).unwrap();
+            let base_url = site_url
+                .or_else(|| {
+                    let u = entry.url.trim().trim_end_matches('/');
+                    (!u.is_empty()).then(|| u.to_string())
+                })
+                .or_else(|| {
+                    let d = entry.domain.trim();
+                    (!d.is_empty()).then(|| format!("https://{d}"))
+                })
+                .ok_or_else(|| {
+                    molecule_engine::Error::Config("站点未配置 url/domain，请用 --site-url 指定".to_string())
+                })?;
+            let users = molecule_engine::user::UserStore::new(std::path::Path::new("data"))
+                .list_users()
+                .await;
+            let store = molecule_engine::forum::ForumStore::new(&data_dir);
+            let states = store
+                .email_notice_states(NOTICE)
+                .await
+                .map_err(|e| molecule_engine::Error::Internal(e.to_string()))?;
+            let mut pending: Vec<(String, String)> = Vec::new();
+            let mut skipped_done = 0usize;
+            let mut skipped_bad_email = 0usize;
+            for u in &users {
+                if u.password_hash.starts_with("$argon2") {
+                    continue;
+                }
+                if !(u.password_hash.starts_with("$P$")
+                    || u.password_hash.starts_with("$H$")
+                    || u.password_hash.starts_with("$2y$")
+                    || u.password_hash.starts_with("$2a$")
+                    || u.password_hash.starts_with("$2b$"))
+                {
+                    continue;
+                }
+                let email = u.email.trim().to_ascii_lowercase();
+                let valid = email.contains('@')
+                    && !email.ends_with("@flarum.invalid")
+                    && !email.chars().any(|c| c.is_whitespace());
+                if !valid {
+                    skipped_bad_email += 1;
+                    continue;
+                }
+                if matches!(states.get(&email).map(String::as_str), Some("sent") | Some("failed")) {
+                    skipped_done += 1;
+                    continue;
+                }
+                pending.push((u.username.clone(), email));
+            }
+            let total = pending.len();
+            if let Some(n) = limit {
+                pending.truncate(n);
+            }
+            println!(
+                "==> 旧哈希账号邮件通知：待发送 {}（本次处理 {}），已处理跳过 {}，无有效邮箱跳过 {}，站点 {}",
+                total,
+                pending.len(),
+                skipped_done,
+                skipped_bad_email,
+                base_url
+            );
+            if !send {
+                for (username, email) in &pending {
+                    println!("[dry-run] {username} <{email}>");
+                }
+                println!("当前为干跑模式；确认正式上线并检查名单后，加 --send 才会真正发信。");
+                return Ok(());
+            }
+            if !config.smtp.enabled {
+                return Err(molecule_engine::Error::Config(
+                    "SMTP 未启用，无法发送通知邮件（检查 config.toml 的 [smtp].enabled 与环境变量）".to_string(),
+                ));
+            }
+            let smtp = molecule_engine::email::SmtpConfig {
+                enabled: config.smtp.enabled,
+                host: config.smtp.host.clone(),
+                port: config.smtp.port,
+                username: config.smtp.username.clone(),
+                password: config.smtp.password.clone(),
+                from_name: config.smtp.from_name.clone(),
+                from_email: config.smtp.from_email.clone(),
+            };
+            let email_service = molecule_engine::email::EmailService::new(smtp);
+            let mut sent = 0usize;
+            let mut failed = 0usize;
+            for (username, email) in pending {
+                let link = format!("{base_url}/");
+                let html = format!(
+                    "<p>{}，你好：</p>\
+                     <p>猫HI 同好社区已完成论坛系统安全升级。你的账号和旧站数据已经迁移到新站，<b>可以继续使用原来的用户名和密码登录</b>。</p>\
+                     <p>新系统会在你首次成功登录后自动升级密码存储方式，不需要你手动改密码。若忘记密码，可通过登录页的找回密码功能重设。</p>\
+                     <p>论坛地址：<a href=\"{link}\">{link}</a></p>\
+                     <p>如非本人操作或对账号有疑问，请直接回复本邮件联系管理员。</p>",
+                    html_escape_min(username.trim())
+                );
+                let subject = "猫HI 同好社区 · 论坛安全升级通知";
+                match email_service.send_raw_email(&email, subject, &html).await {
+                    Ok(()) => {
+                        let _ = store.record_email_notice(&email, NOTICE, "sent", "").await;
+                        sent += 1;
+                        println!("[sent] {username} <{email}>");
+                    }
+                    Err(err) => {
+                        let _ = store.record_email_notice(&email, NOTICE, "failed", &err).await;
+                        failed += 1;
+                        println!("[failed→移出名单] {username} <{email}>: {err}");
+                    }
+                }
+            }
+            println!("邮件通知完成：成功 {sent}，失败并移出名单 {failed}");
+        }
     }
     Ok(())
 }
@@ -1369,4 +1502,12 @@ async fn handle_site(config_path: PathBuf, action: SiteCommands) -> molecule_eng
             Ok(())
         }
     }
+}
+
+fn html_escape_min(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }

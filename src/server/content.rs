@@ -800,16 +800,6 @@ pub(super) fn date_to_rfc2822(date: &str) -> String {
 
 
 
-pub(super) async fn handle_sitemap() -> impl IntoResponse {
-    let sitemap = r#"<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-<url><loc>/</loc></url>
-</urlset>"#;
-    Response::builder()
-        .header(header::CONTENT_TYPE, "application/xml")
-        .body(Body::from(sitemap))
-        .unwrap()
-}
 
 
 

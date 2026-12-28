@@ -88,6 +88,7 @@ use crate::router::Router as AppRouter;
 
 // ---- 按域拆分的子模块（P2） ----
 mod spa;
+mod seo;
 mod guards;
 mod nav;
 mod media;
@@ -100,6 +101,7 @@ mod admin;
 mod setup;
 mod restart;
 use spa::*;
+use seo::*;
 use guards::*;
 use nav::*;
 use media::*;
@@ -627,6 +629,7 @@ impl Server {
             .route("/gallery-uploads/{*path}", get(handle_gallery_upload_image))
             .route("/collection-images/{id}/{filename}", get(handle_collection_image))
             .route("/rss.xml", get(handle_rss))
+            .route("/robots.txt", get(handle_robots_txt))
             .route("/sitemap.xml", get(handle_sitemap))
             .route("/navcathi/{*path}", get(handle_navcathi_static))
             .route("/images/{*path}", get(handle_navcathi_static))

@@ -707,6 +707,77 @@ impl ForumStore {
         self.discussion_for(id, None).await
     }
 
+    /// 站点地图用：返回所有未删除话题的 (id, 最后活跃时间戳)。
+    pub async fn sitemap_entries(&self) -> crate::Result<Vec<(i64, i64)>> {
+        let pool = self.pool().await?;
+        let rows = sqlx::query(
+            "SELECT id, last_posted_ts, created_at_ts FROM forum_discussions
+             WHERE is_deleted = 0 ORDER BY id ASC",
+        )
+        .fetch_all(&pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let id: i64 = r.try_get("id").unwrap_or(0);
+                let last: i64 = r
+                    .try_get::<i64, _>("last_posted_ts")
+                    .unwrap_or(0)
+                    .max(r.try_get::<i64, _>("created_at_ts").unwrap_or(0));
+                (id, last)
+            })
+            .collect())
+    }
+
+    /// 邮件通知状态表（email → status），用于批量通知的断点续发与退信剔除。
+    pub async fn email_notice_states(
+        &self,
+        notice: &str,
+    ) -> Result<HashMap<String, String>, WriteError> {
+        let pool = self.pool().await.map_err(|e| WriteError::Internal(e.to_string()))?;
+        let rows = sqlx::query("SELECT email, status FROM forum_email_notices WHERE notice = ?")
+            .bind(notice)
+            .fetch_all(&pool)
+            .await?;
+        let mut out = HashMap::new();
+        for r in rows {
+            let email: String = r.try_get("email").unwrap_or_default();
+            let status: String = r.try_get("status").unwrap_or_default();
+            if !email.is_empty() {
+                out.insert(email.to_ascii_lowercase(), status);
+            }
+        }
+        Ok(out)
+    }
+
+    pub async fn record_email_notice(
+        &self,
+        email: &str,
+        notice: &str,
+        status: &str,
+        error: &str,
+    ) -> Result<(), WriteError> {
+        let pool = self.pool().await.map_err(|e| WriteError::Internal(e.to_string()))?;
+        let now = chrono::Utc::now().to_rfc3339();
+        sqlx::query(
+            "INSERT INTO forum_email_notices (email, notice, status, error, attempts, updated_at)
+             VALUES (?, ?, ?, ?, 1, ?)
+             ON CONFLICT(email, notice) DO UPDATE SET
+               status = excluded.status,
+               error = excluded.error,
+               attempts = forum_email_notices.attempts + 1,
+               updated_at = excluded.updated_at",
+        )
+        .bind(email.to_ascii_lowercase())
+        .bind(notice)
+        .bind(status)
+        .bind(error)
+        .bind(&now)
+        .execute(&pool)
+        .await?;
+        Ok(())
+    }
+
     /// 读取话题详情，并按查看者（引擎账号 id）填充 `voted` 状态。
     pub async fn discussion_for(
         &self,
@@ -2408,6 +2479,15 @@ async fn init_schema(pool: &SqlitePool) -> crate::Result<()> {
         )",
         "CREATE INDEX IF NOT EXISTS idx_forum_reports_status ON forum_reports(status, created_at_ts DESC)",
         "CREATE INDEX IF NOT EXISTS idx_forum_reports_target ON forum_reports(target_type, target_id, status)",
+        "CREATE TABLE IF NOT EXISTS forum_email_notices (
+            email TEXT NOT NULL,
+            notice TEXT NOT NULL,
+            status TEXT NOT NULL,
+            error TEXT NOT NULL DEFAULT '',
+            attempts INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (email, notice)
+        )",
     ];
     for sql in statements {
         sqlx::query(sql).execute(pool).await?;

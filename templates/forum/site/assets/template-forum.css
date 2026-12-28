@@ -289,6 +289,7 @@ img { max-width: 100%; }
   border: 1px solid rgba(255, 255, 255, 0.11);
   border-radius: 18px;
   padding: 16px 6px;
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
 }
 .stat { text-align: center; padding: 0 16px; }
@@ -1466,6 +1467,7 @@ select.form-input { appearance: auto; }
   font-size: 10.5px; padding: 2px 7px; border-radius: 999px;
   background: rgba(12, 16, 20, 0.78); color: var(--text-soft);
   border: 1px solid rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
 }
 .product-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 5px; flex: 1; }
@@ -1787,7 +1789,7 @@ button.profile-stat:hover { border-color: var(--accent-border); color: var(--acc
   position: absolute; top: 8px; left: 8px;
   font-size: 10.5px; padding: 2px 8px; border-radius: 999px;
   background: rgba(12, 16, 20, 0.78); color: var(--text-soft);
-  border: 1px solid rgba(255, 255, 255, 0.14); backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.14); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
 }
 .review-type-badge.inline { position: static; align-self: flex-start; display: inline-flex; margin-bottom: 2px; }
 .review-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 5px; flex: 1; }
