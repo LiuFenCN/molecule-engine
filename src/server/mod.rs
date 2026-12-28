@@ -253,7 +253,7 @@ impl Server {
             sites,
             router,
             renderer,
-            sessions: auth::create_session_store(),
+            sessions: auth::open_session_store(&data_dir),
             gallery_stores,
             diary_stores,
             collection_stores,
