@@ -78,6 +78,9 @@ pub struct BotProtectionConfig {
     #[serde(default = "default_true")]
     pub enabled: bool,
     /// 是否封禁主流 AI 训练/采集器（默认关闭，开启后对这些 UA 返回 403）。
+    /// 注意：OAI-SearchBot、ChatGPT-User、PerplexityBot、Perplexity-User、
+    /// Claude-SearchBot、Claude-User、DuckAssistBot、YouBot 属于 AI 搜索/用户主动
+    /// 引用流量，即使开启本项也会放行，避免误伤 AI 搜索导流。
     #[serde(default)]
     pub block_ai_crawlers: bool,
     /// 是否封禁常见 SEO 外链/批量抓取工具（默认开启，主流搜索引擎不受影响）。

@@ -417,6 +417,17 @@ impl BotDetector {
             "360spider",
             "haosouspider",
             "msnbot",
+            // AI 搜索 / 用户主动引用类抓取器：保留来自 AI 搜索的导流。
+            // 注意：训练采集器（GPTBot/ClaudeBot/CCBot/Bytespider 等）仍会被下方封禁；
+            // 若站长用 blocked_user_agents 显式点名，也会优先于这里被拦截。
+            "oai-searchbot",
+            "chatgpt-user",
+            "perplexitybot",
+            "perplexity-user",
+            "claude-searchbot",
+            "claude-user",
+            "duckassistbot",
+            "youbot",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -433,21 +444,16 @@ impl BotDetector {
             custom_blocked.extend(
                 [
                     "gptbot",
-                    "chatgpt-user",
-                    "oai-searchbot",
                     "ccbot",
                     "anthropic-ai",
-                    "claudebot",
+                    "claudebot/",
                     "claude-web",
-                    "perplexitybot",
-                    "perplexity-user",
                     "google-extended",
                     "applebot-extended",
                     "bytespider",
                     "amazonbot",
                     "meta-externalagent",
                     "facebookbot",
-                    "youbot",
                     "diffbot",
                 ]
                 .iter()
