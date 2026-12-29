@@ -33,6 +33,9 @@
   const recentUsersCard = document.getElementById('recent-users-card');
   const recentUsersList = document.getElementById('recent-users-list');
   const sortTabsEl = document.getElementById('sort-tabs');
+  const viewTabsEl = document.getElementById('view-tabs');
+  const topicBrowserEl = document.getElementById('topic-browser');
+  const feedCtaEl = document.getElementById('feed-cta');
   const modalRoot = document.getElementById('modal-root');
   const modalTitle = document.getElementById('modal-title');
   const modalBody = document.getElementById('modal-body');
@@ -52,6 +55,8 @@
     pageSize: 10,
     total: 0,
     feedSeq: 0,
+    feedView: 'feed',
+    topicPath: [],
     me: null,
     currentDetail: null,
     currentDetailId: null,
@@ -1659,6 +1664,7 @@
   function renderTagTree(tags) {
     clear(tagTreeEl);
     state.tagTree = tags || [];
+    if (state.feedView === 'topics') renderTopicBrowser();
     if (!state.tagTree.length) {
       tagTreeEl.appendChild(el('div', 'state small', '暂无版块'));
       return;
@@ -1912,6 +1918,153 @@
     return card;
   }
 
+  function countLeafTags(nodes) {
+    let count = 0;
+    (nodes || []).forEach(function (n) {
+      if (n.children && n.children.length) count += countLeafTags(n.children);
+      else count += 1;
+    });
+    return count;
+  }
+
+  function applyFeedViewUI() {
+    const topics = state.feedView === 'topics';
+    if (viewTabsEl) {
+      viewTabsEl.querySelectorAll('.view-tab').forEach(function (btn) {
+        const active = (btn.dataset.view === 'topics') === topics;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+    }
+    if (topicBrowserEl) topicBrowserEl.hidden = !topics;
+    feedList.hidden = topics;
+    pagerEl.hidden = topics;
+    if (feedCtaEl) feedCtaEl.hidden = topics;
+    if (sortTabsEl) sortTabsEl.hidden = topics;
+    if (topics) {
+      if (feedFollowBtn) feedFollowBtn.hidden = true;
+      feedHeading.textContent = '所有发帖';
+      feedCount.textContent = '';
+      if (state.activeTag !== null) allTagsBtn.classList.remove('is-active');
+    }
+  }
+
+  function setFeedView(view) {
+    state.feedView = view === 'topics' ? 'topics' : 'feed';
+    applyFeedViewUI();
+    if (state.feedView === 'topics') {
+      renderTopicBrowser();
+    } else {
+      updateActiveTagUI();
+    }
+  }
+
+  function findTagNode(nodes, id) {
+    let found = null;
+    (nodes || []).some(function (n) {
+      if (Number(n.id) === Number(id)) { found = n; return true; }
+      if (n.children && n.children.length) {
+        const hit = findTagNode(n.children, id);
+        if (hit) { found = hit; return true; }
+      }
+      return false;
+    });
+    return found;
+  }
+
+  function renderTopicBrowser() {
+    if (!topicBrowserEl) return;
+    clear(topicBrowserEl);
+    const roots = state.tagTree || [];
+    const groups = state.tagTree || [];
+    const pathIds = state.topicPath || [];
+    const group = pathIds.length >= 1 ? findTagNode(roots, pathIds[0]) : null;
+    const section = group && pathIds.length >= 2 ? findTagNode(group.children || [], pathIds[1]) : null;
+    if (!group) { state.topicPath = []; }
+    else if (pathIds.length >= 2 && !section) { state.topicPath = [pathIds[0]]; }
+    const activeGroup = state.topicPath.length >= 1 ? findTagNode(roots, state.topicPath[0]) : null;
+    const activeSection = activeGroup && state.topicPath.length >= 2 ? findTagNode(activeGroup.children || [], state.topicPath[1]) : null;
+
+    const head = el('div', 'topic-browser-head');
+    head.appendChild(el('b', '', '▦ 全部话题'));
+    head.appendChild(el('span', 'muted small', '三级分类浏览 · ' + roots.length + ' 大组 / ' + countLeafTags(roots) + ' 版块'));
+    topicBrowserEl.appendChild(head);
+
+    const crumbs = el('div', 'topic-crumbs');
+    const allCrumb = el('button', 'topic-crumb' + (!activeGroup ? ' is-on' : ''), '全部大组');
+    allCrumb.type = 'button';
+    allCrumb.addEventListener('click', function () { state.topicPath = []; renderTopicBrowser(); });
+    crumbs.appendChild(allCrumb);
+    if (activeGroup) {
+      crumbs.appendChild(el('span', 'topic-crumb-sep', '›'));
+      const gCrumb = el('button', 'topic-crumb' + (activeGroup && !activeSection ? ' is-on' : ''), activeGroup.name);
+      gCrumb.type = 'button';
+      gCrumb.addEventListener('click', function () {
+        state.topicPath = [activeGroup.id];
+        renderTopicBrowser();
+      });
+      crumbs.appendChild(gCrumb);
+    }
+    if (activeSection) {
+      crumbs.appendChild(el('span', 'topic-crumb-sep', '›'));
+      crumbs.appendChild(el('span', 'topic-crumb is-on', activeSection.name));
+    }
+    topicBrowserEl.appendChild(crumbs);
+
+    const grid = el('div', 'topic-grid');
+    const level = activeSection ? 3 : (activeGroup ? 2 : 1);
+    let cards = [];
+    if (level === 1) cards = roots;
+    else if (level === 2) cards = activeGroup.children || [];
+    else cards = activeSection.children || [];
+
+    if (!cards.length) {
+      const empty = el('div', 'state small', level === 3 ? '这个分类下还没有版块，可以点上方分类直接查看话题。' : '这个分类下暂时没有内容。');
+      grid.appendChild(empty);
+      topicBrowserEl.appendChild(grid);
+      return;
+    }
+
+    cards.forEach(function (t) {
+      const hasChildren = !!(t.children && t.children.length);
+      let kind = 'tag';
+      if (level === 1) kind = 'group';
+      else if (level === 2) kind = hasChildren ? 'section' : 'leaf';
+      else kind = 'tag';
+      const card = el('button', 'topic-card is-' + kind);
+      card.type = 'button';
+      card.title = t.description ? (t.name + ' · ' + t.description) : t.name;
+      const icon = el('span', 'topic-card-icon', (t.icon && String(t.icon).trim()) || (kind === 'tag' || kind === 'leaf' ? '🏷️' : '▦'));
+      icon.style.background = tagColor(t);
+      card.appendChild(icon);
+      const body = el('span', 'topic-card-body');
+      body.appendChild(el('b', '', t.name));
+      let sub = '';
+      if (level === 1) sub = (t.children || []).length + ' 个类型';
+      else if (level === 2 && hasChildren) sub = (t.children || []).length + ' 个版块';
+      else sub = (Number(t.discussion_count) || 0) + ' 个话题';
+      body.appendChild(el('small', '', sub));
+      card.appendChild(body);
+      card.appendChild(el('span', 'topic-card-go', kind === 'section' || kind === 'group' ? '→' : '›'));
+
+      card.addEventListener('click', function () {
+        if (level === 1) {
+          state.topicPath = [t.id];
+          renderTopicBrowser();
+        } else if (level === 2 && hasChildren) {
+          state.topicPath = [activeGroup.id, t.id];
+          renderTopicBrowser();
+        } else {
+          state.feedView = 'feed';
+          applyFeedViewUI();
+          selectTag(t.id, t.name);
+        }
+      });
+      grid.appendChild(card);
+    });
+    topicBrowserEl.appendChild(grid);
+  }
+
   function renderPager() {
     clear(pagerEl);
     const pageSize = Math.max(1, state.pageSize);
@@ -1952,6 +2105,10 @@
   }
 
   async function loadFeed() {
+    if (state.feedView !== 'feed') {
+      state.feedView = 'feed';
+      applyFeedViewUI();
+    }
     const seq = ++state.feedSeq;
     updateActiveTagUI();
     clear(pagerEl);
@@ -1999,6 +2156,10 @@
   }
 
   function selectTag(tagId, tagName) {
+    if (state.feedView !== 'feed') {
+      state.feedView = 'feed';
+      applyFeedViewUI();
+    }
     state.activeTag = tagId;
     state.activeTagName = tagName || '';
     state.followedOnly = false;
@@ -5674,7 +5835,21 @@ function renderPlainText(container, text) {
     route();
   }
 
+  if (viewTabsEl) {
+    viewTabsEl.addEventListener('click', function (ev) {
+      const btn = ev.target.closest('.view-tab');
+      if (!btn) return;
+      const next = btn.dataset.view === 'topics' ? 'topics' : 'feed';
+      if (state.feedView === next) return;
+      setFeedView(next);
+    });
+  }
+
   allTagsBtn.addEventListener('click', function () {
+    if (state.feedView !== 'feed') {
+      state.feedView = 'feed';
+      applyFeedViewUI();
+    }
     state.activeTag = null;
     state.activeTagName = '';
     state.followedOnly = false;
@@ -5688,6 +5863,10 @@ function renderPlainText(container, text) {
       if (!isAuthed()) {
         openAuthModal('login', '登录后即可查看关注的版块');
         return;
+      }
+      if (state.feedView !== 'feed') {
+        state.feedView = 'feed';
+        applyFeedViewUI();
       }
       state.followedOnly = true;
       state.activeTag = null;
@@ -5724,6 +5903,10 @@ function renderPlainText(container, text) {
     if (!detailView.hidden || (economyView && !economyView.hidden)) {
       location.href = q ? ('/?q=' + encodeURIComponent(q)) : '/';
       return;
+    }
+    if (state.feedView !== 'feed') {
+      state.feedView = 'feed';
+      applyFeedViewUI();
     }
     state.q = q;
     state.page = 1;
