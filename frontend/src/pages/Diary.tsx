@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Container } from '@/components/layout/Container';
-import { SlideUp, StaggerChildren, StaggerItem } from '@/components/animations/PageTransition';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { BlogPageHead } from '@/components/blog/BlogPageHead';
+import { CathiIcon } from '@/components/blog/CathiIcon';
 import { formatDate } from '@/lib/utils';
 import type { DiaryEntry } from '@/types';
 
@@ -10,48 +9,70 @@ export default function Diary() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let alive = true;
     fetch('/api/diary')
       .then((res) => res.json())
       .then((data) => {
+        if (!alive) return;
         setEntries(data.entries || []);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   return (
-    <Container>
-      <SlideUp className="py-12">
-        <h1 className="text-3xl font-bold">日记</h1>
-        <p className="mt-2 text-muted-foreground">记录生活的点滴</p>
-      </SlideUp>
+    <div className="app-blog-container">
+      <BlogPageHead
+        kicker="DIARY / 日常记录"
+        title="日记"
+        description={loading ? '正在翻阅手记…' : `记录生活的点滴，共 ${entries.length} 则`}
+      />
 
       {loading ? (
-        <div className="py-20 text-center text-muted-foreground">加载中...</div>
+        <div className="app-blog-loading" role="status" aria-live="polite">
+          <wa-spinner aria-label="加载中"></wa-spinner>
+          <span className="cathi-body">正在翻阅手记…</span>
+        </div>
       ) : entries.length === 0 ? (
-        <div className="py-20 text-center text-muted-foreground">暂无日记</div>
+        <div className="cathi-empty">
+          <div className="cathi-empty__icon">
+            <CathiIcon name="book-open" size="lg" />
+          </div>
+          <p className="cathi-empty__title cathi-title">暂无日记</p>
+          <p className="cathi-empty__desc cathi-body">还没有写下今天的记录。</p>
+        </div>
       ) : (
-        <StaggerChildren className="space-y-4 pb-12">
+        <div className="app-blog-diary-list">
           {entries.map((entry) => (
-            <StaggerItem key={entry.id}>
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg">{entry.title}</CardTitle>
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <span>{formatDate(entry.date)}</span>
-                    {entry.mood && <span>{entry.mood}</span>}
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <p className="whitespace-pre-wrap text-muted-foreground">
-                    {entry.content}
-                  </p>
-                </CardContent>
-              </Card>
-            </StaggerItem>
+            <article className="app-blog-diary-entry" key={entry.id}>
+              <div className="app-blog-diary-rail">
+                <time className="app-blog-diary-date cathi-caption" dateTime={entry.date}>
+                  <CathiIcon name="calendar" size="xs" />
+                  {formatDate(entry.date)}
+                </time>
+                {entry.mood ? (
+                  <wa-tag size="s" appearance="outlined">
+                    {entry.mood}
+                  </wa-tag>
+                ) : null}
+              </div>
+              <div className="app-blog-diary-card">
+                <h2 className="cathi-title app-blog-diary-title">
+                  {entry.title || formatDate(entry.date)}
+                </h2>
+                {entry.content ? (
+                  <p className="cathi-body app-blog-diary-content">{entry.content}</p>
+                ) : null}
+              </div>
+            </article>
           ))}
-        </StaggerChildren>
+        </div>
       )}
-    </Container>
+    </div>
   );
 }

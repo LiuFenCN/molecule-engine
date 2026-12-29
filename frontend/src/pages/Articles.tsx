@@ -1,117 +1,125 @@
-import { useEffect, useState } from 'react';
-import { Container } from '@/components/layout/Container';
-import { SlideUp, StaggerChildren, StaggerItem } from '@/components/animations/PageTransition';
+import { useEffect, useMemo, useState } from 'react';
 import { PostGrid } from '@/components/public/PostGrid';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CathiIcon } from '@/components/blog/CathiIcon';
+import { BlogPageHead } from '@/components/blog/BlogPageHead';
 import type { Post } from '@/types';
 
 const PAGE_SIZE = 6;
 
 export default function Articles() {
-  const [posts, setPosts] = useState<Post[]>([]);
+  const [allPosts, setAllPosts] = useState<Post[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-
-  const fetchPosts = async (p: number, s: string) => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      params.set('page', String(p));
-      params.set('page_size', String(PAGE_SIZE));
-      if (s) params.set('search', s);
-      const res = await fetch(`/api/posts?${params.toString()}`);
-      const data = await res.json();
-      let list: Post[] = data.posts || [];
-      if (s) {
-        list = list.filter(
-          (p: Post) =>
-            p.title.toLowerCase().includes(s.toLowerCase()) ||
-            p.excerpt?.toLowerCase().includes(s.toLowerCase()) ||
-            p.tags?.some((t) => t.toLowerCase().includes(s.toLowerCase()))
-        );
-      }
-      setPosts(list);
-      setTotal(data.total || 0);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   useEffect(() => {
-    fetchPosts(page, search);
-  }, [page]);
+    setLoading(true);
+    fetch('/api/posts?page=1&page_size=100')
+      .then((res) => res.json())
+      .then((data) => {
+        setAllPosts(data.posts || []);
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
+  }, []);
 
-  const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSearch(e.target.value);
+  const filtered = useMemo(() => {
+    const keyword = search.trim().toLowerCase();
+    if (!keyword) return allPosts;
+    return allPosts.filter(
+      (post) =>
+        post.title.toLowerCase().includes(keyword) ||
+        post.excerpt?.toLowerCase().includes(keyword) ||
+        post.tags?.some((tag) => tag.toLowerCase().includes(keyword))
+    );
+  }, [allPosts, search]);
+
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const posts = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const handleInput = (event: React.FormEvent<HTMLElement>) => {
+    const value = (event.target as HTMLInputElement | null)?.value ?? '';
+    setSearch(value);
     setPage(1);
   };
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
   return (
-    <Container>
-      <SlideUp className="py-12">
-        <h1 className="text-3xl font-bold">文章</h1>
-        <p className="mt-2 text-muted-foreground">所有文章和笔记</p>
-      </SlideUp>
-
-      <SlideUp delay={0.1} className="mb-8">
-        <div className="relative max-w-md">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="搜索文章..."
-            value={search}
-            onChange={handleSearch}
-            className="pl-10"
-          />
-        </div>
-      </SlideUp>
+    <div className="app-blog-container">
+      <BlogPageHead
+        kicker="ARCHIVE / 02 · ALL ENTRIES"
+        title="文章档案"
+        description={`所有文章与笔记，共 ${loading ? '—' : total} 篇。`}
+        aside={
+          <div className="app-blog-search-field">
+            <wa-input
+              id="app-blog-search"
+              label="搜索文章"
+              placeholder="搜索标题、摘要或标签…"
+              with-clear
+              onInput={handleInput}
+            ></wa-input>
+          </div>
+        }
+      />
 
       {loading ? (
-        <div className="py-20 text-center text-muted-foreground">加载中...</div>
+        <div className="app-blog-loading" role="status" aria-live="polite">
+          <wa-spinner aria-label="加载中"></wa-spinner>
+          <span className="cathi-body">正在读取档案…</span>
+        </div>
       ) : posts.length === 0 ? (
-        <div className="py-20 text-center text-muted-foreground">
-          {search ? '没有找到匹配的文章' : '暂无文章'}
+        <div className="cathi-empty">
+          <div className="cathi-empty__icon">
+            <CathiIcon name="file-text" size="lg" />
+          </div>
+          <p className="cathi-empty__title cathi-title">
+            {search ? '没有找到匹配的文章' : '暂无文章'}
+          </p>
+          <p className="cathi-empty__desc cathi-body">
+            {search ? '换一个关键词，或清空搜索条件再试。' : '档案柜还是空的，写下第一篇记录吧。'}
+          </p>
         </div>
       ) : (
         <>
-          <StaggerChildren className="columns-1 gap-6 pb-8 md:columns-2 lg:columns-3 [column-fill:_balance]">
+          <div className="app-blog-posts-grid">
             {posts.map((post) => (
-              <StaggerItem key={post.slug} className="mb-6 break-inside-avoid">
-                <PostGrid post={post} />
-              </StaggerItem>
+              <PostGrid key={post.slug} post={post} />
             ))}
-          </StaggerChildren>
+          </div>
 
-          {totalPages > 1 && (
-            <div className="flex items-center justify-center gap-2 pb-12">
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page <= 1}
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </Button>
-              <span className="text-sm text-muted-foreground px-2">
-                第 {page} / {totalPages} 页
-              </span>
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={page >= totalPages}
-              >
-                <ChevronRight className="w-4 h-4" />
-              </Button>
-            </div>
-          )}
+          <nav className="app-blog-pagination" aria-label="文章分页">
+            <wa-button
+              appearance="outlined"
+              size="s"
+              aria-label="上一页"
+              disabled={safePage <= 1 ? '' : undefined}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+            >
+              <CathiIcon name="chevron-left" size="sm" />
+              上一页
+            </wa-button>
+            <span className="cathi-caption app-blog-pagination-status">
+              PAGE {String(safePage).padStart(2, '0')} / {String(totalPages).padStart(2, '0')} · 共 {total} 篇
+            </span>
+            <wa-button
+              appearance="outlined"
+              size="s"
+              aria-label="下一页"
+              disabled={safePage >= totalPages ? '' : undefined}
+              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+            >
+              下一页
+              <CathiIcon name="chevron-right" size="sm" />
+            </wa-button>
+          </nav>
         </>
       )}
-    </Container>
+    </div>
   );
 }

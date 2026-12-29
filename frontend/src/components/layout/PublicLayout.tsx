@@ -4,8 +4,18 @@ import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
 import { PageTransition } from '@/components/animations/PageTransition';
 import { useUIStore } from '@/stores/uiStore';
+import { isBlogTemplate } from '@/lib/site';
+import CathiBlogLayout from '@/components/blog/CathiBlogLayout';
 
 export default function PublicLayout() {
+  // 博客模板站点接管为 Cat Island UI v4 经典博客皮肤；导航等其它模板继续保持原布局。
+  if (isBlogTemplate()) {
+    return <CathiBlogLayout />;
+  }
+  return <LegacyPublicLayout />;
+}
+
+function LegacyPublicLayout() {
   const { themeMode, setThemeMode } = useUIStore();
 
   useEffect(() => {

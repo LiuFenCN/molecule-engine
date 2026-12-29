@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { lazy, Suspense } from 'react';
 import { Toaster } from '@/components/ui/sonner';
 import { getSiteBoot } from '@/lib/site';
+import { readBlogStyle } from '@/theme/cathiV4';
 
 // ★ 2026-10-05 第七轮：全部页面改为懒加载。
 //
@@ -104,13 +105,14 @@ export default function App() {
         {/* 后台管理 */}
         <Route path="/admin/*" element={<AdminApp />} />
 
-        {/* 根路径：按站点模板分流。blog 模板 → 星球露营首页；其他模板 → 导航页 */}
-        {/* blog 模板的根路径直接渲染星球露营首页，且**不放进 PublicLayout** ——
-            它是一块 100vh 的沉浸式 3D 场景，自带 HUD，再套 Header/Footer
-            会挡住镜头。需要传统布局时点「经典视图」跳 /blog（= 原 Home）。
-            旧星系首页挪到 /galaxy。 */}
+        {/* blog 模板的根路径按「首页风格」分流：
+            classic = 档案版（Cat Island UI v4 经典首页，套 CathiBlogLayout）；
+            camp    = 星球 3D（100vh 沉浸式露营场景，自带 HUD，不套 Header/Footer）。
+            两种风格可在经典页头的「风格」下拉切换，也可用 ?style=classic|camp 直达。 */}
         {isBlog ? (
-          <Route path="/" element={<CampHome />} />
+          <Route path="/" element={<BlogRootRoute />}>
+            <Route index element={<Home />} />
+          </Route>
         ) : (
           <Route path="/" element={<Nav />} />
         )}
@@ -122,6 +124,10 @@ export default function App() {
       <Toaster />
     </>
   );
+}
+
+function BlogRootRoute() {
+  return readBlogStyle() === 'camp' ? <CampHome /> : <PublicLayout />;
 }
 
 function RouteFallback() {

@@ -1,0 +1,6125 @@
+/* ==========================================================================
+   Cat Island UI v4 · 博客经典视图皮肤（仅 /blog/* 生效）
+   规则：只引用 --cathi-* 语义令牌；不写死颜色 / 标尺外 px / 圆角 / 阴影 / 时长 / z-index。
+   业务类统一 app-blog- 前缀；组件本体来自 <wa-*> 与 .cathi-* 公版类。
+   ========================================================================== */
+
+html.cathi-blog-scope body {
+  background-color: var(--cathi-color-bg-canvas);
+  background-image: var(--cathi-surface-texture);
+  color: var(--cathi-color-text-primary);
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-body-size);
+  line-height: var(--cathi-text-body-line);
+}
+
+/* 把旧 Tailwind 语义变量映射到 v4 令牌：其余未逐页重写的公共页（相册/日记/链接等）
+   也自动跟随当前主题，而不是退回旧的液态玻璃/深空配色。 */
+.app-blog-shell {
+  --background: var(--cathi-color-bg-canvas);
+  --background-secondary: var(--cathi-color-bg-surface);
+  --foreground: var(--cathi-color-text-primary);
+  --card: var(--cathi-color-bg-surface);
+  --card-foreground: var(--cathi-color-text-primary);
+  --card-border: var(--cathi-color-border-subtle);
+  --card-shadow: var(--cathi-shadow-raised);
+  --primary: var(--cathi-color-action-primary-bg);
+  --primary-foreground: var(--cathi-color-action-primary-fg);
+  --secondary: var(--cathi-color-bg-muted);
+  --secondary-foreground: var(--cathi-color-text-primary);
+  --muted: var(--cathi-color-bg-muted);
+  --muted-foreground: var(--cathi-color-text-secondary);
+  --accent: var(--cathi-color-action-primary-soft-bg);
+  --accent-foreground: var(--cathi-color-action-primary-soft-fg);
+  --destructive: var(--cathi-color-action-danger-bg);
+  --border: var(--cathi-color-border-subtle);
+  --input: var(--cathi-color-border-control);
+  --ring: var(--cathi-color-focus-ring);
+  --radius: var(--cathi-radius-container);
+  --popover: var(--cathi-color-bg-surface);
+  --popover-foreground: var(--cathi-color-text-primary);
+  --glass-bg: var(--cathi-color-bg-surface);
+  --glass-bg-heavy: var(--cathi-color-bg-surface);
+  --glass-border: var(--cathi-color-border-subtle);
+  --glass-shadow: var(--cathi-shadow-raised);
+  --glass-blur: var(--cathi-surface-blur);
+
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  color: var(--cathi-color-text-primary);
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-body-size);
+  line-height: var(--cathi-text-body-line);
+}
+
+.app-blog-main {
+  flex: 1;
+}
+
+.app-blog-skip {
+  position: fixed;
+  inset-inline-start: var(--cathi-space-md);
+  inset-block-start: var(--cathi-space-md);
+  z-index: var(--cathi-layer-modal);
+  padding: var(--cathi-space-xs) var(--cathi-space-md);
+  background-color: var(--cathi-color-action-primary-bg);
+  color: var(--cathi-color-action-primary-fg);
+  border-radius: var(--cathi-radius-control);
+  text-decoration: none;
+  transform: translateY(calc(var(--cathi-space-4xl) * -1.5));
+}
+
+.app-blog-skip:focus-visible {
+  transform: none;
+}
+
+.app-blog-container {
+  width: 100%;
+  max-width: 78rem;
+  margin-inline: auto;
+  padding-inline: var(--cathi-space-lg);
+}
+
+.app-blog-signal {
+  display: inline-block;
+  inline-size: var(--cathi-space-xs);
+  block-size: var(--cathi-space-xs);
+  flex: none;
+  background-color: var(--cathi-color-action-primary-bg);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-default);
+}
+
+/* ---------- 顶栏 ---------- */
+.app-blog-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--cathi-layer-sticky);
+  background-color: var(--cathi-color-bg-canvas);
+  border-bottom: var(--cathi-border-emphasis) solid var(--cathi-color-border-default);
+}
+
+.app-blog-utility,
+.app-blog-masthead,
+.app-blog-nav {
+  padding-inline: max(var(--cathi-space-lg), calc((100% - 78rem) / 2 + var(--cathi-space-lg)));
+}
+
+.app-blog-utility {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cathi-space-sm);
+  padding-block: var(--cathi-space-2xs);
+  background-color: var(--cathi-color-bg-sunken);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-utility-left {
+  display: flex;
+  align-items: center;
+  gap: var(--cathi-space-xs);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-blog-utility-domain {
+  padding-inline: var(--cathi-space-2xs);
+  border-inline-start: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  color: var(--cathi-color-text-tertiary);
+}
+
+.app-blog-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--cathi-space-xs);
+  flex: none;
+}
+
+.app-blog-rss {
+  color: var(--cathi-color-text-secondary);
+  text-decoration: none;
+  padding-inline: var(--cathi-space-2xs);
+  border-bottom: var(--cathi-border-hairline) solid transparent;
+}
+
+.app-blog-rss:hover {
+  color: var(--cathi-color-text-link);
+  border-bottom-color: currentColor;
+}
+
+.app-blog-masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cathi-space-xl);
+  padding-block: var(--cathi-space-lg);
+}
+
+.app-blog-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--cathi-space-md);
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.app-blog-brand-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--cathi-control-h-lg);
+  block-size: var(--cathi-control-h-lg);
+  background-color: var(--cathi-color-action-primary-bg);
+  color: var(--cathi-color-action-primary-fg);
+  border: var(--cathi-border-emphasis) solid var(--cathi-color-border-default);
+  border-radius: var(--cathi-radius-control);
+}
+
+.app-blog-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-3xs);
+  min-width: 0;
+}
+
+.app-blog-brand-title {
+  display: block;
+  font-size: calc(var(--cathi-text-title-size) * 1.35);
+  line-height: calc(var(--cathi-text-title-line) * 1.35);
+  color: var(--cathi-color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-blog-brand:hover .app-blog-brand-title {
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-brand-sub {
+  color: var(--cathi-color-text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-blog-search-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cathi-space-xs);
+  flex: none;
+  min-height: var(--cathi-control-h-md);
+  padding-inline: var(--cathi-space-sm);
+  color: var(--cathi-color-text-secondary);
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-emphasis) solid var(--cathi-color-border-default);
+  border-radius: var(--cathi-radius-control);
+  text-decoration: none;
+  transition:
+    background-color var(--cathi-duration-fast) var(--cathi-ease-standard),
+    color var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-search-trigger:hover {
+  color: var(--cathi-color-text-primary);
+  background-color: var(--cathi-color-bg-muted);
+}
+
+.app-blog-kbd {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: var(--cathi-space-lg);
+  padding: 0 var(--cathi-space-3xs);
+  font-family: var(--cathi-font-mono);
+  font-size: var(--cathi-text-caption-size);
+  line-height: var(--cathi-text-caption-line);
+  color: var(--cathi-color-text-secondary);
+  background-color: var(--cathi-color-bg-sunken);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-badge);
+}
+
+.app-blog-nav {
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  scrollbar-width: thin;
+}
+
+.app-blog-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cathi-space-3xs);
+  flex: none;
+  padding: var(--cathi-space-xs) var(--cathi-space-sm);
+  color: var(--cathi-color-text-secondary);
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-label-size);
+  line-height: var(--cathi-text-label-line);
+  font-weight: var(--cathi-text-label-weight);
+  letter-spacing: var(--cathi-text-label-tracking);
+  text-decoration: none;
+  white-space: nowrap;
+  border-inline-end: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  transition: background-color var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-nav-link:hover {
+  color: var(--cathi-color-text-primary);
+  background-color: var(--cathi-color-state-hover-bg);
+}
+
+.app-blog-nav-link.is-active {
+  background-color: var(--cathi-color-state-selected-bg);
+  color: var(--cathi-color-state-selected-fg);
+}
+
+.app-blog-nav-index {
+  color: var(--cathi-color-text-tertiary);
+  font-size: var(--cathi-text-caption-size);
+  letter-spacing: 0;
+}
+
+.app-blog-nav-link.is-active .app-blog-nav-index {
+  color: inherit;
+  opacity: 0.72;
+}
+
+/* ---------- 首页 Hero ---------- */
+.app-blog-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: var(--cathi-space-3xl);
+  align-items: stretch;
+  padding-block: var(--cathi-space-3xl);
+  border-bottom: var(--cathi-border-emphasis) solid var(--cathi-color-border-default);
+  margin-bottom: var(--cathi-space-3xl);
+}
+
+.app-blog-hero-main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--cathi-space-md);
+  min-width: 0;
+}
+
+.app-blog-kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--cathi-space-xs);
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-hero-title {
+  color: var(--cathi-color-text-primary);
+  font-size: calc(var(--cathi-text-display-size) * 1.55);
+  line-height: calc(var(--cathi-text-display-line) * 1.55);
+  overflow-wrap: anywhere;
+}
+
+.app-blog-hero-desc {
+  color: var(--cathi-color-text-secondary);
+  max-width: 40rem;
+}
+
+.app-blog-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cathi-space-sm);
+  margin-top: var(--cathi-space-xs);
+}
+
+.app-blog-hero-aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-md);
+  align-self: stretch;
+  padding: var(--cathi-density-pad-card);
+  background-color: var(--cathi-signature-panel-fill);
+  background-image: var(--cathi-signature-panel-mark);
+  border: var(--cathi-signature-panel-border-width) solid var(--cathi-color-border-default);
+  clip-path: var(--cathi-signature-panel-clip);
+  filter: var(--cathi-signature-panel-shadow);
+}
+
+.app-blog-hero-aside-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cathi-space-sm);
+  padding-bottom: var(--cathi-space-2xs);
+  border-bottom: var(--cathi-border-emphasis) solid var(--cathi-color-border-default);
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cathi-space-md);
+  margin: 0;
+}
+
+.app-blog-stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-3xs);
+  padding-top: var(--cathi-space-xs);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-stat dt {
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-stat dd {
+  margin: 0;
+  color: var(--cathi-color-text-primary);
+  font-size: calc(var(--cathi-text-display-size) * 1.15);
+  line-height: var(--cathi-text-display-line);
+}
+
+.app-blog-stat-wide {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--cathi-space-sm);
+}
+
+.app-blog-stat-wide dd.app-blog-stat-text {
+  font-size: var(--cathi-text-title-size);
+  line-height: var(--cathi-text-title-line);
+}
+
+/* ---------- 区块标题 ---------- */
+.app-blog-section {
+  margin-bottom: var(--cathi-space-4xl);
+}
+
+.app-blog-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--cathi-space-lg);
+  flex-wrap: wrap;
+  margin-bottom: var(--cathi-space-xl);
+  padding-top: var(--cathi-signature-heading-pad);
+  padding-bottom: var(--cathi-space-sm);
+  border-top: var(--cathi-signature-heading-rule) solid var(--cathi-signature-heading-color);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-section-head .cathi-caption {
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-section-title {
+  margin-top: var(--cathi-space-2xs);
+  color: var(--cathi-color-text-primary);
+}
+
+.app-blog-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cathi-space-3xs);
+  color: var(--cathi-color-text-link);
+  text-decoration: none;
+  border-bottom: var(--cathi-border-hairline) solid transparent;
+}
+
+.app-blog-text-link:hover {
+  border-bottom-color: currentColor;
+}
+
+/* ---------- 文章卡片 ---------- */
+.app-blog-posts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--cathi-space-xl);
+}
+
+.app-blog-post-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  transition: transform var(--cathi-duration-normal) var(--cathi-ease-standard);
+}
+
+.app-blog-post-card > wa-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.app-blog-post-card > wa-card::part(body) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-blog-post-card:hover {
+  transform: translateY(calc(var(--cathi-space-3xs) * -1));
+}
+
+.app-blog-card-media {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  background-color: var(--cathi-color-bg-muted);
+  background-image:
+    linear-gradient(var(--cathi-color-border-subtle) var(--cathi-border-hairline), transparent var(--cathi-border-hairline)),
+    linear-gradient(90deg, var(--cathi-color-border-subtle) var(--cathi-border-hairline), transparent var(--cathi-border-hairline));
+  background-size: var(--cathi-space-2xl) var(--cathi-space-2xl);
+}
+
+.app-blog-card-media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform var(--cathi-duration-slow) var(--cathi-ease-standard);
+}
+
+.app-blog-post-card:hover .app-blog-card-media img {
+  transform: scale(1.03);
+}
+
+.app-blog-card-plate::after {
+  content: '';
+  position: absolute;
+  inset: var(--cathi-space-xs);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  pointer-events: none;
+}
+
+.app-blog-plate-inner {
+  position: relative;
+  z-index: var(--cathi-layer-base);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  padding: var(--cathi-space-md);
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-plate-kicker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cathi-space-xs);
+  color: var(--cathi-color-text-tertiary);
+  letter-spacing: var(--cathi-text-caption-tracking);
+  text-transform: uppercase;
+}
+
+.app-blog-plate-code {
+  font-family: var(--cathi-font-meta);
+  font-size: var(--cathi-text-display-size);
+  font-weight: var(--cathi-text-display-weight);
+  line-height: var(--cathi-text-display-line);
+  color: var(--cathi-color-text-primary);
+  opacity: 0.18;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.app-blog-plate-slug {
+  color: var(--cathi-color-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-blog-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--cathi-space-xs);
+  height: 100%;
+  min-width: 0;
+}
+
+.app-blog-card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cathi-space-xs);
+  color: var(--cathi-color-text-tertiary);
+}
+
+.app-blog-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cathi-space-3xs);
+}
+
+.app-blog-meta-sep {
+  color: var(--cathi-color-border-control);
+}
+
+.app-blog-card-title-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.app-blog-card-title {
+  color: var(--cathi-color-text-primary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  transition: color var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-card-title-link:hover .app-blog-card-title {
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-card-excerpt {
+  color: var(--cathi-color-text-secondary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.app-blog-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cathi-space-xs);
+  margin-top: auto;
+  padding-top: var(--cathi-space-sm);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cathi-space-2xs);
+  min-width: 0;
+}
+
+.app-blog-tag-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.app-blog-card-tail {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cathi-space-xs);
+  flex: none;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-card-arrow {
+  display: inline-grid;
+  place-items: center;
+  color: var(--cathi-color-text-secondary);
+  transition:
+    color var(--cathi-duration-fast) var(--cathi-ease-standard),
+    transform var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-post-card:hover .app-blog-card-arrow {
+  color: var(--cathi-color-text-link);
+  transform: translate(var(--cathi-space-3xs), calc(var(--cathi-space-3xs) * -1));
+}
+
+.app-blog-skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-sm);
+  padding: var(--cathi-density-pad-card);
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-container);
+}
+
+.app-blog-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cathi-space-sm);
+  padding-block: var(--cathi-space-4xl);
+  color: var(--cathi-color-text-secondary);
+}
+
+/* ---------- 列表页 ---------- */
+.app-blog-page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--cathi-space-2xl);
+  flex-wrap: wrap;
+  padding-block: var(--cathi-space-3xl) var(--cathi-space-xl);
+  margin-bottom: var(--cathi-space-2xl);
+  border-bottom: var(--cathi-border-emphasis) solid var(--cathi-color-border-default);
+}
+
+.app-blog-page-title {
+  margin-top: var(--cathi-space-xs);
+  color: var(--cathi-color-text-primary);
+  font-size: calc(var(--cathi-text-display-size) * 1.35);
+  line-height: calc(var(--cathi-text-display-line) * 1.35);
+}
+
+.app-blog-page-desc {
+  margin-top: var(--cathi-space-xs);
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-search-field {
+  width: min(100%, 24rem);
+}
+
+.app-blog-search-field wa-input {
+  width: 100%;
+}
+
+.app-blog-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--cathi-space-md);
+  margin-top: var(--cathi-space-2xl);
+}
+
+.app-blog-pagination-status {
+  color: var(--cathi-color-text-secondary);
+  text-align: center;
+}
+
+/* ---------- 文章详情 ---------- */
+.app-blog-article-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cathi-space-md);
+  flex-wrap: wrap;
+  padding-top: var(--cathi-space-xl);
+  margin-bottom: var(--cathi-space-lg);
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cathi-space-3xs);
+  color: var(--cathi-color-text-secondary);
+  text-decoration: none;
+}
+
+.app-blog-back:hover {
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-article-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cathi-space-2xl);
+  padding-bottom: var(--cathi-space-3xl);
+}
+
+.app-blog-article-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-xl);
+  min-width: 0;
+}
+
+.app-blog-article-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-sm);
+  padding-top: var(--cathi-signature-heading-pad);
+  padding-bottom: var(--cathi-space-xl);
+  border-top: var(--cathi-signature-heading-rule) solid var(--cathi-signature-heading-color);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-article-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cathi-space-2xs);
+}
+
+.app-blog-article-title {
+  color: var(--cathi-color-text-primary);
+  font-size: calc(var(--cathi-text-display-size) * 1.25);
+  line-height: calc(var(--cathi-text-display-line) * 1.25);
+  overflow-wrap: anywhere;
+}
+
+.app-blog-article-lead {
+  color: var(--cathi-color-text-secondary);
+  max-width: 46rem;
+}
+
+.app-blog-article-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cathi-space-md);
+  margin-top: var(--cathi-space-xs);
+  padding-top: var(--cathi-space-sm);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-article-cover {
+  margin: 0;
+  overflow: hidden;
+  background-color: var(--cathi-color-bg-sunken);
+  border: var(--cathi-signature-panel-border-width) solid var(--cathi-color-border-default);
+  border-radius: var(--cathi-radius-container);
+}
+
+.app-blog-article-cover img {
+  display: block;
+  width: 100%;
+  max-height: 28rem;
+  object-fit: cover;
+}
+
+.app-blog-paper {
+  padding: calc(var(--cathi-density-pad-card) * 1.6) calc(var(--cathi-density-pad-card) * 1.6);
+  background-color: var(--cathi-color-bg-surface);
+  background-image: var(--cathi-signature-panel-mark);
+  border: var(--cathi-signature-panel-border-width) solid var(--cathi-color-border-default);
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+  color: var(--cathi-color-text-primary);
+  overflow-wrap: break-word;
+}
+
+/* 正文排版（只作用于 app-blog-prose，不依赖 Tailwind prose 的硬编码色） */
+.app-blog-prose {
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-body-lg-size);
+  line-height: var(--cathi-text-body-lg-line);
+  font-weight: var(--cathi-text-body-lg-weight);
+  color: var(--cathi-color-text-primary);
+}
+
+.app-blog-prose > *:first-child {
+  margin-top: 0;
+}
+
+.app-blog-prose > *:last-child {
+  margin-bottom: 0;
+}
+
+.app-blog-prose p,
+.app-blog-prose ul,
+.app-blog-prose ol,
+.app-blog-prose blockquote,
+.app-blog-prose table,
+.app-blog-prose pre,
+.app-blog-prose figure {
+  margin-block: var(--cathi-space-md);
+}
+
+.app-blog-prose h1,
+.app-blog-prose h2,
+.app-blog-prose h3,
+.app-blog-prose h4 {
+  font-family: var(--cathi-font-display);
+  color: var(--cathi-color-text-primary);
+  line-height: var(--cathi-text-title-line);
+  scroll-margin-top: calc(var(--cathi-space-4xl) * 3);
+}
+
+.app-blog-prose h1 {
+  font-size: calc(var(--cathi-text-heading-size) * 1.25);
+  margin-block: var(--cathi-space-2xl) var(--cathi-space-sm);
+}
+
+.app-blog-prose h2 {
+  font-size: calc(var(--cathi-text-heading-size) * 1.05);
+  margin-block: var(--cathi-space-2xl) var(--cathi-space-sm);
+  padding-bottom: var(--cathi-space-2xs);
+  border-bottom: var(--cathi-border-emphasis) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-prose h3 {
+  font-size: calc(var(--cathi-text-title-size) * 1.15);
+  margin-block: var(--cathi-space-xl) var(--cathi-space-xs);
+}
+
+.app-blog-prose h4 {
+  font-size: var(--cathi-text-title-size);
+  margin-block: var(--cathi-space-lg) var(--cathi-space-xs);
+}
+
+.app-blog-prose a {
+  color: var(--cathi-color-text-link);
+  text-decoration: underline;
+  text-underline-offset: var(--cathi-space-3xs);
+}
+
+.app-blog-prose strong {
+  color: var(--cathi-color-text-primary);
+  font-weight: var(--cathi-text-heading-weight);
+}
+
+.app-blog-prose ul,
+.app-blog-prose ol {
+  padding-inline-start: var(--cathi-space-xl);
+}
+
+.app-blog-prose li {
+  margin-block: var(--cathi-space-2xs);
+}
+
+.app-blog-prose blockquote {
+  margin-inline: 0;
+  padding: var(--cathi-space-sm) var(--cathi-space-md);
+  background-color: var(--cathi-color-bg-sunken);
+  border-inline-start: calc(var(--cathi-border-emphasis) * 2) solid var(--cathi-color-action-primary-bg);
+  border-radius: var(--cathi-radius-control);
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-prose code {
+  font-family: var(--cathi-font-mono);
+  font-size: var(--cathi-text-body-size);
+  padding: var(--cathi-space-3xs) var(--cathi-space-2xs);
+  background-color: var(--cathi-color-bg-muted);
+  color: var(--cathi-color-text-primary);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-badge);
+}
+
+.app-blog-prose pre {
+  padding: var(--cathi-space-md);
+  background-color: var(--cathi-color-bg-sunken);
+  border: var(--cathi-border-emphasis) solid var(--cathi-color-border-default);
+  border-radius: var(--cathi-radius-container);
+  overflow-x: auto;
+  font-family: var(--cathi-font-mono);
+  font-size: var(--cathi-text-body-size);
+  line-height: var(--cathi-text-body-line);
+  color: var(--cathi-color-text-primary);
+}
+
+.app-blog-prose pre code {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  font-size: inherit;
+}
+
+.app-blog-prose img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-container);
+}
+
+.app-blog-prose table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: var(--cathi-text-body-size);
+  line-height: var(--cathi-text-body-line);
+}
+
+.app-blog-prose th,
+.app-blog-prose td {
+  padding: var(--cathi-space-xs) var(--cathi-space-sm);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  text-align: left;
+}
+
+.app-blog-prose th {
+  font-family: var(--cathi-font-meta);
+  font-size: var(--cathi-text-caption-size);
+  color: var(--cathi-color-text-secondary);
+  background-color: var(--cathi-color-bg-sunken);
+  text-transform: var(--cathi-text-caption-case);
+}
+
+.app-blog-prose hr {
+  border: 0;
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  margin-block: var(--cathi-space-xl);
+}
+
+/* 目录 */
+.app-blog-toc {
+  display: none;
+  min-width: 0;
+  align-self: stretch;
+}
+
+.app-blog-toc-inner {
+  position: sticky;
+  top: calc(var(--cathi-space-4xl) * 2.6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-sm);
+  max-height: calc(100vh - var(--cathi-space-4xl) * 3);
+  overflow-y: auto;
+  padding: var(--cathi-density-pad-card);
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-signature-panel-border-width) solid var(--cathi-color-border-default);
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-toc-head {
+  display: flex;
+  align-items: center;
+  gap: var(--cathi-space-xs);
+  padding-bottom: var(--cathi-space-2xs);
+  border-bottom: var(--cathi-border-emphasis) solid var(--cathi-color-border-default);
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-toc-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-3xs);
+  max-height: calc(100vh - var(--cathi-space-4xl) * 4);
+  overflow-y: auto;
+}
+
+.app-blog-toc-item {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: var(--cathi-space-2xs) var(--cathi-space-xs);
+  background: transparent;
+  border: 0;
+  border-inline-start: var(--cathi-border-emphasis) solid transparent;
+  border-radius: 0;
+  color: var(--cathi-color-text-secondary);
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-body-size);
+  line-height: var(--cathi-text-body-line);
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+  transition:
+    color var(--cathi-duration-fast) var(--cathi-ease-standard),
+    background-color var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-toc-item.is-sub {
+  padding-inline-start: var(--cathi-space-lg);
+  font-size: var(--cathi-text-label-size);
+  line-height: var(--cathi-text-label-line);
+}
+
+.app-blog-toc-item:hover {
+  color: var(--cathi-color-text-primary);
+  background-color: var(--cathi-color-state-hover-bg);
+  border-inline-start-color: var(--cathi-color-action-primary-bg);
+}
+
+/* 相关文章 */
+.app-blog-related {
+  margin-top: var(--cathi-space-md);
+}
+
+.app-blog-related-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cathi-space-md);
+}
+
+.app-blog-related-link {
+  display: block;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+
+.app-blog-related-card {
+  display: block;
+  height: 100%;
+}
+
+.app-blog-related-card > wa-card {
+  display: block;
+  height: 100%;
+}
+
+.app-blog-related-title {
+  color: var(--cathi-color-text-primary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.app-blog-related-link:hover .app-blog-related-title {
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-related-more {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cathi-space-3xs);
+  align-self: flex-start;
+  margin-top: var(--cathi-space-2xs);
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-comments {
+  margin-top: var(--cathi-space-2xl);
+}
+
+/* ---------- 页脚 ---------- */
+.app-blog-footer {
+  margin-top: var(--cathi-space-4xl);
+  background-color: var(--cathi-color-bg-sunken);
+  border-top: var(--cathi-border-emphasis) solid var(--cathi-color-border-default);
+}
+
+.app-blog-footer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--cathi-space-2xl);
+  padding-block: var(--cathi-space-3xl) var(--cathi-space-2xl);
+}
+
+.app-blog-footer-brand {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-xs);
+  min-width: 0;
+}
+
+.app-blog-footer-wordmark {
+  display: block;
+  color: var(--cathi-color-text-primary);
+  font-size: calc(var(--cathi-text-display-size) * 0.95);
+  line-height: var(--cathi-text-display-line);
+  overflow-wrap: anywhere;
+}
+
+.app-blog-footer-desc {
+  color: var(--cathi-color-text-secondary);
+  max-width: 28rem;
+}
+
+.app-blog-footer-meta {
+  color: var(--cathi-color-text-tertiary);
+}
+
+.app-blog-footer-heading {
+  padding-bottom: var(--cathi-space-2xs);
+  margin-bottom: var(--cathi-space-sm);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-footer-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-footer-link {
+  color: var(--cathi-color-text-secondary);
+  text-decoration: none;
+  border-bottom: var(--cathi-border-hairline) solid transparent;
+}
+
+.app-blog-footer-link:hover {
+  color: var(--cathi-color-text-link);
+  border-bottom-color: currentColor;
+}
+
+.app-blog-footer-rss {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cathi-space-3xs);
+}
+
+.app-blog-footer-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--cathi-space-sm);
+  padding-block: var(--cathi-space-md);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  color: var(--cathi-color-text-tertiary);
+}
+
+/* ---------- 旧公共组件兼容：让未逐页重写的页面跟随 v4 材质 ---------- */
+.app-blog-shell .glass-card {
+  background: var(--cathi-color-bg-surface);
+  border: var(--cathi-signature-panel-border-width) solid var(--cathi-color-border-default);
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.app-blog-shell .glass-card:hover {
+  transform: none;
+}
+
+.app-blog-shell .glass {
+  background: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.app-blog-shell .text-gradient,
+.app-blog-shell .dark .text-gradient {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: currentColor;
+  color: var(--cathi-color-text-link);
+}
+
+/* 旧 Tailwind prose（关于页等）映射到 v4 令牌 */
+.app-blog-shell .prose {
+  --tw-prose-body: var(--cathi-color-text-primary);
+  --tw-prose-headings: var(--cathi-color-text-primary);
+  --tw-prose-lead: var(--cathi-color-text-secondary);
+  --tw-prose-links: var(--cathi-color-text-link);
+  --tw-prose-bold: var(--cathi-color-text-primary);
+  --tw-prose-counters: var(--cathi-color-text-secondary);
+  --tw-prose-bullets: var(--cathi-color-action-primary-bg);
+  --tw-prose-hr: var(--cathi-color-border-subtle);
+  --tw-prose-quotes: var(--cathi-color-text-secondary);
+  --tw-prose-quote-borders: var(--cathi-color-action-primary-bg);
+  --tw-prose-captions: var(--cathi-color-text-tertiary);
+  --tw-prose-code: var(--cathi-color-text-primary);
+  --tw-prose-pre-code: var(--cathi-color-text-primary);
+  --tw-prose-pre-bg: var(--cathi-color-bg-sunken);
+  --tw-prose-th-borders: var(--cathi-color-border-subtle);
+  --tw-prose-td-borders: var(--cathi-color-border-subtle);
+  color: var(--cathi-color-text-primary);
+}
+
+.app-blog-shell .prose h1,
+.app-blog-shell .prose h2,
+.app-blog-shell .prose h3,
+.app-blog-shell .prose h4 {
+  font-family: var(--cathi-font-display);
+  color: var(--cathi-color-text-primary);
+}
+
+.app-blog-shell .prose a {
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-shell .prose pre {
+  background-color: var(--cathi-color-bg-sunken);
+  border: var(--cathi-border-emphasis) solid var(--cathi-color-border-default);
+  border-radius: var(--cathi-radius-container);
+}
+
+/* ---------- 响应式 ---------- */
+@media (min-width: 1080px) {
+  .app-blog-article-layout {
+    grid-template-columns: minmax(0, 1fr) 17rem;
+    align-items: start;
+  }
+
+  .app-blog-toc {
+    display: block;
+  }
+}
+
+@media (max-width: 1024px) {
+  .app-blog-posts-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-blog-footer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-blog-footer-brand {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-blog-container {
+    padding-inline: var(--cathi-space-md);
+  }
+
+  .app-blog-utility,
+  .app-blog-masthead,
+  .app-blog-nav {
+    padding-inline: var(--cathi-space-md);
+  }
+
+  .app-blog-utility {
+    flex-wrap: wrap;
+    padding-block: var(--cathi-space-xs);
+  }
+
+  .app-blog-utility-domain {
+    display: none;
+  }
+
+  .app-blog-utility-left,
+  .app-blog-rss {
+    display: none;
+  }
+
+  .app-blog-tools {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .app-blog-masthead {
+    padding-block: var(--cathi-space-md);
+    gap: var(--cathi-space-md);
+  }
+
+  .app-blog-brand-mark {
+    inline-size: var(--cathi-control-h-md);
+    block-size: var(--cathi-control-h-md);
+  }
+
+  .app-blog-brand-title {
+    font-size: var(--cathi-text-title-size);
+    line-height: var(--cathi-text-title-line);
+  }
+
+  .app-blog-brand-sub {
+    display: none;
+  }
+
+  .app-blog-search-trigger {
+    padding-inline: var(--cathi-space-xs);
+  }
+
+  .app-blog-search-trigger .cathi-caption,
+  .app-blog-kbd {
+    display: none;
+  }
+
+  .app-blog-hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--cathi-space-xl);
+    padding-block: var(--cathi-space-2xl);
+    margin-bottom: var(--cathi-space-2xl);
+  }
+
+  .app-blog-hero-title {
+    font-size: var(--cathi-text-display-size);
+    line-height: var(--cathi-text-display-line);
+  }
+
+  .app-blog-posts-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--cathi-space-lg);
+  }
+
+  .app-blog-page-head {
+    padding-block: var(--cathi-space-2xl) var(--cathi-space-lg);
+    margin-bottom: var(--cathi-space-lg);
+  }
+
+  .app-blog-page-title {
+    font-size: var(--cathi-text-display-size);
+    line-height: var(--cathi-text-display-line);
+  }
+
+  .app-blog-search-field {
+    width: 100%;
+  }
+
+  .app-blog-article-title {
+    font-size: var(--cathi-text-display-size);
+    line-height: var(--cathi-text-display-line);
+  }
+
+  .app-blog-paper {
+    padding: var(--cathi-density-pad-card);
+  }
+
+  .app-blog-related-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-blog-footer-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--cathi-space-xl);
+    padding-block: var(--cathi-space-2xl);
+  }
+}
+
+/* 触屏点击区 */
+@media (pointer: coarse) {
+  .app-blog-nav-link,
+  .app-blog-toc-item {
+    min-height: var(--cathi-control-h-lg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-blog-shell *,
+  .app-blog-shell *::before,
+  .app-blog-shell *::after {
+    animation-duration: 0ms;
+    transition-duration: 0ms;
+    scroll-behavior: auto;
+  }
+}
+
+/* ==========================================================================
+   内页统一抬头补充 + 标签 / 日记 / 相册 / 关于 / 搜索 / 收藏
+   ========================================================================== */
+.app-blog-page-head-main {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
+
+.app-blog-page-head-aside {
+  flex: 0 1 26rem;
+  width: min(100%, 26rem);
+}
+
+.app-blog-back-row {
+  padding-top: var(--cathi-space-xl);
+}
+
+.app-blog-tag-posts {
+  padding-bottom: var(--cathi-space-4xl);
+}
+
+/* ---------- 标签索引 ---------- */
+.app-blog-tag-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--cathi-space-md);
+  padding-bottom: var(--cathi-space-4xl);
+}
+
+.app-blog-tag-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--cathi-space-sm);
+  padding: var(--cathi-space-md);
+  color: var(--cathi-color-text-primary);
+  text-decoration: none;
+  background-color: var(--cathi-signature-panel-fill);
+  background-image: var(--cathi-signature-panel-mark);
+  border: var(--cathi-signature-panel-border-width) solid var(--cathi-color-border-default);
+  clip-path: var(--cathi-signature-panel-clip);
+  filter: var(--cathi-signature-panel-shadow);
+  transition:
+    background-color var(--cathi-duration-fast) var(--cathi-ease-standard),
+    transform var(--cathi-duration-normal) var(--cathi-ease-standard);
+}
+
+.app-blog-tag-card:hover {
+  background-color: var(--cathi-color-bg-muted);
+  transform: translateY(calc(var(--cathi-space-3xs) * -1));
+}
+
+.app-blog-tag-card-index {
+  color: var(--cathi-color-text-tertiary);
+  font-family: var(--cathi-font-meta);
+}
+
+.app-blog-tag-card-name {
+  min-width: 0;
+  color: var(--cathi-color-text-primary);
+  font-family: var(--cathi-font-meta);
+  font-size: var(--cathi-text-title-size);
+  line-height: var(--cathi-text-title-line);
+  font-weight: var(--cathi-text-title-weight);
+  overflow-wrap: anywhere;
+}
+
+.app-blog-tag-card:hover .app-blog-tag-card-name {
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-tag-card-count {
+  color: var(--cathi-color-text-secondary);
+  white-space: nowrap;
+}
+
+/* ---------- 日记 ---------- */
+.app-blog-diary-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-lg);
+  padding-bottom: var(--cathi-space-4xl);
+}
+
+.app-blog-diary-entry {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr);
+  gap: var(--cathi-space-xl);
+  align-items: start;
+}
+
+.app-blog-diary-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--cathi-space-xs);
+  padding-top: var(--cathi-space-sm);
+  border-top: var(--cathi-border-emphasis) solid var(--cathi-color-border-default);
+}
+
+.app-blog-diary-date {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cathi-space-3xs);
+  color: var(--cathi-color-text-secondary);
+  font-family: var(--cathi-font-meta);
+  white-space: nowrap;
+}
+
+.app-blog-diary-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-sm);
+  min-width: 0;
+  padding: var(--cathi-density-pad-card);
+  background-color: var(--cathi-color-bg-surface);
+  background-image: var(--cathi-signature-panel-mark);
+  border: var(--cathi-signature-panel-border-width) solid var(--cathi-color-border-default);
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-diary-title {
+  color: var(--cathi-color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.app-blog-diary-content {
+  margin: 0;
+  color: var(--cathi-color-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 相册 ---------- */
+.app-blog-gallery-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cathi-space-md);
+  margin-bottom: var(--cathi-space-xl);
+  padding-bottom: var(--cathi-space-md);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-gallery-filters,
+.app-blog-gallery-sort {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cathi-space-xs);
+}
+
+.app-blog-filter-label {
+  margin-inline-end: var(--cathi-space-2xs);
+  color: var(--cathi-color-text-tertiary);
+  font-family: var(--cathi-font-meta);
+  letter-spacing: var(--cathi-text-caption-tracking);
+}
+
+.app-blog-gallery-wrap {
+  padding-bottom: var(--cathi-space-4xl);
+}
+
+.app-blog-gallery-grid {
+  column-width: 14rem;
+  column-gap: var(--cathi-space-md);
+}
+
+.app-blog-gallery-item {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  margin: 0 0 var(--cathi-space-md);
+  padding: 0;
+  white-space: normal;
+  justify-content: flex-start;
+  text-align: start;
+  break-inside: avoid;
+  color: inherit;
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-container);
+  overflow: hidden;
+  cursor: zoom-in;
+  transition: border-color var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-gallery-item:hover {
+  border-color: var(--cathi-color-border-default);
+}
+
+.app-blog-gallery-item:focus-visible {
+  outline: 2px solid var(--cathi-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.app-blog-gallery-item img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transition: transform var(--cathi-duration-slow) var(--cathi-ease-standard);
+}
+
+.app-blog-gallery-item:hover img {
+  transform: scale(1.03);
+}
+
+.app-blog-gallery-caption {
+  display: block;
+  padding: var(--cathi-space-xs) var(--cathi-space-sm);
+  color: var(--cathi-color-text-secondary);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-blog-gallery-more {
+  display: flex;
+  justify-content: center;
+  padding-block: var(--cathi-space-lg);
+}
+
+.app-blog-gallery-sentinel {
+  height: var(--cathi-space-xs);
+}
+
+/* ---------- 关于 ---------- */
+.app-blog-about-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: var(--cathi-space-2xl);
+  align-items: start;
+  padding-bottom: var(--cathi-space-4xl);
+}
+
+.app-blog-about-paper {
+  min-width: 0;
+}
+
+.app-blog-contact-panel {
+  position: sticky;
+  top: var(--cathi-space-4xl);
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-md);
+  padding: var(--cathi-density-pad-card);
+  background-color: var(--cathi-signature-panel-fill);
+  background-image: var(--cathi-signature-panel-mark);
+  border: var(--cathi-signature-panel-border-width) solid var(--cathi-color-border-default);
+  clip-path: var(--cathi-signature-panel-clip);
+  filter: var(--cathi-signature-panel-shadow);
+}
+
+.app-blog-contact-panel-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-2xs);
+}
+
+.app-blog-contact-desc {
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-contact-mail {
+  display: flex;
+  align-items: center;
+  gap: var(--cathi-space-sm);
+  padding-top: var(--cathi-space-sm);
+  border-top: var(--cathi-border-emphasis) solid var(--cathi-color-border-default);
+  color: var(--cathi-color-text-primary);
+  text-decoration: none;
+}
+
+.app-blog-contact-mail-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--cathi-control-h-md);
+  block-size: var(--cathi-control-h-md);
+  background-color: var(--cathi-color-action-primary-bg);
+  color: var(--cathi-color-action-primary-fg);
+  border-radius: var(--cathi-radius-control);
+}
+
+.app-blog-contact-mail-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-3xs);
+  flex: 1;
+  min-width: 0;
+}
+
+.app-blog-contact-mail-text .cathi-caption {
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-contact-mail-text .cathi-label {
+  overflow-wrap: anywhere;
+}
+
+.app-blog-contact-mail:hover .cathi-label {
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-contact-card {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: var(--cathi-space-sm);
+  align-items: center;
+  padding-top: var(--cathi-space-sm);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-qr {
+  display: grid;
+  place-items: center;
+  inline-size: 5.5rem;
+  block-size: 5.5rem;
+  padding: var(--cathi-space-3xs);
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+  overflow: hidden;
+}
+
+.app-blog-qr img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.app-blog-qr-fallback {
+  color: var(--cathi-color-text-tertiary);
+  text-align: center;
+}
+
+.app-blog-contact-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-3xs);
+  min-width: 0;
+}
+
+.app-blog-contact-text .cathi-caption {
+  color: var(--cathi-color-text-secondary);
+}
+
+/* ---------- 搜索 ---------- */
+.app-blog-search-form {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--cathi-space-xs);
+  width: 100%;
+}
+
+.app-blog-search-form wa-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.app-blog-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-md);
+  padding-bottom: var(--cathi-space-4xl);
+}
+
+.app-blog-search-count {
+  padding-bottom: var(--cathi-space-xs);
+  color: var(--cathi-color-text-secondary);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-result-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--cathi-space-lg);
+  align-items: start;
+  padding: var(--cathi-space-lg);
+  color: inherit;
+  text-decoration: none;
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-container);
+  transition: border-color var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-result-card:hover {
+  border-color: var(--cathi-color-border-default);
+}
+
+.app-blog-result-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-xs);
+  min-width: 0;
+}
+
+.app-blog-result-title {
+  color: var(--cathi-color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.app-blog-result-card:hover .app-blog-result-title {
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-result-excerpt {
+  color: var(--cathi-color-text-secondary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.app-blog-result-tail {
+  display: flex;
+  align-items: center;
+  gap: var(--cathi-space-xs);
+  color: var(--cathi-color-text-secondary);
+  white-space: nowrap;
+}
+
+.app-blog-search-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--cathi-space-sm);
+  padding-block: var(--cathi-space-4xl);
+  color: var(--cathi-color-text-tertiary);
+  text-align: center;
+}
+
+.app-blog-search-hint p {
+  color: var(--cathi-color-text-secondary);
+}
+
+/* ---------- 收藏（电影 / 游戏 / 友链 / 周边） ---------- */
+.app-blog-collection-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--cathi-space-xl);
+  padding-bottom: var(--cathi-space-4xl);
+}
+
+.app-blog-collection-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background-color: var(--cathi-signature-panel-fill);
+  background-image: var(--cathi-signature-panel-mark);
+  border: var(--cathi-signature-panel-border-width) solid var(--cathi-color-border-default);
+  clip-path: var(--cathi-signature-panel-clip);
+  filter: var(--cathi-signature-panel-shadow);
+  transition: transform var(--cathi-duration-normal) var(--cathi-ease-standard);
+}
+
+.app-blog-collection-card:hover {
+  transform: translateY(calc(var(--cathi-space-3xs) * -1));
+}
+
+.app-blog-collection-media {
+  position: relative;
+  flex: none;
+}
+
+.app-blog-collection-media img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.app-blog-collection-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--cathi-space-xs);
+  min-width: 0;
+  padding: var(--cathi-density-pad-card);
+}
+
+.app-blog-collection-title {
+  color: var(--cathi-color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.app-blog-collection-title a {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--cathi-space-3xs);
+  color: inherit;
+  text-decoration: none;
+}
+
+.app-blog-collection-title a:hover {
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-collection-desc {
+  color: var(--cathi-color-text-secondary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.app-blog-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cathi-space-2xs);
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-rating-stars {
+  display: inline-flex;
+  gap: var(--cathi-space-3xs);
+  color: var(--cathi-color-border-control);
+}
+
+.app-blog-rating-stars .is-on {
+  color: var(--cathi-color-action-primary-bg);
+}
+
+.app-blog-collection-tags {
+  margin-top: auto;
+  padding-top: var(--cathi-space-sm);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+@media (max-width: 960px) {
+  .app-blog-about-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-blog-contact-panel {
+    position: static;
+  }
+
+  .app-blog-collection-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .app-blog-page-head-aside {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .app-blog-search-form {
+    flex-wrap: wrap;
+  }
+
+  .app-blog-diary-entry {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--cathi-space-sm);
+  }
+
+  .app-blog-diary-rail {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    padding-top: var(--cathi-space-xs);
+  }
+
+  .app-blog-tag-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-blog-collection-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-blog-result-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--cathi-space-xs);
+  }
+
+  .app-blog-result-tail {
+    justify-content: flex-start;
+  }
+}
+
+/* ---------- 项目贡献热力图 ---------- */
+.app-blog-heatmap-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-md);
+  margin-bottom: var(--cathi-space-2xl);
+  padding: var(--cathi-density-pad-card);
+  background-color: var(--cathi-signature-panel-fill);
+  background-image: var(--cathi-signature-panel-mark);
+  border: var(--cathi-signature-panel-border-width) solid var(--cathi-color-border-default);
+  clip-path: var(--cathi-signature-panel-clip);
+  filter: var(--cathi-signature-panel-shadow);
+}
+
+.app-blog-heatmap-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--cathi-space-md);
+  flex-wrap: wrap;
+}
+
+.app-blog-heatmap-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-2xs);
+  min-width: 0;
+}
+
+.app-blog-heatmap-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cathi-space-sm);
+}
+
+.app-blog-heatmap-user {
+  color: var(--cathi-color-text-secondary);
+  font-family: var(--cathi-font-meta);
+}
+
+.app-blog-heatmap-error {
+  margin-bottom: 0;
+}
+
+.app-blog-heatmap-scroll {
+  overflow-x: auto;
+  padding-bottom: var(--cathi-space-xs);
+}
+
+.app-blog-heatmap-svg {
+  display: block;
+  min-width: 100%;
+  height: auto;
+}
+
+.app-blog-heatmap-month,
+.app-blog-heatmap-day {
+  fill: var(--cathi-color-text-tertiary);
+  font-family: var(--cathi-font-meta);
+  font-size: var(--cathi-text-caption-size);
+}
+
+.app-blog-heat-cell {
+  fill: var(--cathi-color-bg-sunken);
+  stroke: var(--cathi-color-border-subtle);
+  stroke-width: var(--cathi-border-hairline);
+}
+
+.app-blog-heat-cell[data-level="1"],
+.app-blog-heat-cell-swatch[data-level="1"] {
+  fill: color-mix(in srgb, var(--cathi-color-action-primary-bg) 25%, var(--cathi-color-bg-surface));
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 25%, var(--cathi-color-bg-surface));
+}
+
+.app-blog-heat-cell[data-level="2"],
+.app-blog-heat-cell-swatch[data-level="2"] {
+  fill: color-mix(in srgb, var(--cathi-color-action-primary-bg) 45%, var(--cathi-color-bg-surface));
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 45%, var(--cathi-color-bg-surface));
+}
+
+.app-blog-heat-cell[data-level="3"],
+.app-blog-heat-cell-swatch[data-level="3"] {
+  fill: color-mix(in srgb, var(--cathi-color-action-primary-bg) 70%, var(--cathi-color-bg-surface));
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 70%, var(--cathi-color-bg-surface));
+}
+
+.app-blog-heat-cell[data-level="4"],
+.app-blog-heat-cell-swatch[data-level="4"] {
+  fill: var(--cathi-color-action-primary-bg);
+  background-color: var(--cathi-color-action-primary-bg);
+}
+
+.app-blog-heatmap-legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--cathi-space-2xs);
+  margin-top: var(--cathi-space-sm);
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-heat-cell-swatch {
+  display: inline-block;
+  inline-size: var(--cathi-space-sm);
+  block-size: var(--cathi-space-sm);
+  background-color: var(--cathi-color-bg-sunken);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-project-grid {
+  padding-top: var(--cathi-space-xl);
+}
+
+/* ==========================================================================
+   博客重新设计：档案终端首页 / 频道索引 / 精选档案 / 页脚字带 / 阅读进度
+   ========================================================================== */
+.app-blog-hero {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.app-blog-hero-main,
+.app-blog-hero-aside {
+  position: relative;
+  z-index: var(--cathi-layer-base);
+}
+
+.app-blog-hero-ghost {
+  position: absolute;
+  inset-inline-end: calc(var(--cathi-space-3xl) * -0.5);
+  inset-block-end: calc(var(--cathi-space-3xl) * -0.32);
+  z-index: var(--cathi-layer-base);
+  color: transparent;
+  font-family: var(--cathi-font-display);
+  font-size: calc(var(--cathi-text-display-size) * 2.8);
+  font-weight: var(--cathi-text-display-weight);
+  line-height: var(--cathi-text-display-line);
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+  -webkit-text-stroke: var(--cathi-border-hairline) var(--cathi-color-border-subtle);
+}
+
+.app-blog-hero-main {
+  position: relative;
+  z-index: var(--cathi-layer-base);
+}
+
+.app-blog-hero-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cathi-space-xs);
+  margin-top: var(--cathi-space-sm);
+  padding-top: var(--cathi-space-sm);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  color: var(--cathi-color-text-tertiary);
+  font-family: var(--cathi-font-meta);
+}
+
+.app-blog-hero-meta .app-blog-meta-item {
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-hero-aside-head .app-blog-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cathi-space-xs);
+}
+
+/* ---------- 频道索引 ---------- */
+.app-blog-channels {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--cathi-space-xs);
+  margin-bottom: var(--cathi-space-3xl);
+}
+
+.app-blog-channel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-sm);
+  min-width: 0;
+  padding: var(--cathi-space-md);
+  color: inherit;
+  text-decoration: none;
+  background-color: var(--cathi-color-bg-surface);
+  background-image: var(--cathi-signature-panel-mark);
+  border: var(--cathi-signature-panel-border-width) solid var(--cathi-color-border-default);
+  clip-path: var(--cathi-signature-panel-clip);
+  filter: var(--cathi-signature-panel-shadow);
+  transition:
+    background-color var(--cathi-duration-fast) var(--cathi-ease-standard),
+    transform var(--cathi-duration-normal) var(--cathi-ease-standard);
+}
+
+.app-blog-channel:hover {
+  background-color: var(--cathi-color-bg-muted);
+  transform: translateY(calc(var(--cathi-space-3xs) * -1));
+}
+
+.app-blog-channel-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cathi-space-xs);
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-channel-index {
+  color: var(--cathi-color-text-tertiary);
+  font-family: var(--cathi-font-meta);
+}
+
+.app-blog-channel-name {
+  color: var(--cathi-color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.app-blog-channel:hover .app-blog-channel-name {
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-channel-en {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cathi-space-3xs);
+  margin-top: auto;
+  color: var(--cathi-color-text-tertiary);
+  font-family: var(--cathi-font-meta);
+  letter-spacing: var(--cathi-text-caption-tracking);
+}
+
+/* ---------- 精选档案 + 最新条目列表 ---------- */
+.app-blog-dossier {
+  display: grid;
+  grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
+  gap: var(--cathi-space-xl);
+  align-items: stretch;
+}
+
+.app-blog-dossier--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app-blog-feature {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background-color: var(--cathi-signature-panel-fill);
+  background-image: var(--cathi-signature-panel-mark);
+  border: var(--cathi-signature-panel-border-width) solid var(--cathi-color-border-default);
+  clip-path: var(--cathi-signature-panel-clip);
+  filter: var(--cathi-signature-panel-shadow);
+  overflow: hidden;
+}
+
+.app-blog-feature-media {
+  flex: none;
+}
+
+.app-blog-feature--skeleton .app-blog-feature-media {
+  aspect-ratio: 16 / 9;
+  height: auto;
+}
+
+.app-blog-feature-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--cathi-space-sm);
+  min-width: 0;
+  padding: var(--cathi-density-pad-card);
+}
+
+.app-blog-feature-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--cathi-space-sm);
+  color: var(--cathi-color-text-secondary);
+  font-family: var(--cathi-font-meta);
+}
+
+.app-blog-feature-top .app-blog-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cathi-space-xs);
+}
+
+.app-blog-feature-title-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.app-blog-feature-title {
+  margin: 0;
+  color: var(--cathi-color-text-primary);
+  font-size: calc(var(--cathi-text-display-size) * 1.18);
+  line-height: var(--cathi-text-display-line);
+  overflow-wrap: anywhere;
+  transition: color var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-feature-title-link:hover .app-blog-feature-title {
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-feature-excerpt {
+  margin: 0;
+  color: var(--cathi-color-text-secondary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.app-blog-feature-excerpt--muted {
+  color: var(--cathi-color-text-tertiary);
+  font-family: var(--cathi-font-meta);
+  font-size: var(--cathi-text-caption-size);
+  line-height: var(--cathi-text-caption-line);
+}
+
+.app-blog-feature-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--cathi-space-sm);
+  margin-top: auto;
+  padding-top: var(--cathi-space-sm);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-dossier-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: var(--cathi-border-emphasis) solid var(--cathi-color-border-default);
+}
+
+.app-blog-dossier-list li {
+  display: flex;
+  flex: 1;
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-dossier-list li:last-child {
+  border-bottom: 0;
+}
+
+.app-blog-dossier-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--cathi-space-sm);
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  padding: var(--cathi-space-sm) var(--cathi-space-xs);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-dossier-row:hover {
+  background-color: var(--cathi-color-state-hover-bg);
+}
+
+.app-blog-dossier-index {
+  color: var(--cathi-color-text-tertiary);
+  font-family: var(--cathi-font-meta);
+}
+
+.app-blog-dossier-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cathi-space-3xs);
+  min-width: 0;
+}
+
+.app-blog-dossier-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cathi-space-xs);
+  color: var(--cathi-color-text-tertiary);
+  font-family: var(--cathi-font-meta);
+}
+
+.app-blog-dossier-title {
+  color: var(--cathi-color-text-primary);
+  overflow-wrap: anywhere;
+  transition: color var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-dossier-row:hover .app-blog-dossier-title {
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-dossier-tags {
+  color: var(--cathi-color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-blog-dossier-arrow {
+  display: inline-grid;
+  place-items: center;
+  color: var(--cathi-color-text-secondary);
+  transition:
+    color var(--cathi-duration-fast) var(--cathi-ease-standard),
+    transform var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-dossier-row:hover .app-blog-dossier-arrow {
+  color: var(--cathi-color-text-link);
+  transform: translate(var(--cathi-space-3xs), calc(var(--cathi-space-3xs) * -1));
+}
+
+/* ---------- 页脚字带 ---------- */
+.app-blog-footer-ribbon {
+  display: flex;
+  gap: var(--cathi-space-lg);
+  padding-block: var(--cathi-space-md);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  overflow: hidden;
+  white-space: nowrap;
+  color: transparent;
+  font-family: var(--cathi-font-display);
+  font-size: calc(var(--cathi-text-display-size) * 1.45);
+  font-weight: var(--cathi-text-display-weight);
+  line-height: var(--cathi-text-display-line);
+  letter-spacing: -0.02em;
+  user-select: none;
+  -webkit-text-stroke: var(--cathi-border-hairline) var(--cathi-color-border-default);
+}
+
+.app-blog-footer-ribbon span {
+  flex: none;
+}
+
+.app-blog-footer-ribbon i {
+  margin-inline: var(--cathi-space-sm);
+  color: var(--cathi-color-action-primary-bg);
+  font-style: normal;
+  -webkit-text-stroke: 0;
+}
+
+/* ---------- 文章阅读进度 ---------- */
+.app-blog-progress {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-start: 0;
+  z-index: var(--cathi-layer-overlay);
+  block-size: var(--cathi-space-3xs);
+  pointer-events: none;
+}
+
+.app-blog-progress-bar {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  background-color: var(--cathi-color-action-primary-bg);
+  transform-origin: 0 50%;
+  will-change: transform;
+}
+
+/* 导航活动态顶部信号条 */
+.app-blog-nav-link {
+  border-block-start: var(--cathi-border-emphasis) solid transparent;
+}
+
+.app-blog-nav-link.is-active {
+  border-block-start-color: var(--cathi-color-action-primary-bg);
+}
+
+@media (max-width: 1024px) {
+  .app-blog-channels {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .app-blog-dossier {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-blog-dossier-list {
+    border-top: var(--cathi-border-emphasis) solid var(--cathi-color-border-default);
+  }
+}
+
+@media (max-width: 760px) {
+  .app-blog-hero-ghost {
+    display: none;
+  }
+
+  .app-blog-channels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-blog-channel {
+    padding: var(--cathi-space-sm);
+  }
+
+  .app-blog-feature-title {
+    font-size: calc(var(--cathi-text-display-size) * 0.95);
+  }
+
+  .app-blog-footer-ribbon {
+    font-size: calc(var(--cathi-text-display-size) * 0.95);
+  }
+}
+/* ==========================================================================
+   风格人格 · 奶油手账 cozy：纸胶带、贴纸圆角、虚线缝边与手账小结
+   （只作用于博客 app-blog-* 版式层，不覆盖任何 wa-* 核心组件）
+   ========================================================================== */
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-header {
+  border-bottom: 0;
+  background-color: var(--cathi-color-bg-surface);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-utility {
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-bottom: 0;
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 700;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-utility-domain {
+  border-inline-start-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-fg) 24%, transparent);
+  color: inherit;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-signal {
+  border: 0;
+  border-radius: var(--cathi-radius-pill);
+  background-color: var(--cathi-color-action-primary-soft-fg);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-masthead {
+  padding-block: var(--cathi-space-md);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-brand-mark {
+  border: 0;
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+  transform: rotate(-4deg);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-brand-sub {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-search-trigger {
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-border-control) 70%, transparent);
+  border-radius: var(--cathi-radius-pill);
+  background-color: var(--cathi-color-bg-muted);
+  padding-inline: var(--cathi-space-md);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-kbd {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-nav {
+  border-top: 0;
+  gap: var(--cathi-space-3xs);
+  padding-block: 0 var(--cathi-space-sm);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-nav-link {
+  border: 0;
+  border-radius: var(--cathi-radius-pill);
+  padding: var(--cathi-space-xs) var(--cathi-space-md);
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-body-size);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-nav-link:hover {
+  background-color: var(--cathi-color-bg-muted);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-nav-link.is-active {
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  box-shadow: inset 0 0 0 var(--cathi-border-hairline) color-mix(in srgb, var(--cathi-color-action-primary-soft-fg) 16%, transparent);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-nav-index {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-hero {
+  position: relative;
+  margin-top: var(--cathi-space-xl);
+  margin-bottom: var(--cathi-space-3xl);
+  padding: var(--cathi-space-2xl);
+  border: 0;
+  border-radius: var(--cathi-radius-container);
+  background-color: var(--cathi-color-bg-surface);
+  box-shadow: var(--cathi-shadow-raised);
+  overflow: visible;
+  gap: var(--cathi-space-xl);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-hero::before {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--cathi-space-md) * -1);
+  inset-inline-start: 10%;
+  inline-size: 9rem;
+  block-size: 1.75rem;
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 30%, transparent);
+  background-image: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--cathi-color-bg-surface) 48%, transparent) 0 var(--cathi-space-3xs),
+    transparent var(--cathi-space-3xs) calc(var(--cathi-space-3xs) * 2)
+  );
+  border-radius: var(--cathi-radius-badge);
+  transform: rotate(-3deg);
+  pointer-events: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-hero::after {
+  content: "";
+  position: absolute;
+  inset: var(--cathi-space-sm);
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-border-default) 36%, transparent);
+  border-radius: var(--cathi-radius-control);
+  pointer-events: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-hero-ghost {
+  inset-inline-end: var(--cathi-space-lg);
+  inset-block-end: var(--cathi-space-xs);
+  color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 12%, transparent);
+  font-size: calc(var(--cathi-text-display-size) * 2.1);
+  letter-spacing: -0.04em;
+  -webkit-text-stroke: 0;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-kicker {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: var(--cathi-space-3xs) var(--cathi-space-sm);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-radius: var(--cathi-radius-pill);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 700;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-hero-title {
+  width: fit-content;
+  font-size: calc(var(--cathi-text-display-size) * 1.65);
+  line-height: calc(var(--cathi-text-display-line) * 1.45);
+  letter-spacing: 0;
+  background-image: linear-gradient(180deg, transparent 64%, color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 88%, transparent) 64%);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-hero-desc {
+  max-width: 34rem;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-hero-meta {
+  gap: var(--cathi-space-sm);
+  padding-top: var(--cathi-space-sm);
+  border-top: var(--cathi-border-hairline) dashed var(--cathi-color-border-subtle);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-hero-meta .app-blog-meta-sep {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-hero-aside {
+  position: relative;
+  padding: var(--cathi-space-lg);
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 62%, var(--cathi-color-bg-surface));
+  background-image: none;
+  border: 0;
+  border-radius: var(--cathi-radius-container);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+  transform: rotate(1.2deg);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-hero-aside::before {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--cathi-space-sm) * -1);
+  inset-inline-end: var(--cathi-space-lg);
+  inline-size: 4.5rem;
+  block-size: var(--cathi-space-lg);
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 32%, transparent);
+  border-radius: var(--cathi-radius-badge);
+  transform: rotate(4deg);
+  pointer-events: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-hero-aside-head {
+  padding: var(--cathi-space-3xs) var(--cathi-space-sm);
+  border-bottom: 0;
+  border-radius: var(--cathi-radius-badge);
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 72%, transparent);
+  color: var(--cathi-color-action-primary-soft-fg);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 700;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-hero-aside-head .app-blog-signal {
+  background-color: var(--cathi-color-action-primary-soft-fg);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cathi-space-sm);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-stat {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--cathi-space-3xs);
+  padding: var(--cathi-space-xs) 0 0;
+  border: 0;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-stat dt {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-stat dd {
+  font-size: calc(var(--cathi-text-display-size) * 1.15);
+  line-height: var(--cathi-text-display-line);
+  color: var(--cathi-color-action-primary-soft-fg);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-channels {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--cathi-space-md);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-channel {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--cathi-space-sm);
+  min-height: 5.5rem;
+  padding: var(--cathi-space-md);
+  background-color: var(--cathi-color-bg-surface);
+  background-image: none;
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-border-default) 44%, transparent);
+  border-radius: var(--cathi-radius-container);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+  transform: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-channel:nth-child(3n + 2) {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 45%, var(--cathi-color-bg-surface));
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-channel:nth-child(3n) {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-muted) 72%, var(--cathi-color-bg-surface));
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-channel:hover {
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  transform: translateY(-2px) rotate(-0.8deg);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-channel-top {
+  order: 1;
+  flex: none;
+  justify-content: center;
+  inline-size: var(--cathi-control-h-md);
+  block-size: var(--cathi-control-h-md);
+  background-color: var(--cathi-color-bg-surface);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-radius: var(--cathi-radius-pill);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-channel-index {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-channel-name {
+  order: 2;
+  flex: 1;
+  font-size: calc(var(--cathi-text-title-size) * 1.05);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-channel-en {
+  order: 3;
+  margin-top: 0;
+  justify-content: flex-end;
+  gap: var(--cathi-space-3xs);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-channel-en[data-hint]::before {
+  content: attr(data-hint);
+  font-size: var(--cathi-text-caption-size);
+  font-weight: 600;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-section-head > div > .cathi-caption {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 700;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-section-title {
+  width: fit-content;
+  text-decoration: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 55%, transparent);
+  text-decoration-thickness: var(--cathi-border-emphasis);
+  text-underline-offset: var(--cathi-space-xs);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-section-head .app-blog-text-link {
+  padding: var(--cathi-space-xs) var(--cathi-space-md);
+  border: 0;
+  border-radius: var(--cathi-radius-pill);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  text-decoration: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-dossier {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cathi-space-xl);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-feature {
+  position: relative;
+  padding: var(--cathi-space-sm);
+  background-color: var(--cathi-color-bg-surface);
+  background-image: none;
+  border: 0;
+  border-radius: var(--cathi-radius-container);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+  overflow: visible;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-feature::before {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--cathi-space-md) * -0.7);
+  inset-inline-start: var(--cathi-space-xl);
+  inline-size: 7rem;
+  block-size: 1.5rem;
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 30%, transparent);
+  border-radius: var(--cathi-radius-badge);
+  transform: rotate(-2.5deg);
+  pointer-events: none;
+  z-index: var(--cathi-layer-base);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-feature-media {
+  border-bottom: 0;
+  border-radius: var(--cathi-radius-control);
+  overflow: hidden;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-feature-body {
+  padding: var(--cathi-space-lg);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-feature-top,
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-dossier-meta {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-feature-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.15);
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-feature-excerpt--muted {
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-body-size);
+  line-height: var(--cathi-text-body-line);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-feature-foot {
+  border-top: var(--cathi-border-hairline) dashed var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-feature-foot .app-blog-text-link {
+  border: 0;
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 700;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-dossier-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cathi-space-md);
+  border-top: 0;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-dossier-list li {
+  display: block;
+  border: 0;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-dossier-row {
+  height: 100%;
+  padding: var(--cathi-space-md);
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-border-default) 38%, transparent);
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-dossier-row:hover {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 55%, var(--cathi-color-bg-surface));
+  transform: translateY(-2px) rotate(-0.5deg);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-dossier-index {
+  display: inline-grid;
+  place-items: center;
+  inline-size: var(--cathi-control-h-sm);
+  block-size: var(--cathi-control-h-sm);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-radius: var(--cathi-radius-pill);
+  font-family: var(--cathi-font-sans);
+  font-weight: 700;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-dossier-tags {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-footer {
+  margin-top: var(--cathi-space-3xl);
+  background-color: var(--cathi-color-bg-sunken);
+  border-top: 0;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-footer-heading {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 700;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-footer-ribbon {
+  margin-block: var(--cathi-space-lg);
+  padding-inline: var(--cathi-space-lg);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  border: 0;
+  border-radius: var(--cathi-radius-container);
+  color: color-mix(in srgb, var(--cathi-color-action-primary-soft-fg) 52%, transparent);
+  font-size: calc(var(--cathi-text-display-size) * 1.1);
+  letter-spacing: -0.02em;
+  -webkit-text-stroke: 0;
+  transform: rotate(-0.8deg);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-footer-ribbon i {
+  color: var(--cathi-color-action-primary-bg);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-footer-bottom {
+  border-top: var(--cathi-border-hairline) dashed var(--cathi-color-border-subtle);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-page-head {
+  margin-top: var(--cathi-space-lg);
+  padding: var(--cathi-space-xl);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  border-bottom: 0;
+  border-radius: var(--cathi-radius-container);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-paper {
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-border-default) 40%, transparent);
+  box-shadow: var(--cathi-shadow-raised);
+  background-image: none;
+}
+
+@media (max-width: 760px) {
+  .app-blog-shell[data-blog-persona="cozy"] .app-blog-hero {
+    padding: var(--cathi-space-lg);
+  }
+
+  .app-blog-shell[data-blog-persona="cozy"] .app-blog-channels,
+  .app-blog-shell[data-blog-persona="cozy"] .app-blog-dossier-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-blog-shell[data-blog-persona="cozy"] .app-blog-hero-aside {
+    transform: none;
+  }
+}
+
+/* ==========================================================================
+   风格人格 · 清透 aqua：大留白、毛玻璃面板、胶囊标签与杂志式横向主推
+   ========================================================================== */
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-header {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-canvas) 78%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-utility {
+  background-color: transparent;
+  border-bottom: 0;
+  padding-block: var(--cathi-space-xs);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: var(--cathi-text-caption-tracking);
+  font-weight: 500;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-utility-domain {
+  border-inline-start: 0;
+  color: var(--cathi-color-text-tertiary);
+  opacity: 0.7;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-signal {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-masthead {
+  padding-block: var(--cathi-space-md) var(--cathi-space-sm);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-brand-mark {
+  border: 0;
+  border-radius: var(--cathi-radius-control);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-brand-sub {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-search-trigger {
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-pill);
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 64%, transparent);
+  padding-inline: var(--cathi-space-md);
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-kbd {
+  border: 0;
+  background-color: color-mix(in srgb, var(--cathi-color-bg-muted) 70%, transparent);
+  border-radius: var(--cathi-radius-pill);
+  font-family: var(--cathi-font-sans);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-nav {
+  border-top: 0;
+  gap: var(--cathi-space-3xs);
+  padding-block: 0 var(--cathi-space-sm);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-nav-link {
+  border: 0;
+  border-radius: var(--cathi-radius-pill);
+  padding: var(--cathi-space-xs) var(--cathi-space-sm);
+  font-family: var(--cathi-font-sans);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-nav-link:hover {
+  background-color: var(--cathi-color-state-hover-bg);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-nav-link.is-active {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 12%, transparent);
+  color: var(--cathi-color-text-link);
+  border-block-start-color: transparent;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-nav-index {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-hero {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: var(--cathi-space-3xl);
+  padding-block: var(--cathi-space-4xl);
+  margin-bottom: var(--cathi-space-2xl);
+  border-bottom: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-hero::before {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--cathi-space-4xl) * -1);
+  inset-inline-end: calc(var(--cathi-space-4xl) * -0.4);
+  inline-size: 32rem;
+  block-size: 32rem;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--cathi-color-action-primary-bg) 14%, transparent) 0, transparent 68%);
+  pointer-events: none;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-hero-ghost {
+  inset-inline-end: var(--cathi-space-xl);
+  inset-block-end: calc(var(--cathi-space-3xl) * -0.1);
+  color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 6%, transparent);
+  font-family: var(--cathi-font-display);
+  font-size: calc(var(--cathi-text-display-size) * 2.6);
+  letter-spacing: -0.06em;
+  -webkit-text-stroke: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-hero-main {
+  gap: var(--cathi-space-lg);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-kicker {
+  color: var(--cathi-color-text-link);
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: var(--cathi-text-caption-tracking);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-hero-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.95);
+  line-height: calc(var(--cathi-text-display-line) * 1.75);
+  letter-spacing: -0.035em;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-hero-desc {
+  max-width: 32rem;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-hero-meta {
+  gap: var(--cathi-space-sm);
+  margin-top: var(--cathi-space-xs);
+  padding-top: 0;
+  border-top: 0;
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-tertiary);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-hero-meta .app-blog-meta-sep {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-hero-aside {
+  padding: var(--cathi-space-lg);
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 70%, transparent);
+  background-image: none;
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border: var(--cathi-border-hairline) solid color-mix(in srgb, var(--cathi-color-border-default) 42%, transparent);
+  border-radius: var(--cathi-radius-overlay);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+  gap: var(--cathi-space-sm);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-hero-aside-head {
+  border-bottom: 0;
+  padding-bottom: 0;
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cathi-space-md);
+  margin-top: var(--cathi-space-xs);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-stat {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--cathi-space-3xs);
+  padding: var(--cathi-space-sm) 0 0;
+  border: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-stat dt {
+  font-family: var(--cathi-font-sans);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-tertiary);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-stat dd {
+  font-size: calc(var(--cathi-text-display-size) * 1.35);
+  line-height: var(--cathi-text-display-line);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  color: var(--cathi-color-text-primary);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-channels {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0;
+  padding: var(--cathi-space-xs);
+  margin-bottom: var(--cathi-space-4xl);
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 62%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border: var(--cathi-border-hairline) solid color-mix(in srgb, var(--cathi-color-border-default) 38%, transparent);
+  border-radius: var(--cathi-radius-overlay);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-channel {
+  align-items: center;
+  text-align: center;
+  gap: var(--cathi-space-xs);
+  padding: var(--cathi-space-md) var(--cathi-space-xs);
+  background-color: transparent;
+  background-image: none;
+  border: 0;
+  border-radius: var(--cathi-radius-control);
+  clip-path: none;
+  filter: none;
+  box-shadow: none;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-channel:hover {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 9%, transparent);
+  transform: none;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-channel-top {
+  justify-content: center;
+  color: var(--cathi-color-action-primary-bg);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-channel-top .cathi-icon {
+  inline-size: var(--cathi-space-lg);
+  block-size: var(--cathi-space-lg);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-channel-index {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-channel-name {
+  font-size: var(--cathi-text-body-size);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-channel-en {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-section-head {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-section-head > div > .cathi-caption {
+  font-family: var(--cathi-font-sans);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-tertiary);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-section-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.15);
+  letter-spacing: -0.025em;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-section-head .app-blog-text-link {
+  border-bottom: 0;
+  font-family: var(--cathi-font-sans);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-dossier {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cathi-space-xl);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-feature {
+  flex-direction: row;
+  align-items: stretch;
+  background-color: var(--cathi-color-bg-surface);
+  background-image: none;
+  border: var(--cathi-border-hairline) solid color-mix(in srgb, var(--cathi-color-border-default) 34%, transparent);
+  border-radius: calc(var(--cathi-radius-overlay) * 1.4);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-overlay);
+  overflow: hidden;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-feature-media {
+  flex: 0 0 56%;
+  aspect-ratio: auto;
+  align-self: stretch;
+  min-height: 22rem;
+  border-bottom: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-feature-body {
+  justify-content: center;
+  gap: var(--cathi-space-md);
+  padding: var(--cathi-space-3xl);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-feature-top {
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-feature-top .app-blog-meta-item:last-child {
+  color: var(--cathi-color-text-tertiary);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-feature-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.45);
+  line-height: calc(var(--cathi-text-display-line) * 1.3);
+  letter-spacing: -0.03em;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-feature-excerpt {
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-feature-excerpt--muted {
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-body-size);
+  line-height: var(--cathi-text-body-line);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-feature-foot {
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-feature-foot .app-blog-text-link {
+  border-bottom: 0;
+  font-family: var(--cathi-font-sans);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-dossier-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cathi-space-md);
+  border-top: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-dossier-list li {
+  display: block;
+  border: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-dossier-row {
+  height: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: var(--cathi-space-lg);
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 78%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border: var(--cathi-border-hairline) solid color-mix(in srgb, var(--cathi-color-border-default) 30%, transparent);
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-dossier-row:hover {
+  background-color: var(--cathi-color-bg-surface);
+  transform: translateY(-2px);
+  box-shadow: var(--cathi-shadow-overlay);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-dossier-index {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-dossier-main {
+  gap: var(--cathi-space-xs);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-dossier-meta {
+  font-family: var(--cathi-font-sans);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-tertiary);
+}
+
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-dossier-title {
+  font-size: var(--cathi-text-title-size);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-dossier-tags {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-dossier-arrow {
+  inline-size: var(--cathi-control-h-sm);
+  block-size: var(--cathi-control-h-sm);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-bg);
+  border-radius: var(--cathi-radius-pill);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-dossier-row:hover .app-blog-dossier-arrow {
+  color: var(--cathi-color-action-primary-fg);
+  background-color: var(--cathi-color-action-primary-bg);
+  transform: none;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-footer {
+  margin-top: var(--cathi-space-4xl);
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 48%, transparent);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-footer-heading {
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-tertiary);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-footer-ribbon {
+  padding-block: var(--cathi-space-xl);
+  border: 0;
+  color: color-mix(in srgb, var(--cathi-color-text-primary) 7%, transparent);
+  font-family: var(--cathi-font-display);
+  font-size: calc(var(--cathi-text-display-size) * 1.7);
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  -webkit-text-stroke: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-footer-ribbon i {
+  color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 22%, transparent);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-footer-bottom {
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-page-head {
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-page-title {
+  letter-spacing: -0.03em;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-paper {
+  background-image: none;
+  border: var(--cathi-border-hairline) solid color-mix(in srgb, var(--cathi-color-border-default) 34%, transparent);
+  border-radius: var(--cathi-radius-overlay);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+@media (max-width: 1024px) {
+  .app-blog-shell[data-blog-persona="aqua"] .app-blog-channels {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .app-blog-shell[data-blog-persona="aqua"] .app-blog-feature {
+    flex-direction: column;
+  }
+
+  .app-blog-shell[data-blog-persona="aqua"] .app-blog-feature-media {
+    flex: none;
+    aspect-ratio: 16 / 9;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-blog-shell[data-blog-persona="aqua"] .app-blog-hero {
+    padding-block: var(--cathi-space-2xl);
+  }
+
+  .app-blog-shell[data-blog-persona="aqua"] .app-blog-hero-title {
+    font-size: calc(var(--cathi-text-display-size) * 1.45);
+  }
+
+  .app-blog-shell[data-blog-persona="aqua"] .app-blog-channels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-blog-shell[data-blog-persona="aqua"] .app-blog-dossier-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-blog-shell[data-blog-persona="aqua"] .app-blog-feature-body {
+    padding: var(--cathi-space-xl);
+  }
+}
+
+/* ==========================================================================
+   风格人格 · 明快 lumen：Material 3 式色调容器、大圆角、几何色块与 Bento 卡片
+   ========================================================================== */
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-header {
+  border-bottom: 0;
+  background-color: var(--cathi-color-bg-canvas);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-utility {
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-bottom: 0;
+  padding-block: var(--cathi-space-xs);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-utility-domain {
+  border-inline-start-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-fg) 24%, transparent);
+  color: inherit;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-signal {
+  border: 0;
+  border-radius: var(--cathi-radius-pill);
+  background-color: var(--cathi-color-action-primary-soft-fg);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-masthead {
+  padding-block: var(--cathi-space-md);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-brand-mark {
+  border: 0;
+  border-radius: var(--cathi-radius-pill);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-brand-title {
+  font-weight: var(--cathi-text-title-weight);
+  letter-spacing: -0.01em;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-brand-sub {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-search-trigger {
+  border: 0;
+  border-radius: var(--cathi-radius-pill);
+  background-color: var(--cathi-color-bg-muted);
+  padding-inline: var(--cathi-space-md);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-kbd {
+  border: 0;
+  border-radius: var(--cathi-radius-pill);
+  background-color: var(--cathi-color-bg-surface);
+  font-family: var(--cathi-font-sans);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-nav {
+  border-top: 0;
+  gap: var(--cathi-space-xs);
+  padding-block: 0 var(--cathi-space-md);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-nav-link {
+  border: 0;
+  border-radius: var(--cathi-radius-pill);
+  padding: var(--cathi-space-xs) var(--cathi-space-md);
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-nav-link:hover {
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-nav-link.is-active {
+  background-color: var(--cathi-color-action-primary-bg);
+  color: var(--cathi-color-action-primary-fg);
+  border-block-start-color: transparent;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-nav-index {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-hero {
+  position: relative;
+  margin-top: var(--cathi-space-lg);
+  margin-bottom: var(--cathi-space-3xl);
+  padding: var(--cathi-space-3xl) var(--cathi-space-2xl);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  border-bottom: 0;
+  border-radius: calc(var(--cathi-radius-overlay) * 1.5);
+  gap: var(--cathi-space-2xl);
+  overflow: hidden;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-hero::before {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--cathi-space-4xl) * -1.2);
+  inset-inline-end: calc(var(--cathi-space-4xl) * -0.5);
+  inline-size: 20rem;
+  block-size: 20rem;
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 16%, transparent);
+  border-radius: var(--cathi-radius-pill);
+  pointer-events: none;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-hero::after {
+  content: "";
+  position: absolute;
+  inset-block-end: calc(var(--cathi-space-4xl) * -0.9);
+  inset-inline-start: 36%;
+  inline-size: 13rem;
+  block-size: 13rem;
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 42%, transparent);
+  border-radius: var(--cathi-radius-pill);
+  pointer-events: none;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-hero-ghost {
+  inset-inline-end: var(--cathi-space-xl);
+  inset-block-end: calc(var(--cathi-space-lg) * -0.2);
+  color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 13%, transparent);
+  font-family: var(--cathi-font-display);
+  font-size: calc(var(--cathi-text-display-size) * 2.5);
+  letter-spacing: -0.05em;
+  -webkit-text-stroke: 0;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-hero-main {
+  gap: var(--cathi-space-md);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-kicker {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: var(--cathi-space-3xs) var(--cathi-space-sm);
+  background-color: var(--cathi-color-bg-surface);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-radius: var(--cathi-radius-pill);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 700;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-hero-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.8);
+  line-height: calc(var(--cathi-text-display-line) * 1.55);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-hero-desc {
+  max-width: 32rem;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-hero-meta {
+  gap: var(--cathi-space-sm);
+  padding-top: var(--cathi-space-sm);
+  border-top: var(--cathi-border-hairline) solid color-mix(in srgb, var(--cathi-color-action-primary-soft-fg) 18%, transparent);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-hero-meta .app-blog-meta-sep {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-hero-aside {
+  position: relative;
+  padding: var(--cathi-space-lg);
+  background-color: var(--cathi-color-bg-surface);
+  background-image: none;
+  border: 0;
+  border-radius: var(--cathi-radius-overlay);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-overlay);
+  gap: var(--cathi-space-sm);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-hero-aside-head {
+  border-bottom: 0;
+  padding-bottom: 0;
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-hero-aside-head > span:last-child {
+  padding: var(--cathi-space-3xs) var(--cathi-space-xs);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-radius: var(--cathi-radius-pill);
+  font-size: var(--cathi-text-caption-size);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cathi-space-sm);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-stat {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--cathi-space-3xs);
+  padding: var(--cathi-space-md);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  border: 0;
+  border-radius: var(--cathi-radius-container);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-stat dt {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+  color: var(--cathi-color-action-primary-soft-fg);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-stat dd {
+  font-size: calc(var(--cathi-text-display-size) * 1.15);
+  line-height: var(--cathi-text-display-line);
+  color: var(--cathi-color-text-primary);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-stats .app-blog-stat:nth-child(2) {
+  background-color: var(--cathi-color-bg-muted);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-stats .app-blog-stat:nth-child(2) dt {
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-channels {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--cathi-space-md);
+  margin-bottom: var(--cathi-space-3xl);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-channel {
+  position: relative;
+  justify-content: space-between;
+  gap: var(--cathi-space-sm);
+  min-height: 8.5rem;
+  padding: var(--cathi-space-lg);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  background-image: none;
+  border: 0;
+  border-radius: calc(var(--cathi-radius-overlay) * 1.2);
+  clip-path: none;
+  filter: none;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-channel::before {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--cathi-space-xl) * -1);
+  inset-inline-end: calc(var(--cathi-space-xl) * -1);
+  inline-size: 7rem;
+  block-size: 7rem;
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 12%, transparent);
+  border-radius: var(--cathi-radius-pill);
+  pointer-events: none;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-channel:nth-child(3n + 2) {
+  background-color: var(--cathi-color-bg-muted);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-channel:nth-child(3n) {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 55%, var(--cathi-color-bg-surface));
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-channel:hover {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 14%, var(--cathi-color-bg-surface));
+  transform: translateY(-2px);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-channel-top {
+  position: relative;
+  order: 1;
+  flex: none;
+  justify-content: flex-start;
+  inline-size: var(--cathi-control-h-lg);
+  block-size: var(--cathi-control-h-lg);
+  background-color: var(--cathi-color-bg-surface);
+  color: var(--cathi-color-action-primary-bg);
+  border-radius: var(--cathi-radius-pill);
+  padding: var(--cathi-space-sm);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-channel-index {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-channel-name {
+  position: relative;
+  flex: 1;
+  font-size: calc(var(--cathi-text-title-size) * 1.15);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-channel-en {
+  position: absolute;
+  inset-block-end: var(--cathi-space-lg);
+  inset-inline-end: var(--cathi-space-lg);
+  margin: 0;
+  gap: var(--cathi-space-3xs);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-channel-en[data-hint]::before {
+  content: attr(data-hint);
+  font-size: var(--cathi-text-caption-size);
+  font-weight: 600;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-section-head {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-section-head > div > .cathi-caption {
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-action-primary-soft-fg);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-section-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.25);
+  letter-spacing: -0.02em;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-section-head .app-blog-text-link {
+  padding: var(--cathi-space-xs) var(--cathi-space-md);
+  border: 0;
+  border-radius: var(--cathi-radius-pill);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  text-decoration: none;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cathi-space-xl);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-feature {
+  padding: var(--cathi-space-sm);
+  background-color: var(--cathi-color-bg-surface);
+  background-image: none;
+  border: 0;
+  border-radius: calc(var(--cathi-radius-overlay) * 1.4);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+  overflow: hidden;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-feature-media {
+  border-bottom: 0;
+  border-radius: calc(var(--cathi-radius-overlay) * 1.1);
+  overflow: hidden;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-feature-body {
+  padding: var(--cathi-space-lg);
+  gap: var(--cathi-space-sm);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-feature-top,
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier-meta {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+  color: var(--cathi-color-action-primary-soft-fg);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-feature-top .app-blog-meta-item:last-child {
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-feature-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.25);
+  letter-spacing: -0.02em;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-feature-excerpt--muted {
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-body-size);
+  line-height: var(--cathi-text-body-line);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-feature-foot {
+  border-top: 0;
+  padding-top: var(--cathi-space-xs);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-feature-foot .app-blog-text-link {
+  padding: var(--cathi-space-xs) var(--cathi-space-md);
+  border: 0;
+  border-radius: var(--cathi-radius-pill);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  text-decoration: none;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cathi-space-md);
+  border-top: 0;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier-list li {
+  display: block;
+  border: 0;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier-row {
+  height: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: var(--cathi-space-lg);
+  background-color: var(--cathi-color-bg-muted);
+  border-radius: calc(var(--cathi-radius-overlay) * 1.1);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier-list li:nth-child(2n) .app-blog-dossier-row {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 62%, var(--cathi-color-bg-surface));
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier-row:hover {
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  transform: translateY(-2px);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier-index {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier-main {
+  gap: var(--cathi-space-xs);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier-title {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier-tags {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier-arrow {
+  inline-size: var(--cathi-control-h-sm);
+  block-size: var(--cathi-control-h-sm);
+  background-color: var(--cathi-color-bg-surface);
+  color: var(--cathi-color-action-primary-bg);
+  border-radius: var(--cathi-radius-pill);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier-row:hover .app-blog-dossier-arrow {
+  color: var(--cathi-color-action-primary-fg);
+  background-color: var(--cathi-color-action-primary-bg);
+  transform: none;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-footer {
+  margin-top: var(--cathi-space-4xl);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  border-top: 0;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-footer-heading {
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-action-primary-soft-fg);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-footer-link,
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-footer-list li {
+  color: var(--cathi-color-action-primary-soft-fg);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-footer-ribbon {
+  padding-block: var(--cathi-space-lg);
+  border: 0;
+  color: color-mix(in srgb, var(--cathi-color-action-primary-soft-fg) 20%, transparent);
+  font-family: var(--cathi-font-display);
+  font-size: calc(var(--cathi-text-display-size) * 1.55);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  -webkit-text-stroke: 0;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-footer-ribbon i {
+  color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 46%, transparent);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-footer-bottom {
+  border-top: var(--cathi-border-hairline) solid color-mix(in srgb, var(--cathi-color-action-primary-soft-fg) 16%, transparent);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-page-head {
+  margin-top: var(--cathi-space-lg);
+  padding: var(--cathi-space-xl);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  border-bottom: 0;
+  border-radius: calc(var(--cathi-radius-overlay) * 1.3);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-paper {
+  background-image: none;
+  border: 0;
+  border-radius: calc(var(--cathi-radius-overlay) * 1.2);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+@media (max-width: 1024px) {
+  .app-blog-shell[data-blog-persona="lumen"] .app-blog-channels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .app-blog-shell[data-blog-persona="lumen"] .app-blog-hero {
+    padding: var(--cathi-space-xl) var(--cathi-space-lg);
+  }
+
+  .app-blog-shell[data-blog-persona="lumen"] .app-blog-hero-title {
+    font-size: calc(var(--cathi-text-display-size) * 1.4);
+  }
+
+  .app-blog-shell[data-blog-persona="lumen"] .app-blog-channels,
+  .app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-blog-shell[data-blog-persona="lumen"] .app-blog-channel {
+    min-height: 6rem;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .app-blog-shell[data-blog-persona="lumen"] .app-blog-channel-en {
+    position: static;
+    margin-inline-start: auto;
+  }
+}
+
+/* ==========================================================================
+   风格人格 · 利落 crisp：Fluent 2 式信息面板、细描边、紧凑导航与状态条页脚
+   ========================================================================== */
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-header {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-canvas) 84%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-utility {
+  background-color: transparent;
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  padding-block: var(--cathi-space-xs);
+  font-family: var(--cathi-font-sans);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+  color: var(--cathi-color-text-tertiary);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-utility-domain {
+  border-inline-start: 0;
+  color: var(--cathi-color-text-tertiary);
+  opacity: 0.72;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-signal {
+  border: 0;
+  border-radius: var(--cathi-radius-badge);
+  background-color: var(--cathi-color-action-primary-bg);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-masthead {
+  padding-block: var(--cathi-space-md);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-brand-mark {
+  inline-size: var(--cathi-control-h-md);
+  block-size: var(--cathi-control-h-md);
+  border: 0;
+  border-radius: var(--cathi-radius-control);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-brand-title {
+  font-size: calc(var(--cathi-text-title-size) * 1.2);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-brand-sub {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-search-trigger {
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+  background-color: var(--cathi-color-bg-surface);
+  padding-inline: var(--cathi-space-sm);
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-search-trigger:hover {
+  border-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 44%, var(--cathi-color-border-subtle));
+  background-color: var(--cathi-color-bg-surface);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-nav {
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  gap: var(--cathi-space-lg);
+  padding-block: 0;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-nav-link {
+  border: 0;
+  padding: var(--cathi-space-sm) 0;
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-body-size);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-secondary);
+  box-shadow: inset 0 -2px 0 transparent;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-nav-link:hover {
+  background-color: transparent;
+  color: var(--cathi-color-text-primary);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-nav-link.is-active {
+  background-color: transparent;
+  color: var(--cathi-color-text-primary);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--cathi-color-action-primary-bg);
+  border-block-start-color: transparent;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-nav-index {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-hero {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: var(--cathi-space-2xl);
+  padding-block: var(--cathi-space-2xl);
+  margin-bottom: var(--cathi-space-2xl);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-hero-ghost {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-hero-main {
+  gap: var(--cathi-space-sm);
+  padding-inline-start: var(--cathi-space-lg);
+  border-inline-start: var(--cathi-border-emphasis) solid var(--cathi-color-action-primary-bg);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-kicker {
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cathi-color-text-tertiary);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-hero-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.12);
+  line-height: calc(var(--cathi-text-display-line) * 1.1);
+  font-weight: var(--cathi-text-display-weight);
+  letter-spacing: -0.02em;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-hero-desc {
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-hero-actions {
+  gap: var(--cathi-space-xs);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-hero-meta {
+  gap: var(--cathi-space-sm);
+  margin-top: var(--cathi-space-xs);
+  padding-top: var(--cathi-space-sm);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-hero-aside {
+  padding: var(--cathi-space-md);
+  background-color: var(--cathi-color-bg-surface);
+  background-image: none;
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-container);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+  gap: var(--cathi-space-sm);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-hero-aside-head {
+  padding-bottom: var(--cathi-space-sm);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-stats {
+  gap: 0 var(--cathi-space-md);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-stat {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--cathi-space-3xs);
+  padding: var(--cathi-space-xs) 0 var(--cathi-space-sm);
+  border: 0;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-stat dt {
+  font-family: var(--cathi-font-sans);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-tertiary);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-stat dd {
+  font-size: calc(var(--cathi-text-title-size) * 1.35);
+  line-height: calc(var(--cathi-text-title-line) * 1.1);
+  font-weight: 600;
+  color: var(--cathi-color-text-primary);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-stat-wide {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--cathi-space-sm);
+  padding-block: var(--cathi-space-xs);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-stat .app-blog-stat-text {
+  font-size: var(--cathi-text-body-size);
+  line-height: var(--cathi-text-body-line);
+  font-weight: 600;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-channels {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--cathi-space-sm);
+  margin-bottom: var(--cathi-space-2xl);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-channel {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--cathi-space-xs);
+  min-height: var(--cathi-control-h-lg);
+  padding: var(--cathi-space-xs) var(--cathi-space-sm);
+  background-color: var(--cathi-color-bg-surface);
+  background-image: none;
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-channel:hover {
+  background-color: var(--cathi-color-state-hover-bg);
+  border-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 42%, var(--cathi-color-border-subtle));
+  transform: none;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-channel-top {
+  order: 1;
+  flex: none;
+  justify-content: center;
+  color: var(--cathi-color-action-primary-bg);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-channel-index {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-channel-name {
+  order: 2;
+  flex: 1;
+  font-size: var(--cathi-text-body-size);
+  font-weight: 600;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-channel-en {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-section-head {
+  padding-bottom: var(--cathi-space-sm);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-section-head > div > .cathi-caption {
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cathi-color-text-tertiary);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-section-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.02);
+  font-weight: var(--cathi-text-heading-weight);
+  letter-spacing: -0.015em;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-section-head .app-blog-text-link {
+  border-bottom: 0;
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-dossier {
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
+  gap: var(--cathi-space-xl);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-feature {
+  background-color: var(--cathi-color-bg-surface);
+  background-image: none;
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-container);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-feature-media {
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-feature-body {
+  padding: var(--cathi-density-pad-card);
+  gap: var(--cathi-space-sm);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-feature-top,
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-dossier-meta {
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-feature-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.05);
+  letter-spacing: -0.015em;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-feature-excerpt--muted {
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-body-size);
+  line-height: var(--cathi-text-body-line);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-feature-foot {
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-feature-foot .app-blog-text-link {
+  border-bottom: 0;
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-link);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-dossier-list {
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-dossier-list li {
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-dossier-row {
+  align-items: center;
+  padding: var(--cathi-space-sm) var(--cathi-space-sm);
+  border-inline-start: var(--cathi-border-emphasis) solid transparent;
+  transition:
+    background-color var(--cathi-duration-fast) var(--cathi-ease-standard),
+    border-color var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-dossier-row:hover {
+  background-color: var(--cathi-color-state-hover-bg);
+  border-inline-start-color: var(--cathi-color-action-primary-bg);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-dossier-index {
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  color: var(--cathi-color-text-tertiary);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-dossier-title {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-dossier-tags {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-dossier-arrow {
+  transform: none;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-dossier-row:hover .app-blog-dossier-arrow {
+  color: var(--cathi-color-action-primary-bg);
+  transform: translateX(var(--cathi-space-3xs));
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-footer {
+  margin-top: var(--cathi-space-3xl);
+  background-color: var(--cathi-color-bg-surface);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-footer-heading {
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cathi-color-text-secondary);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-footer-ribbon {
+  gap: var(--cathi-space-lg);
+  padding-block: var(--cathi-space-xs);
+  border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  color: var(--cathi-color-text-tertiary);
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-caption-size);
+  font-weight: 600;
+  line-height: var(--cathi-text-caption-line);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-footer-ribbon i {
+  color: var(--cathi-color-border-default);
+  margin-inline: var(--cathi-space-xs);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-footer-bottom {
+  border-top: 0;
+  padding-top: var(--cathi-space-sm);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-page-head {
+  padding-block: var(--cathi-space-2xl) var(--cathi-space-lg);
+  margin-bottom: var(--cathi-space-xl);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-page-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.1);
+  letter-spacing: -0.02em;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-paper {
+  background-image: none;
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+@media (max-width: 1024px) {
+  .app-blog-shell[data-blog-persona="crisp"] .app-blog-channels {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .app-blog-shell[data-blog-persona="crisp"] .app-blog-dossier {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-blog-shell[data-blog-persona="crisp"] .app-blog-dossier-list {
+    border-top: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  }
+}
+
+@media (max-width: 760px) {
+  .app-blog-shell[data-blog-persona="crisp"] .app-blog-hero-main {
+    padding-inline-start: var(--cathi-space-md);
+  }
+
+  .app-blog-shell[data-blog-persona="crisp"] .app-blog-hero-title {
+    font-size: calc(var(--cathi-text-display-size) * 0.95);
+  }
+
+  .app-blog-shell[data-blog-persona="crisp"] .app-blog-channels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------- 五套人格共用收尾修正 ---------- */
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-hero-aside,
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-hero-aside,
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-hero-aside {
+  align-self: center;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-dossier-meta,
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-dossier-meta,
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-dossier-meta {
+  gap: var(--cathi-space-xs);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-section-title {
+  margin-top: var(--cathi-space-xs);
+  font-size: calc(var(--cathi-text-heading-size) * 1.1);
+  line-height: calc(var(--cathi-text-heading-line) * 1.1);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-section-title {
+  margin-top: var(--cathi-space-xs);
+  line-height: calc(var(--cathi-text-display-line) * 1.15);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-section-title {
+  margin-top: var(--cathi-space-xs);
+  line-height: calc(var(--cathi-text-display-line) * 1.25);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-section-title {
+  margin-top: var(--cathi-space-xs);
+  line-height: calc(var(--cathi-text-display-line) * 1.02);
+}
+/* ==========================================================================
+   内页主题人格：文章列表 / 标签 / 日记 / 相册 / 关于 / 搜索 / 收藏 / 文章详情
+   仍只作用在 app-blog-* 业务类上，基于 data-blog-persona 区分视觉语言
+   ========================================================================== */
+
+/* ---------- cozy 内页：手账纸页 · 胶带 · 虚线贴纸 ---------- */
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-page-head {
+  position: relative;
+  padding: var(--cathi-space-2xl);
+  margin-top: var(--cathi-space-lg);
+  margin-bottom: var(--cathi-space-2xl);
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-action-primary-bg) 42%, var(--cathi-color-border-default));
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+  overflow: visible;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-page-head::before {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--cathi-space-md) * -0.75);
+  inset-inline-start: var(--cathi-space-2xl);
+  inline-size: 8rem;
+  block-size: 1.5rem;
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 26%, transparent);
+  background-image: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--cathi-color-bg-surface) 50%, transparent) 0 var(--cathi-space-3xs),
+    transparent var(--cathi-space-3xs) calc(var(--cathi-space-3xs) * 2)
+  );
+  border-radius: var(--cathi-radius-badge);
+  transform: rotate(-2deg);
+  pointer-events: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-page-head .app-blog-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cathi-space-2xs);
+  padding: var(--cathi-space-3xs) var(--cathi-space-sm);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-radius: var(--cathi-radius-pill);
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-label-size);
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-page-head .app-blog-page-title {
+  display: block;
+  width: fit-content;
+  margin-top: var(--cathi-space-sm);
+  padding-inline: var(--cathi-space-2xs);
+  font-family: var(--cathi-font-display);
+  font-size: calc(var(--cathi-text-display-size) * 1.15);
+  line-height: calc(var(--cathi-text-display-line) * 1.15);
+  background-image: linear-gradient(transparent 74%, color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 90%, transparent) 74%);
+  background-repeat: no-repeat;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-page-desc {
+  margin-top: var(--cathi-space-sm);
+  font-family: var(--cathi-font-sans);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-posts-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cathi-space-2xl);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-post-card {
+  position: relative;
+  padding-top: var(--cathi-space-xs);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-post-card::before,
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-collection-card::before {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--cathi-space-xs) * -1);
+  inset-inline-start: 50%;
+  z-index: var(--cathi-layer-base);
+  inline-size: 6.5rem;
+  block-size: 1.35rem;
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 22%, transparent);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--cathi-color-bg-surface) 52%, transparent) 0 var(--cathi-space-3xs),
+    transparent var(--cathi-space-3xs) calc(var(--cathi-space-3xs) * 2)
+  );
+  border-radius: var(--cathi-radius-badge);
+  transform: translateX(-50%) rotate(1.5deg);
+  pointer-events: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-post-card > wa-card,
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-related-card > wa-card {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-action-primary-bg) 38%, var(--cathi-color-border-default));
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+  overflow: hidden;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-post-card .app-blog-card-media {
+  border-bottom: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-action-primary-bg) 28%, var(--cathi-color-border-subtle));
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-post-card .app-blog-card-title {
+  font-family: var(--cathi-font-display);
+  font-size: calc(var(--cathi-text-title-size) * 1.1);
+  line-height: calc(var(--cathi-text-title-line) * 1.1);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-post-card .app-blog-card-footer {
+  border-top-style: dashed;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-post-card .app-blog-card-arrow {
+  inline-size: var(--cathi-control-h-sm);
+  block-size: var(--cathi-control-h-sm);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-radius: var(--cathi-radius-pill);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-pagination-status {
+  padding: var(--cathi-space-3xs) var(--cathi-space-sm);
+  background-color: var(--cathi-color-bg-muted);
+  border: var(--cathi-border-hairline) dashed var(--cathi-color-border-default);
+  border-radius: var(--cathi-radius-pill);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-tag-card {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  padding: var(--cathi-space-md) var(--cathi-space-lg);
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-action-primary-bg) 38%, var(--cathi-color-border-default));
+  border-radius: var(--cathi-radius-container);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-tag-card:nth-child(3n + 2) {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 58%, var(--cathi-color-bg-surface));
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-tag-card:hover {
+  transform: translateY(calc(var(--cathi-space-3xs) * -1)) rotate(-0.6deg);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-tag-card-index {
+  display: inline-grid;
+  place-items: center;
+  inline-size: var(--cathi-control-h-sm);
+  block-size: var(--cathi-control-h-sm);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-radius: var(--cathi-radius-pill);
+  font-family: var(--cathi-font-sans);
+  font-weight: 700;
+  text-transform: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-tag-card-name {
+  font-family: var(--cathi-font-display);
+  font-size: var(--cathi-text-title-size);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-diary-rail {
+  border-top: var(--cathi-border-hairline) dashed var(--cathi-color-border-default);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-diary-date {
+  padding: var(--cathi-space-3xs) var(--cathi-space-sm);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-radius: var(--cathi-radius-pill);
+  font-family: var(--cathi-font-sans);
+  font-weight: 700;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-diary-card {
+  position: relative;
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-action-primary-bg) 34%, var(--cathi-color-border-default));
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-diary-card::after {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--cathi-space-sm) * -0.75);
+  inset-inline-end: var(--cathi-space-xl);
+  inline-size: 5rem;
+  block-size: 1.15rem;
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 22%, transparent);
+  border-radius: var(--cathi-radius-badge);
+  transform: rotate(2deg);
+  pointer-events: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-gallery-toolbar {
+  padding: var(--cathi-space-sm) var(--cathi-space-md);
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) dashed var(--cathi-color-border-default);
+  border-radius: var(--cathi-radius-container);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-gallery-grid {
+  column-width: 15rem;
+  column-gap: var(--cathi-space-lg);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-gallery-item {
+  position: relative;
+  margin-bottom: var(--cathi-space-lg);
+  padding: var(--cathi-space-xs);
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid color-mix(in srgb, var(--cathi-color-border-default) 70%, transparent);
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-gallery-item img {
+  border-radius: calc(var(--cathi-radius-container) * 0.7);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-gallery-caption {
+  border-top-style: dashed;
+  font-family: var(--cathi-font-sans);
+  text-align: center;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-about-paper,
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-article-main > .app-blog-paper {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 34%, var(--cathi-color-border-default));
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-contact-panel {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-action-primary-bg) 38%, var(--cathi-color-border-default));
+  border-radius: var(--cathi-radius-container);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-contact-mail-icon {
+  border-radius: var(--cathi-radius-pill);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-qr {
+  border-style: dashed;
+  border-radius: var(--cathi-radius-container);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-result-card {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-action-primary-bg) 34%, var(--cathi-color-border-default));
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-search-count {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: var(--cathi-space-3xs) var(--cathi-space-sm);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border: 0;
+  border-radius: var(--cathi-radius-pill);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-collection-card {
+  position: relative;
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-action-primary-bg) 34%, var(--cathi-color-border-default));
+  border-radius: var(--cathi-radius-container);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-collection-card:nth-child(3n + 2) {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 42%, var(--cathi-color-bg-surface));
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-article-topline {
+  margin-bottom: var(--cathi-space-md);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-article-head {
+  position: relative;
+  padding: var(--cathi-space-2xl);
+  padding-top: calc(var(--cathi-space-2xl) + var(--cathi-space-sm));
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-action-primary-bg) 38%, var(--cathi-color-border-default));
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-article-head::before {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--cathi-space-sm) * -0.75);
+  inset-inline-start: 50%;
+  inline-size: 7rem;
+  block-size: 1.35rem;
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 24%, transparent);
+  background-image: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--cathi-color-bg-surface) 52%, transparent) 0 var(--cathi-space-3xs),
+    transparent var(--cathi-space-3xs) calc(var(--cathi-space-3xs) * 2)
+  );
+  border-radius: var(--cathi-radius-badge);
+  transform: translateX(-50%) rotate(-1.5deg);
+  pointer-events: none;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-article-title {
+  font-family: var(--cathi-font-display);
+  font-size: calc(var(--cathi-text-display-size) * 1.12);
+  line-height: calc(var(--cathi-text-display-line) * 1.12);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-article-meta {
+  border-top-style: dashed;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-article-cover {
+  padding: var(--cathi-space-xs);
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid color-mix(in srgb, var(--cathi-color-border-default) 70%, transparent);
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-article-cover img {
+  border-radius: calc(var(--cathi-radius-container) * 0.7);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-toc-inner {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-action-primary-bg) 38%, var(--cathi-color-border-default));
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-toc-head {
+  border-bottom-style: dashed;
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-related-card > wa-card,
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-heatmap-panel {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-action-primary-bg) 34%, var(--cathi-color-border-default));
+  border-radius: var(--cathi-radius-container);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-progress {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 14%, transparent);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-progress-bar {
+  background-color: var(--cathi-color-action-primary-bg);
+}
+
+/* ---------- aqua 内页：毛玻璃 · 大留白 · 蓝色胶囊 ---------- */
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-page-head {
+  position: relative;
+  padding-block: var(--cathi-space-3xl) var(--cathi-space-2xl);
+  margin-top: var(--cathi-space-lg);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  background-image: radial-gradient(
+    ellipse 55% 75% at 88% 18%,
+    color-mix(in srgb, var(--cathi-color-action-primary-bg) 14%, transparent),
+    transparent 70%
+  );
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-page-head .app-blog-kicker {
+  color: var(--cathi-color-action-primary-bg);
+  font-family: var(--cathi-font-sans);
+  letter-spacing: 0.04em;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-page-head .app-blog-signal {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-page-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.5);
+  line-height: calc(var(--cathi-text-display-line) * 1.5);
+  letter-spacing: -0.025em;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-page-desc {
+  max-width: 34rem;
+  color: var(--cathi-color-text-secondary);
+  font-size: var(--cathi-text-body-lg-size);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-posts-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cathi-space-xl);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-post-card > wa-card,
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-related-card > wa-card {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: calc(var(--cathi-radius-container) * 1.5);
+  box-shadow: var(--cathi-shadow-raised);
+  overflow: hidden;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-post-card .app-blog-card-media {
+  border-bottom: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-post-card .app-blog-card-title {
+  font-size: calc(var(--cathi-text-title-size) * 1.08);
+  line-height: calc(var(--cathi-text-title-line) * 1.08);
+  letter-spacing: -0.015em;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-post-card .app-blog-card-footer {
+  border-top-color: var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-post-card .app-blog-card-arrow {
+  inline-size: var(--cathi-control-h-sm);
+  block-size: var(--cathi-control-h-sm);
+  background-color: var(--cathi-color-action-primary-bg);
+  color: var(--cathi-color-action-primary-fg);
+  border-radius: var(--cathi-radius-pill);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-pagination-status {
+  padding: var(--cathi-space-3xs) var(--cathi-space-md);
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 70%, transparent);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-pill);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-tag-card {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  padding: var(--cathi-space-md) var(--cathi-space-lg);
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 68%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-pill);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-tag-card:hover {
+  background-color: var(--cathi-color-bg-surface);
+  transform: translateY(calc(var(--cathi-space-3xs) * -1));
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-tag-card-index {
+  color: var(--cathi-color-action-primary-bg);
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-tag-card-name {
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-diary-rail {
+  border-top: var(--cathi-border-emphasis) solid var(--cathi-color-action-primary-bg);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-diary-date {
+  color: var(--cathi-color-text-link);
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-diary-card {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: calc(var(--cathi-radius-container) * 1.5);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-gallery-toolbar {
+  border-bottom: 0;
+  padding: var(--cathi-space-sm) var(--cathi-space-md);
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 60%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-pill);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-gallery-item {
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.35);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-gallery-item:hover img {
+  transform: scale(1.045);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-gallery-caption {
+  border-top: 0;
+  padding: var(--cathi-space-sm) var(--cathi-space-md);
+  font-family: var(--cathi-font-sans);
+  font-weight: 500;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-about-paper,
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-article-main > .app-blog-paper {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 76%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: calc(var(--cathi-radius-container) * 1.5);
+  padding: calc(var(--cathi-density-pad-card) * 2);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-contact-panel {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: calc(var(--cathi-radius-container) * 1.5);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-qr {
+  border-radius: var(--cathi-radius-control);
+  overflow: hidden;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-result-card {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: calc(var(--cathi-radius-container) * 1.35);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-search-count {
+  border-bottom: 0;
+  color: var(--cathi-color-text-tertiary);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-collection-card {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: calc(var(--cathi-radius-container) * 1.5);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+  overflow: hidden;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-collection-card:hover {
+  transform: translateY(calc(var(--cathi-space-3xs) * -2));
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-article-topline {
+  padding-top: var(--cathi-space-2xl);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-article-head {
+  padding-top: 0;
+  border-top: 0;
+  border-bottom: 0;
+  padding-bottom: var(--cathi-space-lg);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-article-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.45);
+  line-height: calc(var(--cathi-text-display-line) * 1.45);
+  letter-spacing: -0.03em;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-article-lead {
+  max-width: 40rem;
+  font-size: var(--cathi-text-body-lg-size);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-article-meta {
+  border-top: 0;
+  padding-top: 0;
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-article-cover {
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.5);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-toc-inner {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: calc(var(--cathi-radius-container) * 1.35);
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-toc-head {
+  border-bottom: 0;
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-heatmap-panel {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: calc(var(--cathi-radius-container) * 1.35);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-progress {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 12%, transparent);
+}
+
+/* ---------- lumen 内页：Material 3 tonal 色块 · 大圆角 Bento ---------- */
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-page-head {
+  position: relative;
+  padding: var(--cathi-space-2xl) var(--cathi-space-3xl);
+  margin-top: var(--cathi-space-lg);
+  margin-bottom: var(--cathi-space-2xl);
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 72%, var(--cathi-color-bg-surface));
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.7);
+  overflow: hidden;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-page-head::before,
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-page-head::after {
+  content: "";
+  position: absolute;
+  border-radius: var(--cathi-radius-pill);
+  pointer-events: none;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-page-head::before {
+  inset-block-start: -2.5rem;
+  inset-inline-end: -1.5rem;
+  inline-size: 9rem;
+  block-size: 9rem;
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 20%, transparent);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-page-head::after {
+  inset-block-end: -1.5rem;
+  inset-inline-start: 38%;
+  inline-size: 4.5rem;
+  block-size: 4.5rem;
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 62%, transparent);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-page-head > * {
+  position: relative;
+  z-index: var(--cathi-layer-base);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-page-head .app-blog-kicker {
+  display: inline-flex;
+  padding: var(--cathi-space-3xs) var(--cathi-space-sm);
+  background-color: var(--cathi-color-bg-surface);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-radius: var(--cathi-radius-pill);
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-page-title {
+  margin-top: var(--cathi-space-sm);
+  font-size: calc(var(--cathi-text-display-size) * 1.3);
+  line-height: calc(var(--cathi-text-display-line) * 1.3);
+  font-weight: var(--cathi-text-display-weight);
+  letter-spacing: -0.02em;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-posts-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cathi-space-xl);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-post-card > wa-card,
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-related-card > wa-card {
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.6);
+  box-shadow: var(--cathi-shadow-flat);
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 48%, var(--cathi-color-bg-surface));
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-post-card:nth-child(2n) > wa-card {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-muted) 78%, var(--cathi-color-bg-surface));
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-post-card .app-blog-card-media {
+  border-bottom: 0;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-post-card .app-blog-card-title {
+  font-size: calc(var(--cathi-text-title-size) * 1.1);
+  line-height: calc(var(--cathi-text-title-line) * 1.1);
+  font-weight: var(--cathi-text-title-weight);
+  letter-spacing: -0.015em;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-post-card .app-blog-card-footer {
+  border-top-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-fg) 12%, transparent);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-post-card .app-blog-card-arrow {
+  inline-size: var(--cathi-control-h-sm);
+  block-size: var(--cathi-control-h-sm);
+  background-color: var(--cathi-color-action-primary-bg);
+  color: var(--cathi-color-action-primary-fg);
+  border-radius: var(--cathi-radius-pill);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-pagination-status {
+  padding: var(--cathi-space-3xs) var(--cathi-space-md);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-radius: var(--cathi-radius-pill);
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-tag-card {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  padding: var(--cathi-space-lg);
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 72%, var(--cathi-color-bg-surface));
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.4);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-tag-card:nth-child(3n + 2) {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-muted) 80%, var(--cathi-color-bg-surface));
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-tag-card:hover {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 88%, var(--cathi-color-action-primary-bg));
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-tag-card-index {
+  display: inline-grid;
+  place-items: center;
+  inline-size: var(--cathi-control-h-sm);
+  block-size: var(--cathi-control-h-sm);
+  background-color: var(--cathi-color-bg-surface);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-radius: var(--cathi-radius-pill);
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-tag-card-name {
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-diary-rail {
+  border-top: 0;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-diary-date {
+  padding: var(--cathi-space-3xs) var(--cathi-space-sm);
+  background-color: var(--cathi-color-action-primary-soft-bg);
+  color: var(--cathi-color-action-primary-soft-fg);
+  border-radius: var(--cathi-radius-pill);
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-diary-card {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 44%, var(--cathi-color-bg-surface));
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.5);
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-gallery-toolbar {
+  padding: var(--cathi-space-sm) var(--cathi-space-md);
+  background-color: var(--cathi-color-bg-muted);
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.2);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-gallery-item {
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.4);
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-gallery-caption {
+  border-top: 0;
+  font-family: var(--cathi-font-sans);
+  font-weight: 500;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-about-paper,
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-article-main > .app-blog-paper {
+  background-color: var(--cathi-color-bg-surface);
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.6);
+  box-shadow: var(--cathi-shadow-flat);
+  padding: calc(var(--cathi-density-pad-card) * 1.8);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-contact-panel {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 62%, var(--cathi-color-bg-surface));
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.5);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-contact-mail-icon {
+  border-radius: var(--cathi-radius-pill);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-qr {
+  border: 0;
+  border-radius: calc(var(--cathi-radius-control) * 1.3);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-result-card {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 34%, var(--cathi-color-bg-surface));
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.35);
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-result-card:nth-child(2n) {
+  background-color: var(--cathi-color-bg-surface);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-search-count {
+  border-bottom: 0;
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-collection-card {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 50%, var(--cathi-color-bg-surface));
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.6);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-flat);
+  overflow: hidden;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-collection-card:nth-child(3n + 2) {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-muted) 80%, var(--cathi-color-bg-surface));
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-collection-card:hover {
+  transform: translateY(calc(var(--cathi-space-3xs) * -2));
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-article-topline {
+  padding-top: var(--cathi-space-2xl);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-article-head {
+  padding: var(--cathi-space-2xl) var(--cathi-space-3xl);
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 64%, var(--cathi-color-bg-surface));
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.7);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-article-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.25);
+  line-height: calc(var(--cathi-text-display-line) * 1.25);
+  font-weight: var(--cathi-text-display-weight);
+  letter-spacing: -0.02em;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-article-meta {
+  border-top-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-fg) 14%, transparent);
+  font-family: var(--cathi-font-sans);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-article-cover {
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.6);
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-toc-inner {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 58%, var(--cathi-color-bg-surface));
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.4);
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-toc-head {
+  border-bottom: 0;
+  color: var(--cathi-color-action-primary-soft-fg);
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-heatmap-panel {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 44%, var(--cathi-color-bg-surface));
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.5);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-progress {
+  background-color: var(--cathi-color-bg-muted);
+}
+
+/* ---------- crisp 内页：Fluent 2 细描边 · 蓝色强调条 · 紧凑信息 ---------- */
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-page-head {
+  padding-block: var(--cathi-space-xl) var(--cathi-space-lg);
+  padding-inline-start: var(--cathi-space-lg);
+  margin-top: var(--cathi-space-lg);
+  margin-bottom: var(--cathi-space-xl);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-inline-start: var(--cathi-border-emphasis) solid var(--cathi-color-action-primary-bg);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-page-head .app-blog-kicker {
+  color: var(--cathi-color-action-primary-bg);
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-page-head .app-blog-signal {
+  display: none;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-page-title {
+  margin-top: var(--cathi-space-2xs);
+  font-size: calc(var(--cathi-text-display-size) * 1.12);
+  line-height: calc(var(--cathi-text-display-line) * 1.12);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-page-desc {
+  margin-top: var(--cathi-space-2xs);
+  font-size: var(--cathi-text-body-size);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-posts-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cathi-space-lg);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-post-card > wa-card,
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-related-card > wa-card {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+  box-shadow: var(--cathi-shadow-flat);
+  overflow: hidden;
+  transition:
+    border-color var(--cathi-duration-fast) var(--cathi-ease-standard),
+    box-shadow var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-post-card:hover > wa-card {
+  border-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 45%, var(--cathi-color-border-subtle));
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-post-card .app-blog-card-media {
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-post-card .app-blog-card-title {
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-title-size);
+  line-height: var(--cathi-text-title-line);
+  font-weight: 600;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-post-card .app-blog-card-arrow {
+  inline-size: var(--cathi-control-h-sm);
+  block-size: var(--cathi-control-h-sm);
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 10%, transparent);
+  color: var(--cathi-color-action-primary-bg);
+  border-radius: var(--cathi-radius-control);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-pagination-status {
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-tag-grid {
+  gap: var(--cathi-space-sm);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-tag-card {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: var(--cathi-space-xs);
+  padding: var(--cathi-space-sm) var(--cathi-space-md);
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+  clip-path: none;
+  filter: none;
+  transition:
+    border-color var(--cathi-duration-fast) var(--cathi-ease-standard),
+    background-color var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-tag-card:hover {
+  background-color: var(--cathi-color-bg-muted);
+  border-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 45%, var(--cathi-color-border-subtle));
+  transform: none;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-tag-card-index {
+  color: var(--cathi-color-action-primary-bg);
+  font-weight: 600;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-tag-card-name {
+  font-family: var(--cathi-font-sans);
+  font-size: var(--cathi-text-title-size);
+  font-weight: 600;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-diary-rail {
+  border-top: var(--cathi-border-emphasis) solid var(--cathi-color-action-primary-bg);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-diary-date {
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-diary-card {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-gallery-toolbar {
+  padding-bottom: var(--cathi-space-sm);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-gallery-item {
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-gallery-item:hover {
+  border-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 45%, var(--cathi-color-border-subtle));
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-gallery-caption {
+  font-family: var(--cathi-font-sans);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-about-paper,
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-article-main > .app-blog-paper {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+  box-shadow: var(--cathi-shadow-flat);
+  padding: calc(var(--cathi-density-pad-card) * 1.4);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-contact-panel {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-contact-mail-icon {
+  border-radius: var(--cathi-radius-control);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-qr {
+  border-radius: var(--cathi-radius-control);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-result-card {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-result-card:hover {
+  border-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 45%, var(--cathi-color-border-subtle));
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-search-count {
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-collection-grid {
+  gap: var(--cathi-space-lg);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-collection-card {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-flat);
+  transition:
+    transform var(--cathi-duration-fast) var(--cathi-ease-standard),
+    border-color var(--cathi-duration-fast) var(--cathi-ease-standard),
+    box-shadow var(--cathi-duration-fast) var(--cathi-ease-standard);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-collection-card:hover {
+  border-color: color-mix(in srgb, var(--cathi-color-action-primary-bg) 45%, var(--cathi-color-border-subtle));
+  box-shadow: var(--cathi-shadow-raised);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-collection-title {
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-article-topline {
+  padding-top: var(--cathi-space-xl);
+  padding-inline-start: var(--cathi-space-md);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-article-head {
+  padding-top: var(--cathi-space-md);
+  padding-inline-start: var(--cathi-space-lg);
+  padding-bottom: var(--cathi-space-lg);
+  border-top: 0;
+  border-inline-start: var(--cathi-border-emphasis) solid var(--cathi-color-action-primary-bg);
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-article-title {
+  font-size: calc(var(--cathi-text-display-size) * 1.05);
+  line-height: calc(var(--cathi-text-display-line) * 1.05);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-article-lead {
+  max-width: 42rem;
+  font-size: var(--cathi-text-body-size);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-article-meta {
+  gap: var(--cathi-space-sm);
+  padding-top: var(--cathi-space-xs);
+  font-family: var(--cathi-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-article-cover {
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-toc-inner {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-toc-head {
+  border-bottom: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  font-family: var(--cathi-font-sans);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-heatmap-panel {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+  clip-path: none;
+  filter: none;
+  box-shadow: var(--cathi-shadow-flat);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-progress {
+  background-color: var(--cathi-color-border-subtle);
+}
+
+/* ---------- 内页响应式 ---------- */
+@media (max-width: 960px) {
+  .app-blog-shell[data-blog-persona="cozy"] .app-blog-posts-grid,
+  .app-blog-shell[data-blog-persona="aqua"] .app-blog-posts-grid,
+  .app-blog-shell[data-blog-persona="lumen"] .app-blog-posts-grid,
+  .app-blog-shell[data-blog-persona="crisp"] .app-blog-posts-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .app-blog-shell[data-blog-persona="cozy"] .app-blog-posts-grid,
+  .app-blog-shell[data-blog-persona="aqua"] .app-blog-posts-grid,
+  .app-blog-shell[data-blog-persona="lumen"] .app-blog-posts-grid,
+  .app-blog-shell[data-blog-persona="crisp"] .app-blog-posts-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-blog-shell[data-blog-persona="cozy"] .app-blog-page-head,
+  .app-blog-shell[data-blog-persona="aqua"] .app-blog-page-head,
+  .app-blog-shell[data-blog-persona="lumen"] .app-blog-page-head,
+  .app-blog-shell[data-blog-persona="crisp"] .app-blog-page-head {
+    padding: var(--cathi-space-lg);
+  }
+
+  .app-blog-shell[data-blog-persona="cozy"] .app-blog-article-head,
+  .app-blog-shell[data-blog-persona="lumen"] .app-blog-article-head {
+    padding: var(--cathi-space-lg);
+  }
+
+  .app-blog-shell[data-blog-persona="aqua"] .app-blog-about-paper,
+  .app-blog-shell[data-blog-persona="aqua"] .app-blog-article-main > .app-blog-paper,
+  .app-blog-shell[data-blog-persona="lumen"] .app-blog-about-paper,
+  .app-blog-shell[data-blog-persona="lumen"] .app-blog-article-main > .app-blog-paper {
+    padding: var(--cathi-space-lg);
+  }
+
+  .app-blog-shell[data-blog-persona="lumen"] .app-blog-article-title,
+  .app-blog-shell[data-blog-persona="aqua"] .app-blog-article-title,
+  .app-blog-shell[data-blog-persona="cozy"] .app-blog-article-title {
+    font-size: calc(var(--cathi-text-display-size) * 1.05);
+    line-height: calc(var(--cathi-text-display-line) * 1.05);
+  }
+}
+/* ---------- 内页卡片留白与空态收尾 ---------- */
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-post-card > wa-card::part(body),
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-related-card > wa-card::part(body),
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-post-card > wa-card::part(body),
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-related-card > wa-card::part(body),
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-post-card > wa-card::part(body),
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-related-card > wa-card::part(body) {
+  padding: var(--cathi-space-lg);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-post-card > wa-card::part(body),
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-related-card > wa-card::part(body) {
+  padding: var(--cathi-space-md);
+}
+
+.app-blog-shell[data-blog-persona="cozy"] .app-blog-container > .cathi-empty {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) dashed color-mix(in srgb, var(--cathi-color-action-primary-bg) 34%, var(--cathi-color-border-default));
+  border-radius: var(--cathi-radius-container);
+  box-shadow: var(--cathi-shadow-raised);
+  padding-block: var(--cathi-space-3xl);
+}
+
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-container > .cathi-empty {
+  background-color: color-mix(in srgb, var(--cathi-color-bg-surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(var(--cathi-surface-blur));
+  backdrop-filter: blur(var(--cathi-surface-blur));
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: calc(var(--cathi-radius-container) * 1.5);
+  box-shadow: var(--cathi-shadow-raised);
+  padding-block: var(--cathi-space-3xl);
+}
+
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-container > .cathi-empty {
+  background-color: color-mix(in srgb, var(--cathi-color-action-primary-soft-bg) 55%, var(--cathi-color-bg-surface));
+  border: 0;
+  border-radius: calc(var(--cathi-radius-container) * 1.6);
+  box-shadow: var(--cathi-shadow-flat);
+  padding-block: var(--cathi-space-3xl);
+}
+
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-container > .cathi-empty {
+  background-color: var(--cathi-color-bg-surface);
+  border: var(--cathi-border-hairline) solid var(--cathi-color-border-subtle);
+  border-radius: var(--cathi-radius-control);
+  box-shadow: var(--cathi-shadow-flat);
+  padding-block: var(--cathi-space-2xl);
+}
+/* ==========================================================================
+   可访问性收尾：页脚/域名小字对比度 + 浅色纸面代码高亮（axe serious = 0）
+   ========================================================================== */
+html:not(.dark) .app-blog-shell[data-blog-persona="cozy"] .app-blog-footer-ribbon {
+  color: #2f6f68;
+}
+html:not(.dark) .app-blog-shell[data-blog-persona="cozy"] .app-blog-footer-meta,
+html:not(.dark) .app-blog-shell[data-blog-persona="cozy"] .app-blog-footer-bottom .cathi-caption {
+  color: #6b553e;
+}
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-utility-domain,
+.app-blog-shell[data-blog-persona="crisp"] .app-blog-utility-domain {
+  color: var(--cathi-color-text-secondary);
+  opacity: 1;
+}
+.app-blog-shell[data-blog-persona="lumen"] .app-blog-footer-ribbon {
+  color: var(--cathi-color-action-primary-soft-fg);
+}
+
+/* 浅色纸面上的 highlight.js 代码高亮：覆盖 github-dark 固定色，保证 ≥ 4.5:1 */
+html:not(.dark) .app-blog-shell:is([data-blog-persona="cozy"], [data-blog-persona="aqua"], [data-blog-persona="crisp"], [data-blog-persona="rhine"]) .app-blog-prose {
+  --app-hl-keyword: #9a005c;
+  --app-hl-string: #0b6b3a;
+  --app-hl-number: #8a4b00;
+  --app-hl-function: #0a4f9e;
+  --app-hl-variable: #0d5c63;
+  --app-hl-type: #7a3b00;
+  --app-hl-comment: #5b5b66;
+  --app-hl-meta: #5b3a9e;
+}
+html:not(.dark) .app-blog-shell:is([data-blog-persona="cozy"], [data-blog-persona="aqua"], [data-blog-persona="crisp"], [data-blog-persona="rhine"]) .app-blog-prose :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-doctag, .hljs-name, .hljs-tag) {
+  color: var(--app-hl-keyword);
+}
+html:not(.dark) .app-blog-shell:is([data-blog-persona="cozy"], [data-blog-persona="aqua"], [data-blog-persona="crisp"], [data-blog-persona="rhine"]) .app-blog-prose :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute, .hljs-template-tag, .hljs-template-variable) {
+  color: var(--app-hl-string);
+}
+html:not(.dark) .app-blog-shell:is([data-blog-persona="cozy"], [data-blog-persona="aqua"], [data-blog-persona="crisp"], [data-blog-persona="rhine"]) .app-blog-prose :is(.hljs-number, .hljs-bullet, .hljs-symbol, .hljs-link) {
+  color: var(--app-hl-number);
+}
+html:not(.dark) .app-blog-shell:is([data-blog-persona="cozy"], [data-blog-persona="aqua"], [data-blog-persona="crisp"], [data-blog-persona="rhine"]) .app-blog-prose :is(.hljs-title, .hljs-section) {
+  color: var(--app-hl-function);
+}
+html:not(.dark) .app-blog-shell:is([data-blog-persona="cozy"], [data-blog-persona="aqua"], [data-blog-persona="crisp"], [data-blog-persona="rhine"]) .app-blog-prose :is(.hljs-variable, .hljs-attr, .hljs-property, .hljs-params, .hljs-selector-class, .hljs-selector-id) {
+  color: var(--app-hl-variable);
+}
+html:not(.dark) .app-blog-shell:is([data-blog-persona="cozy"], [data-blog-persona="aqua"], [data-blog-persona="crisp"], [data-blog-persona="rhine"]) .app-blog-prose :is(.hljs-type, .hljs-built_in, .hljs-class, .hljs-title.class_) {
+  color: var(--app-hl-type);
+}
+html:not(.dark) .app-blog-shell:is([data-blog-persona="cozy"], [data-blog-persona="aqua"], [data-blog-persona="crisp"], [data-blog-persona="rhine"]) .app-blog-prose :is(.hljs-comment, .hljs-quote) {
+  color: var(--app-hl-comment);
+}
+html:not(.dark) .app-blog-shell:is([data-blog-persona="cozy"], [data-blog-persona="aqua"], [data-blog-persona="crisp"], [data-blog-persona="rhine"]) .app-blog-prose :is(.hljs-meta, .hljs-meta .hljs-keyword) {
+  color: var(--app-hl-meta);
+}
+.app-blog-shell[data-blog-persona="aqua"] .app-blog-footer-ribbon {
+  color: var(--cathi-color-text-secondary);
+}

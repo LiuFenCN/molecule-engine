@@ -659,3 +659,690 @@
     transform: translateY(0);
   }
 }
+
+/* ==========================================================================
+   3D 星球首页 · 五套主题人格 HUD
+   （不改变 3D 场景本身的星空与营地，只让 HUD / 面板 / 标签 / 按钮跟随主题语言）
+   ========================================================================== */
+
+.cp-root[data-camp-persona] .cp-hero {
+  position: absolute;
+}
+.cp-root[data-camp-persona] .cp-hero > *:not(.cp-hero-ghost) {
+  position: relative;
+  z-index: var(--cathi-layer-base, 1);
+}
+.cp-hero-ghost {
+  position: absolute;
+  inset-block-start: -1.2rem;
+  inset-inline-start: -0.4rem;
+  z-index: 0;
+  font-family: var(--cp-font-display);
+  font-size: clamp(4.5rem, 11vw, 10rem);
+  font-weight: 800;
+  line-height: 0.82;
+  letter-spacing: -0.03em;
+  color: var(--cp-ghost-color);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.cp-root[data-camp-persona] .cp-glass {
+  background: var(--cp-panel-bg);
+  -webkit-backdrop-filter: var(--cp-panel-blur);
+  backdrop-filter: var(--cp-panel-blur);
+  border: 1px solid var(--cp-panel-line);
+  border-radius: var(--cp-panel-radius);
+  box-shadow: var(--cp-panel-shadow);
+  color: var(--cp-panel-text);
+}
+
+.cp-root[data-camp-persona] .cp-nav {
+  font-family: var(--cp-font-body);
+}
+.cp-root[data-camp-persona] .cp-brand-text {
+  font-family: var(--cp-font-display);
+  color: var(--cp-hud-text);
+}
+.cp-root[data-camp-persona] .cp-brand-mark {
+  background: var(--cp-brand-mark);
+  box-shadow: 0 0 0 3px var(--cp-brand-glow);
+}
+.cp-root[data-camp-persona] .cp-menu-item {
+  color: var(--cp-hud-dim);
+  font-family: var(--cp-font-body);
+}
+.cp-root[data-camp-persona] .cp-menu-item:hover {
+  color: var(--cp-hud-text);
+}
+.cp-root[data-camp-persona] .cp-cta {
+  background: var(--cp-cta-bg);
+  color: var(--cp-cta-text);
+  border-radius: var(--cp-btn-radius);
+  font-family: var(--cp-font-body);
+}
+
+.cp-root[data-camp-persona] .cp-hero-title {
+  font-family: var(--cp-font-display);
+  color: var(--cp-hud-text);
+  letter-spacing: var(--cp-hero-tracking, 0.01em);
+}
+.cp-root[data-camp-persona] .cp-hero-sub,
+.cp-root[data-camp-persona] .cp-hint {
+  color: var(--cp-hud-dim);
+  font-family: var(--cp-font-body);
+}
+.cp-root[data-camp-persona] .cp-eyebrow {
+  color: var(--cp-eyebrow-color);
+  font-family: var(--cp-font-meta);
+  font-weight: var(--cp-meta-weight, 500);
+}
+
+.cp-root[data-camp-persona] .cp-marker-body {
+  background: var(--cp-marker-bg);
+  border: 1px solid var(--cp-marker-line);
+  border-radius: var(--cp-marker-radius);
+  color: var(--cp-marker-text);
+  font-family: var(--cp-font-body);
+}
+.cp-root[data-camp-persona] .cp-marker-body i {
+  color: var(--cp-marker-dim);
+}
+.cp-root[data-camp-persona] .cp-marker-dot {
+  background: var(--cp-dot-bg);
+  border-color: var(--cp-dot-line);
+  box-shadow: 0 0 0 5px var(--cp-dot-glow);
+}
+.cp-root[data-camp-persona] .cp-marker:hover .cp-marker-dot,
+.cp-root[data-camp-persona] .cp-marker--hot .cp-marker-dot {
+  background: var(--cp-accent);
+  box-shadow: 0 0 0 7px var(--cp-dot-glow);
+}
+
+.cp-root[data-camp-persona] .cp-btn {
+  background: var(--cp-btn-bg);
+  border: 1px solid var(--cp-btn-line);
+  border-radius: var(--cp-btn-radius);
+  color: var(--cp-btn-text);
+  font-family: var(--cp-font-body);
+  -webkit-backdrop-filter: var(--cp-btn-blur);
+  backdrop-filter: var(--cp-btn-blur);
+}
+.cp-root[data-camp-persona] .cp-btn:hover {
+  background: var(--cp-btn-hover);
+  border-color: var(--cp-accent);
+  color: var(--cp-btn-hover-text, var(--cp-btn-text));
+}
+.cp-root[data-camp-persona] .cp-btn--theme {
+  border-color: var(--cp-accent);
+  color: var(--cp-accent);
+  font-weight: 600;
+}
+.cp-root[data-camp-persona] .cp-btn--warm {
+  background: var(--cp-cta-bg);
+  border-color: transparent;
+  color: var(--cp-cta-text);
+  font-weight: 700;
+}
+.cp-root[data-camp-persona] .cp-btn--warm:hover {
+  background: var(--cp-cta-hover);
+  color: var(--cp-cta-text);
+}
+
+.cp-root[data-camp-persona] .cp-panel-title {
+  color: var(--cp-panel-text);
+  font-family: var(--cp-font-display);
+}
+.cp-root[data-camp-persona] .cp-panel-desc {
+  color: var(--cp-panel-dim);
+  font-family: var(--cp-font-body);
+}
+.cp-root[data-camp-persona] .cp-panel-foot {
+  border-top-color: var(--cp-panel-line);
+}
+.cp-root[data-camp-persona] .cp-panel-body::-webkit-scrollbar-thumb {
+  background: var(--cp-panel-line);
+  border-radius: var(--cp-panel-radius);
+}
+
+.cp-root[data-camp-persona] .cp-row,
+.cp-root[data-camp-persona] .cp-card {
+  background: var(--cp-row-bg);
+  border: 1px solid var(--cp-row-line);
+  border-radius: var(--cp-row-radius);
+  color: var(--cp-panel-text);
+  font-family: var(--cp-font-body);
+}
+.cp-root[data-camp-persona] .cp-card {
+  border-radius: var(--cp-card-radius);
+}
+.cp-root[data-camp-persona] .cp-row:hover,
+.cp-root[data-camp-persona] .cp-card:hover {
+  background: var(--cp-row-hover);
+  border-color: var(--cp-row-hover-line);
+}
+.cp-root[data-camp-persona] .cp-row-desc,
+.cp-root[data-camp-persona] .cp-row-meta,
+.cp-root[data-camp-persona] .cp-card-en,
+.cp-root[data-camp-persona] .cp-card-count span,
+.cp-root[data-camp-persona] .cp-tag span,
+.cp-root[data-camp-persona] .cp-about-desc,
+.cp-root[data-camp-persona] .cp-stat,
+.cp-root[data-camp-persona] .cp-empty {
+  color: var(--cp-panel-dim);
+}
+.cp-root[data-camp-persona] .cp-row-title {
+  font-family: var(--cp-font-body);
+}
+.cp-root[data-camp-persona] .cp-card-count,
+.cp-root[data-camp-persona] .cp-stat b {
+  color: var(--cp-accent);
+}
+.cp-root[data-camp-persona] .cp-tag {
+  background: var(--cp-row-bg);
+  border-color: var(--cp-row-line);
+  border-radius: var(--cp-tag-radius);
+  color: var(--cp-panel-text);
+  font-family: var(--cp-font-body);
+}
+.cp-root[data-camp-persona] .cp-tag:hover {
+  background: var(--cp-row-hover);
+  border-color: var(--cp-accent);
+}
+.cp-root[data-camp-persona] .cp-about-title {
+  color: var(--cp-panel-text);
+  font-family: var(--cp-font-display);
+}
+.cp-root[data-camp-persona] .cp-loading-dot {
+  background: var(--cp-accent);
+}
+
+/* ---------- 奶油手账：夜空下的奶油纸页与纸胶带 ---------- */
+.cp-root[data-camp-persona="cozy"] {
+  --cp-hud-text: #f8f1e6;
+  --cp-hud-dim: rgba(248, 241, 230, 0.78);
+  --cp-accent: #0f766b;
+  --cp-accent-2: #f1b866;
+  --cp-eyebrow-color: #ffe3a8;
+  --cp-font-display: ui-rounded, 'SF Pro Rounded', 'Nunito', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --cp-font-body: 'Nunito', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --cp-font-meta: 'Nunito', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --cp-hero-tracking: 0.01em;
+  --cp-ghost-color: rgba(248, 241, 230, 0.12);
+  --cp-brand-mark: radial-gradient(circle at 35% 32%, #6fc9bd, #0f766b 68%, #0a5a52);
+  --cp-brand-glow: rgba(15, 118, 107, 0.3);
+  --cp-panel-bg: rgba(250, 246, 238, 0.96);
+  --cp-panel-text: #3b2f2a;
+  --cp-panel-dim: rgba(59, 47, 42, 0.66);
+  --cp-panel-line: rgba(15, 118, 107, 0.32);
+  --cp-panel-radius: 24px;
+  --cp-panel-blur: blur(16px) saturate(130%);
+  --cp-panel-shadow: 0 22px 56px rgba(6, 10, 26, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --cp-marker-bg: rgba(250, 246, 238, 0.94);
+  --cp-marker-text: #3b2f2a;
+  --cp-marker-dim: rgba(59, 47, 42, 0.62);
+  --cp-marker-line: rgba(15, 118, 107, 0.3);
+  --cp-marker-radius: 14px;
+  --cp-dot-bg: rgba(250, 246, 238, 0.22);
+  --cp-dot-line: #f8f1e6;
+  --cp-dot-glow: rgba(15, 118, 107, 0.24);
+  --cp-btn-bg: rgba(250, 246, 238, 0.92);
+  --cp-btn-text: #3b2f2a;
+  --cp-btn-line: rgba(15, 118, 107, 0.35);
+  --cp-btn-hover: #ffffff;
+  --cp-btn-hover-text: #0b5d55;
+  --cp-btn-radius: 999px;
+  --cp-btn-blur: blur(12px);
+  --cp-cta-bg: #0f766b;
+  --cp-cta-hover: #0b645c;
+  --cp-cta-text: #f8f1e6;
+  --cp-row-bg: rgba(15, 118, 107, 0.06);
+  --cp-row-hover: rgba(15, 118, 107, 0.12);
+  --cp-row-line: rgba(15, 118, 107, 0.22);
+  --cp-row-hover-line: rgba(15, 118, 107, 0.5);
+  --cp-row-radius: 16px;
+  --cp-card-radius: 18px;
+  --cp-tag-radius: 999px;
+}
+.cp-root[data-camp-persona="cozy"] .cp-vignette {
+  background:
+    radial-gradient(120% 80% at 50% 118%, rgba(8, 10, 34, 0.6) 0%, rgba(8, 10, 34, 0) 58%),
+    radial-gradient(90% 62% at 6% 4%, rgba(10, 14, 40, 0.6) 0%, rgba(10, 14, 40, 0) 60%);
+}
+.cp-root[data-camp-persona="cozy"] .cp-glass {
+  border-style: dashed;
+}
+.cp-root[data-camp-persona="cozy"] .cp-panel,
+.cp-root[data-camp-persona="cozy"] .cp-flat-hero {
+  position: relative;
+  overflow: visible;
+}
+.cp-root[data-camp-persona="cozy"] .cp-panel::before,
+.cp-root[data-camp-persona="cozy"] .cp-flat-hero::before {
+  content: "";
+  position: absolute;
+  inset-block-start: -12px;
+  inset-inline-start: 34px;
+  inline-size: 112px;
+  block-size: 22px;
+  background-color: rgba(15, 118, 107, 0.34);
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.4) 0 3px,
+    transparent 3px 6px
+  );
+  border-radius: 6px;
+  transform: rotate(-2deg);
+  pointer-events: none;
+}
+.cp-root[data-camp-persona="cozy"] .cp-marker-body {
+  border-style: dashed;
+  box-shadow: 0 6px 18px rgba(8, 10, 30, 0.28);
+}
+.cp-root[data-camp-persona="cozy"] .cp-row,
+.cp-root[data-camp-persona="cozy"] .cp-card {
+  border-style: dashed;
+}
+.cp-root[data-camp-persona="cozy"] .cp-cta,
+.cp-root[data-camp-persona="cozy"] .cp-btn--warm {
+  box-shadow: 0 4px 14px rgba(15, 118, 107, 0.35);
+}
+
+/* ---------- 清透：毛玻璃与杂志式大字 ---------- */
+.cp-root[data-camp-persona="aqua"] {
+  --cp-hud-text: #ffffff;
+  --cp-hud-dim: rgba(255, 255, 255, 0.72);
+  --cp-accent: #4da3ff;
+  --cp-accent-2: #8fc7ff;
+  --cp-eyebrow-color: #7bbcff;
+  --cp-font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', 'PingFang SC', sans-serif;
+  --cp-font-body: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', sans-serif;
+  --cp-font-meta: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', sans-serif;
+  --cp-hero-tracking: -0.025em;
+  --cp-ghost-color: rgba(255, 255, 255, 0.12);
+  --cp-brand-mark: linear-gradient(145deg, #58a8ff, #0a6cff);
+  --cp-brand-glow: rgba(10, 132, 255, 0.3);
+  --cp-panel-bg: rgba(247, 249, 255, 0.88);
+  --cp-panel-text: #101318;
+  --cp-panel-dim: rgba(16, 19, 24, 0.58);
+  --cp-panel-line: rgba(255, 255, 255, 0.42);
+  --cp-panel-radius: 30px;
+  --cp-panel-blur: blur(28px) saturate(160%);
+  --cp-panel-shadow: 0 24px 64px rgba(2, 8, 24, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --cp-marker-bg: rgba(16, 22, 38, 0.52);
+  --cp-marker-text: #ffffff;
+  --cp-marker-dim: rgba(255, 255, 255, 0.68);
+  --cp-marker-line: rgba(255, 255, 255, 0.22);
+  --cp-marker-radius: 999px;
+  --cp-dot-bg: rgba(255, 255, 255, 0.2);
+  --cp-dot-line: rgba(255, 255, 255, 0.85);
+  --cp-dot-glow: rgba(10, 132, 255, 0.24);
+  --cp-btn-bg: rgba(16, 22, 38, 0.48);
+  --cp-btn-text: #ffffff;
+  --cp-btn-line: rgba(255, 255, 255, 0.22);
+  --cp-btn-hover: rgba(10, 132, 255, 0.35);
+  --cp-btn-radius: 999px;
+  --cp-btn-blur: blur(18px) saturate(150%);
+  --cp-cta-bg: #0a84ff;
+  --cp-cta-hover: #0072e5;
+  --cp-cta-text: #ffffff;
+  --cp-row-bg: rgba(10, 132, 255, 0.05);
+  --cp-row-hover: rgba(10, 132, 255, 0.11);
+  --cp-row-line: rgba(10, 132, 255, 0.12);
+  --cp-row-hover-line: rgba(10, 132, 255, 0.35);
+  --cp-row-radius: 18px;
+  --cp-card-radius: 22px;
+  --cp-tag-radius: 999px;
+}
+.cp-root[data-camp-persona="aqua"] .cp-vignette {
+  background:
+    radial-gradient(85% 70% at 88% 16%, rgba(10, 132, 255, 0.34) 0%, rgba(10, 132, 255, 0) 65%),
+    radial-gradient(110% 80% at 50% 118%, rgba(3, 8, 26, 0.58) 0%, rgba(3, 8, 26, 0) 58%),
+    radial-gradient(80% 60% at 4% 2%, rgba(3, 8, 26, 0.5) 0%, rgba(3, 8, 26, 0) 60%);
+}
+.cp-root[data-camp-persona="aqua"] .cp-hero-title {
+  font-weight: 700;
+  font-size: clamp(34px, 4.8vw, 64px);
+  line-height: 1.06;
+}
+.cp-root[data-camp-persona="aqua"] .cp-marker-body {
+  color: #ffffff;
+}
+.cp-root[data-camp-persona="aqua"] .cp-panel-title {
+  letter-spacing: -0.02em;
+}
+.cp-root[data-camp-persona="aqua"] .cp-panel .cp-btn,
+.cp-root[data-camp-persona="aqua"] .cp-flat-hero .cp-btn {
+  background: rgba(16, 19, 24, 0.06);
+  border-color: rgba(16, 19, 24, 0.12);
+  color: #101318;
+}
+.cp-root[data-camp-persona="aqua"] .cp-panel .cp-btn--warm,
+.cp-root[data-camp-persona="aqua"] .cp-flat-hero .cp-btn--warm {
+  background: #0a84ff;
+  color: #ffffff;
+}
+
+/* ---------- 明快：Material 3 紫调 tonal 容器与大圆角 ---------- */
+.cp-root[data-camp-persona="lumen"] {
+  --cp-hud-text: #ffffff;
+  --cp-hud-dim: rgba(244, 238, 255, 0.82);
+  --cp-accent: #a78bfa;
+  --cp-accent-2: #e9d5ff;
+  --cp-eyebrow-color: #d8b4fe;
+  --cp-font-display: 'Roboto', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --cp-font-body: 'Roboto', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --cp-font-meta: 'Roboto', 'Noto Sans SC', 'PingFang SC', sans-serif;
+  --cp-hero-tracking: -0.02em;
+  --cp-ghost-color: rgba(233, 213, 255, 0.14);
+  --cp-brand-mark: linear-gradient(145deg, #c4b5fd, #7c3aed);
+  --cp-brand-glow: rgba(124, 58, 237, 0.32);
+  --cp-panel-bg: rgba(246, 240, 255, 0.96);
+  --cp-panel-text: #2c1b45;
+  --cp-panel-dim: rgba(44, 27, 69, 0.62);
+  --cp-panel-line: rgba(124, 58, 237, 0.16);
+  --cp-panel-radius: 32px;
+  --cp-panel-blur: blur(20px) saturate(140%);
+  --cp-panel-shadow: 0 24px 60px rgba(12, 6, 30, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --cp-marker-bg: rgba(246, 240, 255, 0.94);
+  --cp-marker-text: #2c1b45;
+  --cp-marker-dim: rgba(44, 27, 69, 0.64);
+  --cp-marker-line: transparent;
+  --cp-marker-radius: 14px;
+  --cp-dot-bg: rgba(246, 240, 255, 0.26);
+  --cp-dot-line: #f6f0ff;
+  --cp-dot-glow: rgba(167, 139, 250, 0.28);
+  --cp-btn-bg: rgba(44, 27, 69, 0.42);
+  --cp-btn-text: #ffffff;
+  --cp-btn-line: rgba(233, 213, 255, 0.26);
+  --cp-btn-hover: rgba(124, 58, 237, 0.5);
+  --cp-btn-radius: 999px;
+  --cp-btn-blur: blur(16px);
+  --cp-cta-bg: #7c3aed;
+  --cp-cta-hover: #6d28d9;
+  --cp-cta-text: #ffffff;
+  --cp-row-bg: rgba(124, 58, 237, 0.07);
+  --cp-row-hover: rgba(124, 58, 237, 0.14);
+  --cp-row-line: transparent;
+  --cp-row-hover-line: rgba(124, 58, 237, 0.25);
+  --cp-row-radius: 18px;
+  --cp-card-radius: 22px;
+  --cp-tag-radius: 999px;
+}
+.cp-root[data-camp-persona="lumen"] .cp-vignette {
+  background:
+    radial-gradient(80% 65% at 82% 18%, rgba(124, 58, 237, 0.36) 0%, rgba(124, 58, 237, 0) 66%),
+    radial-gradient(110% 80% at 50% 118%, rgba(10, 6, 28, 0.58) 0%, rgba(10, 6, 28, 0) 58%),
+    radial-gradient(80% 60% at 4% 2%, rgba(10, 6, 28, 0.48) 0%, rgba(10, 6, 28, 0) 60%);
+}
+.cp-root[data-camp-persona="lumen"] .cp-glass {
+  border: 0;
+}
+.cp-root[data-camp-persona="lumen"] .cp-panel,
+.cp-root[data-camp-persona="lumen"] .cp-flat-hero {
+  position: relative;
+  overflow: hidden;
+}
+.cp-root[data-camp-persona="lumen"] .cp-panel::before,
+.cp-root[data-camp-persona="lumen"] .cp-flat-hero::before {
+  content: "";
+  position: absolute;
+  inset-block-start: -48px;
+  inset-inline-end: -28px;
+  inline-size: 140px;
+  block-size: 140px;
+  background: rgba(124, 58, 237, 0.14);
+  border-radius: 999px;
+  pointer-events: none;
+}
+.cp-root[data-camp-persona="lumen"] .cp-panel > *,
+.cp-root[data-camp-persona="lumen"] .cp-flat-hero > * {
+  position: relative;
+  z-index: var(--cathi-layer-base, 1);
+}
+.cp-root[data-camp-persona="lumen"] .cp-panel-head .cp-eyebrow {
+  display: inline-flex;
+  padding: 3px 10px;
+  background: rgba(124, 58, 237, 0.12);
+  border-radius: 999px;
+}
+.cp-root[data-camp-persona="lumen"] .cp-panel .cp-btn,
+.cp-root[data-camp-persona="lumen"] .cp-flat-hero .cp-btn {
+  background: rgba(124, 58, 237, 0.08);
+  border-color: transparent;
+  color: #2c1b45;
+}
+.cp-root[data-camp-persona="lumen"] .cp-panel .cp-btn--warm,
+.cp-root[data-camp-persona="lumen"] .cp-flat-hero .cp-btn--warm {
+  background: #7c3aed;
+  color: #ffffff;
+}
+
+/* ---------- 利落：Fluent 2 细描边、蓝色强调与紧凑 HUD ---------- */
+.cp-root[data-camp-persona="crisp"] {
+  --cp-hud-text: #ffffff;
+  --cp-hud-dim: rgba(255, 255, 255, 0.7);
+  --cp-accent: #3b82f6;
+  --cp-accent-2: #93c5fd;
+  --cp-eyebrow-color: #60a5fa;
+  --cp-eyebrow-color: #60a5fa;
+  --cp-font-display: 'Segoe UI Variable Display', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --cp-font-body: 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --cp-font-meta: 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', sans-serif;
+  --cp-hero-tracking: -0.015em;
+  --cp-ghost-color: rgba(255, 255, 255, 0.1);
+  --cp-brand-mark: linear-gradient(145deg, #60a5fa, #2563eb);
+  --cp-brand-glow: rgba(59, 130, 246, 0.28);
+  --cp-panel-bg: rgba(250, 250, 252, 0.96);
+  --cp-panel-text: #1f2328;
+  --cp-panel-dim: rgba(31, 35, 40, 0.58);
+  --cp-panel-line: rgba(31, 35, 40, 0.14);
+  --cp-panel-radius: 10px;
+  --cp-panel-blur: blur(14px) saturate(130%);
+  --cp-panel-shadow: 0 18px 48px rgba(6, 10, 18, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --cp-marker-bg: rgba(22, 24, 28, 0.84);
+  --cp-marker-text: #ffffff;
+  --cp-marker-dim: rgba(255, 255, 255, 0.64);
+  --cp-marker-line: rgba(255, 255, 255, 0.14);
+  --cp-marker-radius: 6px;
+  --cp-dot-bg: rgba(255, 255, 255, 0.16);
+  --cp-dot-line: rgba(255, 255, 255, 0.75);
+  --cp-dot-glow: rgba(59, 130, 246, 0.2);
+  --cp-btn-bg: rgba(22, 24, 28, 0.8);
+  --cp-btn-text: #ffffff;
+  --cp-btn-line: rgba(255, 255, 255, 0.16);
+  --cp-btn-hover: rgba(59, 130, 246, 0.32);
+  --cp-btn-radius: 6px;
+  --cp-btn-blur: blur(12px);
+  --cp-cta-bg: #2563eb;
+  --cp-cta-hover: #1d4ed8;
+  --cp-cta-text: #ffffff;
+  --cp-row-bg: rgba(31, 35, 40, 0.035);
+  --cp-row-hover: rgba(59, 130, 246, 0.08);
+  --cp-row-line: rgba(31, 35, 40, 0.1);
+  --cp-row-hover-line: rgba(59, 130, 246, 0.45);
+  --cp-row-radius: 6px;
+  --cp-card-radius: 8px;
+  --cp-tag-radius: 6px;
+}
+.cp-root[data-camp-persona="crisp"] .cp-vignette {
+  background:
+    radial-gradient(110% 80% at 50% 118%, rgba(4, 8, 16, 0.56) 0%, rgba(4, 8, 16, 0) 58%),
+    radial-gradient(80% 60% at 4% 2%, rgba(4, 8, 16, 0.52) 0%, rgba(4, 8, 16, 0) 60%);
+}
+.cp-root[data-camp-persona="crisp"] .cp-hero-title {
+  font-weight: 600;
+}
+.cp-root[data-camp-persona="crisp"] .cp-panel {
+  border-inline-start: 2px solid var(--cp-accent);
+  padding: 18px 18px 14px;
+}
+.cp-root[data-camp-persona="crisp"] .cp-panel-head .cp-eyebrow {
+  color: var(--cp-accent);
+  letter-spacing: 0.08em;
+}
+.cp-root[data-camp-persona="crisp"] .cp-panel .cp-btn,
+.cp-root[data-camp-persona="crisp"] .cp-flat-hero .cp-btn {
+  background: rgba(31, 35, 40, 0.05);
+  border-color: rgba(31, 35, 40, 0.12);
+  color: #1f2328;
+}
+.cp-root[data-camp-persona="crisp"] .cp-panel .cp-btn--warm,
+.cp-root[data-camp-persona="crisp"] .cp-flat-hero .cp-btn--warm {
+  background: #2563eb;
+  color: #ffffff;
+}
+.cp-root[data-camp-persona="crisp"] .cp-marker-body {
+  border-radius: 6px;
+  padding: 5px 10px;
+}
+.cp-root[data-camp-persona="crisp"] .cp-menu-item {
+  font-size: 13px;
+}
+
+/* ---------- 莱茵：工业档案终端 HUD ---------- */
+.cp-root[data-camp-persona="rhine"] {
+  --cp-hud-text: #f2efe6;
+  --cp-hud-dim: rgba(242, 239, 230, 0.66);
+  --cp-accent: #c7f266;
+  --cp-accent-2: #ec5810;
+  --cp-eyebrow-color: #c7f266;
+  --cp-meta-weight: 700;
+  --cp-font-display: 'Nunito', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --cp-font-body: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --cp-font-meta: ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  --cp-hero-tracking: 0.02em;
+  --cp-ghost-color: rgba(199, 242, 102, 0.22);
+  --cp-brand-mark: radial-gradient(circle at 35% 32%, #e6ff9e, #c7f266 62%, #8fb63f);
+  --cp-brand-glow: rgba(199, 242, 102, 0.24);
+  --cp-panel-bg: rgba(13, 18, 12, 0.92);
+  --cp-panel-text: #f2efe6;
+  --cp-panel-dim: rgba(242, 239, 230, 0.62);
+  --cp-panel-line: rgba(199, 242, 102, 0.38);
+  --cp-panel-radius: 0px;
+  --cp-panel-blur: blur(12px) saturate(120%);
+  --cp-panel-shadow: 6px 6px 0 rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(199, 242, 102, 0.12);
+  --cp-marker-bg: rgba(13, 18, 12, 0.9);
+  --cp-marker-text: #f2efe6;
+  --cp-marker-dim: rgba(242, 239, 230, 0.56);
+  --cp-marker-line: rgba(199, 242, 102, 0.36);
+  --cp-marker-radius: 0px;
+  --cp-dot-bg: rgba(13, 18, 12, 0.72);
+  --cp-dot-line: #c7f266;
+  --cp-dot-glow: rgba(199, 242, 102, 0.18);
+  --cp-btn-bg: rgba(13, 18, 12, 0.86);
+  --cp-btn-text: #f2efe6;
+  --cp-btn-line: rgba(199, 242, 102, 0.34);
+  --cp-btn-hover: rgba(199, 242, 102, 0.16);
+  --cp-btn-radius: 0px;
+  --cp-btn-blur: blur(10px);
+  --cp-cta-bg: #c7f266;
+  --cp-cta-hover: #b3dc55;
+  --cp-cta-text: #0d120c;
+  --cp-row-bg: rgba(199, 242, 102, 0.045);
+  --cp-row-hover: rgba(199, 242, 102, 0.12);
+  --cp-row-line: rgba(199, 242, 102, 0.2);
+  --cp-row-hover-line: rgba(199, 242, 102, 0.55);
+  --cp-row-radius: 0px;
+  --cp-card-radius: 0px;
+  --cp-tag-radius: 0px;
+}
+.cp-root[data-camp-persona="rhine"] {
+  font-family: var(--cp-font-body);
+}
+.cp-root[data-camp-persona="rhine"] .cp-vignette {
+  background:
+    radial-gradient(120% 80% at 50% 118%, rgba(5, 8, 4, 0.68) 0%, rgba(5, 8, 4, 0) 58%),
+    radial-gradient(90% 62% at 6% 4%, rgba(5, 8, 4, 0.72) 0%, rgba(5, 8, 4, 0) 60%);
+}
+.cp-root[data-camp-persona="rhine"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(199, 242, 102, 0.055) 0 1px,
+    transparent 1px 4px
+  );
+  pointer-events: none;
+  opacity: 0.55;
+}
+.cp-root[data-camp-persona="rhine"] .cp-glass {
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%);
+}
+.cp-root[data-camp-persona="rhine"] .cp-panel-head {
+  padding-bottom: 10px;
+  border-bottom: 1px dashed rgba(199, 242, 102, 0.3);
+}
+.cp-root[data-camp-persona="rhine"] .cp-panel-title,
+.cp-root[data-camp-persona="rhine"] .cp-about-title {
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.cp-root[data-camp-persona="rhine"] .cp-eyebrow,
+.cp-root[data-camp-persona="rhine"] .cp-row-meta,
+.cp-root[data-camp-persona="rhine"] .cp-card-en {
+  letter-spacing: 0.1em;
+}
+.cp-root[data-camp-persona="rhine"] .cp-hero-ghost {
+  color: transparent;
+  -webkit-text-stroke: 1px rgba(199, 242, 102, 0.34);
+  letter-spacing: 0.04em;
+}
+.cp-root[data-camp-persona="rhine"] .cp-hero-title {
+  font-weight: 800;
+}
+.cp-root[data-camp-persona="rhine"] .cp-brand-text {
+  font-family: var(--cp-font-meta);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.cp-root[data-camp-persona="rhine"] .cp-marker-body {
+  text-transform: uppercase;
+}
+.cp-root[data-camp-persona="rhine"] .cp-marker-body b {
+  font-family: var(--cp-font-meta);
+  letter-spacing: 0.06em;
+}
+.cp-root[data-camp-persona="rhine"] .cp-cta,
+.cp-root[data-camp-persona="rhine"] .cp-btn--warm {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-family: var(--cp-font-meta);
+}
+.cp-root[data-camp-persona="rhine"] .cp-panel {
+  position: relative;
+}
+.cp-root[data-camp-persona="rhine"] .cp-panel::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: 4px;
+  block-size: 100%;
+  background: #c7f266;
+  pointer-events: none;
+}
+
+@media (max-width: 860px) {
+  .cp-hero-ghost {
+    font-size: clamp(3.6rem, 18vw, 6rem);
+    inset-block-start: -0.8rem;
+  }
+  .cp-root[data-camp-persona="rhine"]::after {
+    opacity: 0.4;
+  }
+}
+/* 面板内 eyebrow 使用各主题的深色强调，保证浅色纸面上的可读性 */
+.cp-root[data-camp-persona] .cp-panel .cp-eyebrow,
+.cp-root[data-camp-persona] .cp-flat .cp-eyebrow,
+.cp-root[data-camp-persona] .cp-flat-hero .cp-eyebrow {
+  color: var(--cp-panel-accent, var(--cp-accent));
+}
+.cp-root[data-camp-persona="cozy"] { --cp-panel-accent: #0f766b; }
+.cp-root[data-camp-persona="aqua"] { --cp-panel-accent: #0969da; }
+.cp-root[data-camp-persona="lumen"] { --cp-panel-accent: #6d28d9; }
+.cp-root[data-camp-persona="crisp"] { --cp-panel-accent: #2563eb; }
+.cp-root[data-camp-persona="rhine"] { --cp-panel-accent: #c7f266; }

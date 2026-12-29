@@ -13,12 +13,25 @@ import './theme/cathiThemes.css';
 // Apple 设计层（HIG token + 材质/字阶/命中区/焦点环原语）。
 // 必须最后导入：它提供的是"覆盖式基线"，早于 cathi 皮肤会被后者盖掉。
 import './styles/apple.css';
+// Cat Island UI v4 博客经典视图皮肤（仅 /blog/* 生效，作用域 .app-blog-shell）
+import './theme/cathiBlog.css';
+import { enterCathiBlogScope, preloadCathiV4, readBlogStyle, syncCathiDocument } from './theme/cathiV4';
+
+// 博客模板：经典视图 /blog/* 与根路径的「档案版」接入 Cat Island UI v4；
+// 根路径「星球 3D」风格、/nav、/admin 等继续走原有皮肤。
+const isBlogTemplateSite = isBlogTemplate();
+const isClassicBlogRoute =
+  isBlogTemplateSite &&
+  (/^\/blog(\/|$)/.test(window.location.pathname) ||
+    (window.location.pathname === '/' && readBlogStyle() === 'classic'));
 
 // Apply saved theme on load（默认液态玻璃 — 2026-09-03 用户要求）
 const savedTheme = localStorage.getItem('nav_theme') || 'liquidglass';
 document.documentElement.setAttribute('data-theme', savedTheme);
 // 同步 cathi 皮肤属性（动森/终末地/液态玻璃）。default 即液态玻璃，所以一致都设
-document.documentElement.setAttribute('data-cathi-theme', savedTheme);
+if (!isClassicBlogRoute) {
+  document.documentElement.setAttribute('data-cathi-theme', savedTheme);
+}
 
 // Apply theme accent colors
 const themes: Record<string, [string, string]> = {
@@ -50,22 +63,22 @@ function applyGlobalTheme() {
 }
 
 applyGlobalTheme();
+
+// 博客经典视图：立刻切到 Cat Island UI v4 作用域并预加载样式/运行时
+if (isClassicBlogRoute) {
+  enterCathiBlogScope();
+  syncCathiDocument(document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+  void preloadCathiV4();
+}
 // ★ 2026-11-12：不再每 60s 轮询一次。后续日夜变化由 hooks/useTheme.ts 的
 // 单例时钟接管（它读 store.themeMode，点按钮即刻生效）。
 // 旧轮询读的是 localStorage，用户手动切主题后 60s 会把 .dark 改回去。
 
-// ★ 深空皮肤：博客模板站点（template = blog）全域（含 /blog/* 子页面）统一成星系首页的配色。
-//
-// 根因（用户反馈「点文章啥的页面没适配星球风格」）：首页是 #010828 深空 + 霓虹绿，
-// 点进 /blog/articles 却跳回浅色液态玻璃，视觉上像两个网站。
-// 做法：博客模板下给 <html> 加 .gx-skin，靠覆盖 design token（globals.css 里那套
-// --background/--card/--primary…）让所有页面自动变深空，不用逐个组件改样式。
-// 导航模板（template = nav）不加，保持原样。
-// 站点模板由服务端注入的 window.__SITE__ 提供；Vite 本地开发回退到 localhost 默认博客模板。
-// 后台 /admin 与 /login 排除：那是仪表盘（图表 + 表格 + 表单），
-// 换成深空底反而伤可读性，保持原来的中性深色。
+// ★ 深空皮肤：博客模板站点（template = blog）除经典视图 /blog/* 与后台外
+// 统一成星系首页的配色（根路径 3D 星球首页等保留原样）。
+// /blog/* 由 Cat Island UI v4 接管（.cathi-blog-scope），不再加 gx-skin。
 const isCmsPath = /^\/(admin|login)(\/|$)/.test(window.location.pathname);
-if (isBlogTemplate() && !isCmsPath) {
+if (isBlogTemplate() && !isCmsPath && !isClassicBlogRoute) {
   document.documentElement.classList.add('gx-skin');
   // 深空皮肤下自动日/夜切换没有意义，直接按深色走，避免白天访问时变量被 .dark 拉开
   document.documentElement.classList.add('dark');

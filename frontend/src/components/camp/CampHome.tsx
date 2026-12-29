@@ -3,6 +3,16 @@ import { useNavigate } from 'react-router-dom';
 import './camp.css';
 import { CampScene, SPOT_LABELS, webglAvailable } from './CampScene';
 import type { CampMarker, CampSpot } from './CampScene';
+import { CATHI_V4_THEMES, readCathiPref, writeBlogStyle, writeCathiPref } from '@/theme/cathiV4';
+import { getBlogPersona } from '@/theme/blogPersona';
+
+const CAMP_EYEBROWS: Record<string, string> = {
+  cozy: '手账星球 · 今日露营',
+  aqua: 'Editorial · Planet Camp',
+  lumen: '灵感营地 · IDEAS',
+  crisp: 'PERSONAL SITE · PLANET CAMP',
+  rhine: 'MOLECULE ENGINE // CAMP TERMINAL',
+};
 
 /**
  * 星球露营 —— blog.cathi.cn 根首页（/camp 为别名）。
@@ -110,6 +120,7 @@ export default function CampHome() {
 
   const [booting, setBooting] = useState(true);
   const [flat, setFlat] = useState(() => !webglAvailable());
+  const [themeId, setThemeId] = useState(() => readCathiPref().theme);
   const [active, setActive] = useState<CampSpot | null>(null);
   const [hovered, setHovered] = useState<CampSpot | null>(null);
 
@@ -241,11 +252,26 @@ export default function CampHome() {
 
   const open = useCallback((path: string) => navigate(path), [navigate]);
 
+  // 切到「档案版」风格并回到根首页（整页重载，确保根属性与 v4 作用域干净）
+  const goClassic = useCallback(() => {
+    writeBlogStyle('classic');
+    window.location.assign('/');
+  }, []);
+
+  const persona = getBlogPersona(themeId);
+  const themeInfo = CATHI_V4_THEMES.find((item) => item.id === themeId) || CATHI_V4_THEMES[0];
+  const cycleTheme = useCallback(() => {
+    const index = CATHI_V4_THEMES.findIndex((item) => item.id === themeId);
+    const next = CATHI_V4_THEMES[(index + 1) % CATHI_V4_THEMES.length].id;
+    writeCathiPref({ theme: next });
+    setThemeId(next);
+  }, [themeId]);
+
   const activeDef = active ? SPOTS.find((s) => s.key === active) || null : null;
   const brand = siteTitle.replace(/博客|blog/gi, '').trim() || 'CAMP';
 
   return (
-    <div className="cp-root">
+    <div className="cp-root" data-camp-persona={themeId}>
       {!flat && <canvas ref={canvasRef} className="cp-canvas" />}
       <div className="cp-vignette" />
 
@@ -262,15 +288,18 @@ export default function CampHome() {
             </button>
           ))}
         </nav>
-        <button className="cp-cta" onClick={() => open('/blog')}>
-          经典视图
+        <button className="cp-cta" onClick={goClassic}>
+          档案版首页
         </button>
       </header>
 
       {/* ---------- 大标题 ---------- */}
       {!active && (
         <div className="cp-hero">
-          <p className="cp-eyebrow">Planet Camp · 星球露营</p>
+          <span className="cp-hero-ghost" aria-hidden="true">
+            {persona.copy.heroGhost}
+          </span>
+          <p className="cp-eyebrow">{CAMP_EYEBROWS[themeId] || 'Planet Camp · 星球露营'}</p>
           <h1 className="cp-hero-title">
             在一颗小星球上
             <br />
@@ -303,6 +332,13 @@ export default function CampHome() {
 
       {/* ---------- 右下角工具 ---------- */}
       <div className="cp-tools">
+        <button
+          className="cp-btn cp-btn--theme"
+          onClick={cycleTheme}
+          aria-label={`切换主题，当前 ${themeInfo.name}`}
+        >
+          主题 · {themeInfo.name}
+        </button>
         {!flat ? (
           <button className="cp-btn" onClick={() => setFlat(true)} title="切换到无需 WebGL 的平面视图">
             2D 视图
@@ -314,8 +350,8 @@ export default function CampHome() {
             </button>
           )
         )}
-        <button className="cp-btn" onClick={() => navigate('/blog')}>
-          经典视图
+        <button className="cp-btn" onClick={goClassic}>
+          档案版首页
         </button>
       </div>
 
