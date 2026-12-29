@@ -21,6 +21,12 @@ pub const KEYS: &[&str] = &[
     "show_hot_card",
     "show_hot_news_card",
     "show_recent_users_card",
+    "feed_page_size",
+    "feed_default_sort",
+    "announcement_enabled",
+    "announcement_text",
+    "announcement_link",
+    "announcement_closable",
     "festival_mode",
     "footer_note",
     "register_email_guard_enabled",
@@ -42,6 +48,12 @@ pub const PUBLIC_KEYS: &[&str] = &[
     "show_hot_card",
     "show_hot_news_card",
     "show_recent_users_card",
+    "feed_page_size",
+    "feed_default_sort",
+    "announcement_enabled",
+    "announcement_text",
+    "announcement_link",
+    "announcement_closable",
     "festival_mode",
     "footer_note",
 ];
@@ -61,6 +73,12 @@ pub fn default_value(key: &str) -> &'static str {
         "show_hot_card" => "1",
         "show_hot_news_card" => "1",
         "show_recent_users_card" => "1",
+        "feed_page_size" => "10",
+        "feed_default_sort" => "latest",
+        "announcement_enabled" => "0",
+        "announcement_text" => "",
+        "announcement_link" => "",
+        "announcement_closable" => "1",
         "festival_mode" => "auto",
         "footer_note" => "开放社区",
         "register_email_guard_enabled" => "1",
@@ -147,6 +165,16 @@ fn normalize_domain(raw: &str) -> Option<String> {
     Some(d)
 }
 
+fn valid_announcement_link(link: &str) -> bool {
+    if link.is_empty() || link.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    if link.starts_with('/') {
+        return !link.starts_with("//");
+    }
+    link.starts_with("https://") || link.starts_with("http://")
+}
+
 fn normalize_blocked_domains(raw: &str) -> Result<String, String> {
     let mut out: Vec<String> = Vec::new();
     for token in raw.split(|c: char| {
@@ -190,6 +218,8 @@ pub fn sanitize_updates(
             | "show_hot_card"
             | "show_hot_news_card"
             | "show_recent_users_card"
+            | "announcement_enabled"
+            | "announcement_closable"
             | "register_email_guard_enabled" => parse_flag(raw, &current),
             "topbar_brand" => clean_text(raw.as_str().unwrap_or(""), 60),
             "topbar_mid" => clean_text(raw.as_str().unwrap_or(""), 100),
@@ -197,6 +227,31 @@ pub fn sanitize_updates(
             "hero_eyebrow" => clean_text(raw.as_str().unwrap_or(""), 80),
             "hero_desc" => clean_text(raw.as_str().unwrap_or(""), 200),
             "footer_note" => clean_text(raw.as_str().unwrap_or(""), 80),
+            "feed_page_size" => {
+                let n = match raw {
+                    Value::Number(n) => n.as_i64().unwrap_or(0),
+                    Value::String(s) => s.trim().parse::<i64>().unwrap_or(0),
+                    _ => 0,
+                };
+                if !(5..=50).contains(&n) {
+                    return Err("每页条数需为 5–50 之间的整数".to_string());
+                }
+                n.to_string()
+            }
+            "feed_default_sort" => match raw.as_str().unwrap_or("").trim() {
+                "latest" => "latest".to_string(),
+                "newest" => "newest".to_string(),
+                "hot" => "hot".to_string(),
+                _ => return Err("默认排序只能是 latest / newest / hot".to_string()),
+            },
+            "announcement_text" => clean_text(raw.as_str().unwrap_or(""), 300),
+            "announcement_link" => {
+                let link = clean_text(raw.as_str().unwrap_or(""), 300);
+                if !link.is_empty() && !valid_announcement_link(&link) {
+                    return Err("公告链接需以 /、http:// 或 https:// 开头".to_string());
+                }
+                link
+            }
             "festival_mode" => match raw.as_str().unwrap_or("").trim().to_ascii_lowercase().as_str() {
                 "auto" => "auto".to_string(),
                 "festival" => "festival".to_string(),
@@ -253,6 +308,35 @@ mod tests {
         );
         assert!(normalize_blocked_domains("https://example.com").is_err());
         assert!(normalize_blocked_domains("localhost").is_err());
+    }
+
+    #[test]
+    fn validates_feed_and_announcement_settings() {
+        let existing = HashMap::new();
+        let ok = sanitize_updates(
+            &json!({
+                "feed_page_size": 20,
+                "feed_default_sort": "newest",
+                "announcement_enabled": true,
+                "announcement_text": "  论坛公告  ",
+                "announcement_link": "/d/59",
+                "announcement_closable": false,
+            }),
+            &existing,
+        )
+        .unwrap();
+        let map: HashMap<_, _> = ok.into_iter().collect();
+        assert_eq!(map.get("feed_page_size").unwrap(), "20");
+        assert_eq!(map.get("feed_default_sort").unwrap(), "newest");
+        assert_eq!(map.get("announcement_enabled").unwrap(), "1");
+        assert_eq!(map.get("announcement_text").unwrap(), "论坛公告");
+        assert_eq!(map.get("announcement_link").unwrap(), "/d/59");
+        assert_eq!(map.get("announcement_closable").unwrap(), "0");
+
+        assert!(sanitize_updates(&json!({ "feed_page_size": 2 }), &existing).is_err());
+        assert!(sanitize_updates(&json!({ "feed_default_sort": "random" }), &existing).is_err());
+        assert!(sanitize_updates(&json!({ "announcement_link": "javascript:alert(1)" }), &existing).is_err());
+        assert!(sanitize_updates(&json!({ "announcement_link": "//evil.example" }), &existing).is_err());
     }
 
     #[test]

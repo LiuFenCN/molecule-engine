@@ -47,6 +47,7 @@
     followedOnly: false,
     tagFollows: [],
     sort: 'latest',
+    sortTouched: false,
     q: '',
     page: 1,
     pageSize: 10,
@@ -545,9 +546,16 @@
     show_hot_card: '1',
     show_hot_news_card: '1',
     show_recent_users_card: '1',
+    feed_page_size: '10',
+    feed_default_sort: 'latest',
+    announcement_enabled: '0',
+    announcement_text: '',
+    announcement_link: '',
+    announcement_closable: '1',
     festival_mode: 'auto',
     footer_note: '开放社区'
   };
+  const SITE_ANNOUNCEMENT_DISMISS_KEY = 'forum_announcement_dismissed_v1';
   function siteSettingOn(key) {
     const merged = Object.assign({}, SITE_SETTING_DEFAULTS, state.siteSettings || {});
     const v = merged[key];
@@ -604,6 +612,49 @@
     });
     if (!flag('show_hot_news_card') && hotNewsCard) hotNewsCard.hidden = true;
     if (!flag('show_recent_users_card') && recentUsersCard) recentUsersCard.hidden = true;
+
+    const parsedPageSize = parseInt(s.feed_page_size, 10);
+    const pageSize = Math.max(5, Math.min(50, isNaN(parsedPageSize) ? 10 : parsedPageSize));
+    state.pageSize = pageSize;
+
+    const allowedSorts = ['latest', 'newest', 'hot'];
+    const defaultSort = allowedSorts.indexOf(s.feed_default_sort) >= 0 ? s.feed_default_sort : 'latest';
+    if (!state.sortTouched) {
+      state.sort = defaultSort;
+    }
+    document.querySelectorAll('.sort-tab').forEach(function (btn) {
+      btn.classList.toggle('is-active', (btn.dataset.sort || 'latest') === state.sort);
+    });
+
+    const annBox = document.getElementById('site-announcement');
+    if (annBox) {
+      const annText = (s.announcement_text || '').trim();
+      const annLink = (s.announcement_link || '').trim();
+      const annSig = annText + '|' + annLink;
+      const closable = flag('announcement_closable');
+      const dismissed = closable && safeStorageGet(SITE_ANNOUNCEMENT_DISMISS_KEY) === annSig;
+      const showAnn = flag('announcement_enabled') && !!annText && !dismissed;
+      annBox.hidden = !showAnn;
+      if (showAnn) {
+        document.getElementById('site-announcement-text').textContent = annText;
+        const linkEl = document.getElementById('site-announcement-link');
+        if (linkEl) {
+          const linkValid = !!annLink && (annLink.charAt(0) === '/' ? annLink.charAt(1) !== '/' : /^https?:\/\//.test(annLink));
+          if (linkValid) {
+            linkEl.href = annLink;
+            linkEl.hidden = false;
+            linkEl.target = annLink.charAt(0) === '/' ? '_self' : '_blank';
+            linkEl.rel = 'noopener noreferrer';
+          } else {
+            linkEl.hidden = true;
+            linkEl.removeAttribute('href');
+          }
+        }
+        const closeEl = document.getElementById('site-announcement-close');
+        if (closeEl) closeEl.hidden = !closable;
+        annBox.dataset.dismissSig = annSig;
+      }
+    }
 
     const footerState = document.getElementById('footer-state');
     if (footerState) {
@@ -6014,6 +6065,7 @@ function renderPlainText(container, text) {
     const btn = ev.target.closest('.sort-tab');
     if (!btn) return;
     const sort = btn.dataset.sort || 'latest';
+    state.sortTouched = true;
     if (state.sort === sort) return;
     state.sort = sort;
     state.page = 1;
@@ -6051,6 +6103,16 @@ function renderPlainText(container, text) {
   });
 
   window.addEventListener('popstate', route);
+
+  const announcementCloseBtn = document.getElementById('site-announcement-close');
+  if (announcementCloseBtn) {
+    announcementCloseBtn.addEventListener('click', function () {
+      const box = document.getElementById('site-announcement');
+      if (!box) return;
+      safeStorageSet(SITE_ANNOUNCEMENT_DISMISS_KEY, box.dataset.dismissSig || '1');
+      box.hidden = true;
+    });
+  }
 
 
   /* ============================================================================

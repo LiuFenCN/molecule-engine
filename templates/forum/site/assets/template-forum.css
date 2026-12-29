@@ -3077,6 +3077,68 @@ html[data-theme="light"] .hljs-meta, html[data-theme="light"] .hljs-punctuation 
 .tag-children .tag-children.tag-children-deep { padding-left: 12px; margin: 0 0 2px; }
 .tag-children .tag-children.tag-children-deep .tag-row { padding: 5px 7px; font-size: 12px; }
 
+/* ---------- 站点公告条（后台站点设置控制，可关闭） ---------- */
+.site-announcement {
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+.site-announcement-inner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  font-size: 13px;
+}
+.site-announcement-tag {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.site-announcement-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.site-announcement-link {
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.site-announcement-link:hover { text-decoration: underline; }
+.site-announcement-close {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.site-announcement-close:hover {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+}
+@media (max-width: 720px) {
+  .site-announcement-inner { gap: 8px; font-size: 12px; }
+  .site-announcement-link { font-size: 12px; }
+}
+
 /* ---------- 节日氛围装饰（自研，纯装饰且不拦截交互） ---------- */
 .festival-decor {
   position: fixed;

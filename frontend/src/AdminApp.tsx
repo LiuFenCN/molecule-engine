@@ -3729,6 +3729,64 @@ function ForumOpsPage() {
             </div>
 
             <div className="border-t pt-4 space-y-3" style={{ borderColor: T.border }}>
+              <div className="text-sm font-medium" style={{ color: T.text }}>帖子列表与站点公告</div>
+              <div className="grid md:grid-cols-2 gap-3">
+                <Field label="默认排序" hint="访客未手动切换排序时生效">
+                  <select
+                    value={siteForm.feed_default_sort || 'latest'}
+                    onChange={e => setSiteForm({ ...siteForm, feed_default_sort: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                    style={inputStyle}
+                  >
+                    <option value="latest">最新回复</option>
+                    <option value="newest">最新发布</option>
+                    <option value="hot">最热</option>
+                  </select>
+                </Field>
+                <Field label="每页帖子条数" hint="5–50 条，默认 10 条">
+                  <DInput
+                    type="number"
+                    min={5}
+                    max={50}
+                    value={siteForm.feed_page_size || '10'}
+                    onChange={e => setSiteForm({ ...siteForm, feed_page_size: e.target.value })}
+                  />
+                </Field>
+              </div>
+              <CheckRow
+                checked={siteForm.announcement_enabled === '1'}
+                onChange={v => setSiteFlag('announcement_enabled', v)}
+                label="显示站点公告条"
+                hint="展示在页头/滚动条下方、全站页面可见；留空公告内容则自动隐藏"
+              />
+              <Field label="公告内容" hint="最多 300 字">
+                <DTextarea
+                  rows={2}
+                  value={siteForm.announcement_text || ''}
+                  onChange={e => setSiteForm({ ...siteForm, announcement_text: e.target.value })}
+                  placeholder="例如：论坛已迁移至新地址，欢迎回来。"
+                />
+              </Field>
+              <div className="grid md:grid-cols-2 gap-3">
+                <Field label="公告链接（可选）" hint="支持 /d/59 站内路径，或 http(s):// 外链">
+                  <DInput
+                    value={siteForm.announcement_link || ''}
+                    onChange={e => setSiteForm({ ...siteForm, announcement_link: e.target.value })}
+                    placeholder="/d/59"
+                  />
+                </Field>
+                <div className="flex items-end pb-2">
+                  <CheckRow
+                    checked={siteForm.announcement_closable === '1'}
+                    onChange={v => setSiteFlag('announcement_closable', v)}
+                    label="允许访客关闭公告"
+                    hint="关闭后按当前公告内容记忆，修改内容后会重新展示"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t pt-4 space-y-3" style={{ borderColor: T.border }}>
               <div className="text-sm font-medium" style={{ color: T.text }}>节日与二十四节气装饰</div>
               <Field label="装饰模式" hint="氛围色晕 + 飘落粒子 + 左下角角标；同一天既有节日又有节气时，节日优先">
                 <select
