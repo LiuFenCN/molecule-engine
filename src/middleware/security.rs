@@ -213,6 +213,9 @@ fn rate_bucket(path: &str, default_max: usize, default_window: u64) -> (usize, u
         (10, 60)
     } else if path.starts_with("/api/search") {
         (30, 60)
+    } else if path.starts_with("/api/forum/chat") {
+        // 聊天室轮询（约 4 秒一次）会长期命中同一路径，默认 30/60 会被打满。
+        (240, 60)
     } else if path.starts_with("/api/wallpaper") {
         // ★ 壁纸列表接口放宽到 240/60。
         //   默认 30/60 的问题见 UNLIMITED_PROXY_PATHS 注释：「换一批」轮询

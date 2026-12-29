@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
 
+pub mod chat;
 pub mod economy;
 pub mod flarum;
 pub mod flarum_users;
@@ -2506,6 +2507,7 @@ async fn init_schema(pool: &SqlitePool) -> crate::Result<()> {
     .await?;
     economy::init_economy_schema(pool).await?;
     social::init_social_schema(pool).await?;
+    chat::init_chat_schema(pool).await?;
     Ok(())
 }
 

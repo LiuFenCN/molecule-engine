@@ -5106,8 +5106,683 @@ function renderPlainText(container, text) {
 
   window.addEventListener('popstate', route);
 
+
+  /* ============================================================================
+     公共聊天室浮窗（旧站 Neon Chat 主群适配）
+     ============================================================================ */
+  function initChat() {
+    const root = document.getElementById('chat-root');
+    if (!root) return;
+    const CHAT_MAX = 500;
+    const CHAT_EMOJIS = ['😀','😂','🥹','😎','🤔','😭','😡','👍','👏','❤️','🔥','🎉','🐱','✨','💡','🙏','👀','✅','🌙','🌈','🍀','🎵','📷','💬'];
+    const OPEN_KEY = 'forum_chat_open_v1';
+    const DRAFT_KEY = 'forum_chat_draft_v1';
+    const POS_KEY = 'forum_chat_pos_v1';
+    const chat = {
+      open: false,
+      minimized: false,
+      hasLoaded: false,
+      fetching: false,
+      sending: false,
+      messages: [],
+      lastId: 0,
+      unread: 0,
+      sig: '',
+      editingId: 0,
+      emojiOpen: false,
+      authSig: '',
+    };
+
+    function safeStorageGet(key) {
+      try { return localStorage.getItem(key) || ''; } catch (e) { return ''; }
+    }
+    function safeStorageSet(key, val) {
+      try { if (val === '' || val === null) localStorage.removeItem(key); else localStorage.setItem(key, val); } catch (e) {}
+    }
+
+    // ---------- 构建 DOM ----------
+    const launcher = el('button', 'chat-launcher');
+    launcher.type = 'button';
+    launcher.setAttribute('aria-label', '打开公共聊天室');
+    const launcherIco = el('span', 'chat-launcher-ico', '💬');
+    const launcherLabel = el('span', 'chat-launcher-label', '聊天室');
+    const launcherBadge = el('span', 'chat-launcher-badge', '');
+    launcherBadge.hidden = true;
+    launcher.appendChild(launcherIco);
+    launcher.appendChild(launcherLabel);
+    launcher.appendChild(launcherBadge);
+
+    const panel = el('section', 'chat-panel');
+    panel.hidden = true;
+    panel.setAttribute('aria-label', '公共聊天室');
+
+    const head = el('header', 'chat-head');
+    const headDot = el('span', 'chat-head-dot');
+    const headInfo = el('div', 'chat-head-info');
+    const headTitle = el('strong', '', '主群');
+    const headSub = el('span', '', '公共聊天室 · Neon Chat');
+    headInfo.appendChild(headTitle);
+    headInfo.appendChild(headSub);
+    const headActions = el('div', 'chat-head-actions');
+    const minBtn = el('button', 'chat-icon-btn', '–');
+    minBtn.type = 'button';
+    minBtn.title = '最小化';
+    minBtn.setAttribute('aria-label', '最小化聊天室');
+    const closeBtn = el('button', 'chat-icon-btn', '×');
+    closeBtn.type = 'button';
+    closeBtn.title = '关闭';
+    closeBtn.setAttribute('aria-label', '关闭聊天室');
+    headActions.appendChild(minBtn);
+    headActions.appendChild(closeBtn);
+    head.appendChild(headDot);
+    head.appendChild(headInfo);
+    head.appendChild(headActions);
+
+    const bodyEl = el('div', 'chat-body');
+    bodyEl.setAttribute('aria-live', 'polite');
+    bodyEl.appendChild(el('div', 'chat-loading', '正在加载聊天室…'));
+
+    const composerWrap = el('div', 'chat-composer-wrap');
+    const toolbar = el('div', 'chat-toolbar');
+    const emojiBtn = el('button', 'chat-icon-btn', '😊');
+    emojiBtn.type = 'button';
+    emojiBtn.title = '表情';
+    emojiBtn.setAttribute('aria-label', '插入表情');
+    const imageBtn = el('button', 'chat-icon-btn', '🖼');
+    imageBtn.type = 'button';
+    imageBtn.title = '发送图片';
+    imageBtn.setAttribute('aria-label', '上传聊天图片');
+    const imageInput = document.createElement('input');
+    imageInput.type = 'file';
+    imageInput.accept = 'image/png,image/jpeg,image/gif,image/webp';
+    imageInput.hidden = true;
+    const toolbarSpacer = el('span', 'chat-toolbar-spacer');
+    const refreshBtn = el('button', 'chat-icon-btn', '↻');
+    refreshBtn.type = 'button';
+    refreshBtn.title = '刷新消息';
+    refreshBtn.setAttribute('aria-label', '刷新聊天消息');
+    toolbar.appendChild(emojiBtn);
+    toolbar.appendChild(imageBtn);
+    toolbar.appendChild(toolbarSpacer);
+    toolbar.appendChild(refreshBtn);
+    toolbar.appendChild(imageInput);
+
+    const emojiPanel = el('div', 'chat-emoji-panel');
+    emojiPanel.hidden = true;
+    CHAT_EMOJIS.forEach(function (em) {
+      const b = el('button', '', em);
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        insertChatText(em);
+        emojiPanel.hidden = true;
+        chat.emojiOpen = false;
+      });
+      emojiPanel.appendChild(b);
+    });
+
+    const inputRow = el('div', 'chat-input-row');
+    const textarea = document.createElement('textarea');
+    textarea.className = 'chat-input';
+    textarea.rows = 1;
+    textarea.maxLength = CHAT_MAX + 20;
+    textarea.placeholder = '说点什么…（Enter 发送，Shift+Enter 换行）';
+    textarea.setAttribute('aria-label', '聊天输入框');
+    const sendBtn = el('button', 'chat-send', '发送');
+    sendBtn.type = 'button';
+    inputRow.appendChild(textarea);
+    inputRow.appendChild(sendBtn);
+
+    const inputMeta = el('div', 'chat-input-meta');
+    const inputHint = el('span', '', 'Enter 发送 · Shift+Enter 换行');
+    const inputCount = el('b', '', '0/' + CHAT_MAX);
+    inputMeta.appendChild(inputHint);
+    inputMeta.appendChild(inputCount);
+
+    composerWrap.appendChild(toolbar);
+    composerWrap.appendChild(emojiPanel);
+    composerWrap.appendChild(inputRow);
+    composerWrap.appendChild(inputMeta);
+
+    const guestBar = el('div', 'chat-guest-bar');
+    const guestText = el('span', '', '登录后即可参与聊天');
+    const guestLoginBtn = el('button', 'btn btn-primary btn-sm', '登录');
+    guestLoginBtn.type = 'button';
+    guestBar.appendChild(guestText);
+    guestBar.appendChild(guestLoginBtn);
+    guestBar.hidden = true;
+
+    panel.appendChild(head);
+    panel.appendChild(bodyEl);
+    panel.appendChild(composerWrap);
+    panel.appendChild(guestBar);
+    root.appendChild(panel);
+    root.appendChild(launcher);
+
+    // ---------- 基础工具 ----------
+    function chatUserOf(m) {
+      return (m && m.user) || {};
+    }
+    function chatNameOf(m) {
+      const u = chatUserOf(m);
+      return u.display_name || u.username || '匿名';
+    }
+    function chatTime(iso) {
+      const d = new Date(iso || '');
+      if (Number.isNaN(d.getTime())) return '';
+      const now = new Date();
+      const pad = function (n) { return String(n).padStart(2, '0'); };
+      const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+      if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) return hm;
+      if (d.getFullYear() === now.getFullYear()) return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hm;
+      return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate();
+    }
+    function isNearBottom() {
+      return bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight < 56;
+    }
+    function scrollToBottom() {
+      bodyEl.scrollTop = bodyEl.scrollHeight;
+    }
+    function updateBadge() {
+      const n = chat.unread > 0 ? chat.unread : 0;
+      launcherBadge.hidden = n <= 0;
+      launcherBadge.textContent = n > 99 ? '99+' : String(n);
+    }
+    function appendChatText(container, text) {
+      if (!text) return;
+      const parts = String(text).split(/(https?:\/\/[^\s<>"']+)/g);
+      parts.forEach(function (part) {
+        if (!part) return;
+        if (/^https?:\/\//i.test(part)) {
+          const a = el('a', '', part);
+          a.href = part;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          container.appendChild(a);
+        } else {
+          container.appendChild(el('span', 'chat-msg-text', part));
+        }
+      });
+    }
+    function renderChatContent(container, content) {
+      const raw = String(content || '');
+      const re = /\[img\](https?:\/\/[^\s\[\]]+|\/forum-chat-images\/[0-9a-f]{64}\.(?:png|jpg|gif|webp))\[\/img\]/gi;
+      let last = 0;
+      let m;
+      while ((m = re.exec(raw)) !== null) {
+        if (m.index > last) appendChatText(container, raw.slice(last, m.index));
+        const href = m[1];
+        const link = el('a', 'chat-msg-img-link');
+        link.href = href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        const img = document.createElement('img');
+        img.src = href;
+        img.alt = '聊天图片';
+        img.loading = 'lazy';
+        img.referrerPolicy = 'no-referrer';
+        img.addEventListener('error', function () {
+          link.textContent = '[图片加载失败]';
+          link.className = 'chat-msg-text';
+        });
+        link.appendChild(img);
+        container.appendChild(link);
+        last = m.index + m[0].length;
+      }
+      if (last < raw.length) appendChatText(container, raw.slice(last));
+    }
+
+    // ---------- 消息渲染 ----------
+    function buildMessageEl(m) {
+      const own = isAuthed() && chatUserOf(m).id === currentForumUserId();
+      const mod = canModerate();
+      const wrap = el('div', 'chat-msg' + (own ? ' is-own' : ''));
+      wrap.dataset.id = String(m.id);
+      const avatar = makeAvatar(chatUserOf(m), 'chat-avatar');
+      avatar.title = chatNameOf(m);
+      wrap.appendChild(avatar);
+      const main = el('div', 'chat-msg-main');
+      const meta = el('div', 'chat-msg-meta');
+      const name = el('span', 'chat-msg-name', chatNameOf(m));
+      const time = el('span', 'chat-msg-time', chatTime(m.created_at));
+      time.title = formatFull(m.created_at);
+      meta.appendChild(name);
+      meta.appendChild(time);
+      if (m.edited_at) {
+        const edited = el('span', 'chat-msg-edited', '已编辑');
+        edited.title = '编辑于 ' + formatFull(m.edited_at);
+        meta.appendChild(edited);
+      }
+      main.appendChild(meta);
+
+      if (chat.editingId === m.id) {
+        const box = el('div', 'chat-msg-edit-box');
+        const ta = document.createElement('textarea');
+        ta.value = m.content || '';
+        ta.maxLength = CHAT_MAX + 20;
+        const acts = el('div', 'chat-msg-edit-actions');
+        const saveB = el('button', 'btn btn-primary btn-sm', '保存');
+        saveB.type = 'button';
+        const cancelB = el('button', 'btn btn-ghost btn-sm', '取消');
+        cancelB.type = 'button';
+        saveB.addEventListener('click', function () { saveChatEdit(m.id, ta.value); });
+        cancelB.addEventListener('click', function () {
+          chat.editingId = 0;
+          renderChatMessages();
+        });
+        ta.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+            ev.preventDefault();
+            saveChatEdit(m.id, ta.value);
+          } else if (ev.key === 'Escape') {
+            chat.editingId = 0;
+            renderChatMessages();
+          }
+        });
+        acts.appendChild(saveB);
+        acts.appendChild(cancelB);
+        box.appendChild(ta);
+        box.appendChild(acts);
+        main.appendChild(box);
+        wrap.appendChild(main);
+        setTimeout(function () { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0);
+        return wrap;
+      }
+
+      const bubble = el('div', 'chat-msg-bubble');
+      renderChatContent(bubble, m.content);
+      main.appendChild(bubble);
+
+      if (isAuthed() && (own || mod)) {
+        const acts = el('div', 'chat-msg-actions');
+        if (own || mod) {
+          const editB = el('button', 'chat-msg-action', '编辑');
+          editB.type = 'button';
+          editB.addEventListener('click', function () {
+            chat.editingId = m.id;
+            renderChatMessages();
+          });
+          acts.appendChild(editB);
+        }
+        const delB = el('button', 'chat-msg-action is-danger', own ? '撤回' : '删除');
+        delB.type = 'button';
+        delB.addEventListener('click', function () { deleteChatMessage(m.id, own); });
+        acts.appendChild(delB);
+        main.appendChild(acts);
+      }
+      wrap.appendChild(main);
+      return wrap;
+    }
+
+    function renderChatMessages(preserveScroll) {
+      const prevTop = bodyEl.scrollTop;
+      const atBottom = isNearBottom();
+      clear(bodyEl);
+      if (!chat.messages.length) {
+        bodyEl.appendChild(el('div', 'chat-empty', '还没有消息，来打个招呼吧～'));
+        return;
+      }
+      chat.messages.forEach(function (m) { bodyEl.appendChild(buildMessageEl(m)); });
+      if (!preserveScroll || atBottom) scrollToBottom();
+      else bodyEl.scrollTop = prevTop;
+    }
+
+    function syncComposerAuth() {
+      const authed = isAuthed();
+      const sig = authed ? 'in:' + currentForumUserId() : 'guest';
+      if (chat.authSig === sig) return;
+      chat.authSig = sig;
+      composerWrap.hidden = !authed;
+      guestBar.hidden = authed;
+      if (authed && isAuthed() && state.me && state.me.user) {
+        textarea.placeholder = '以 ' + (state.me.forum_user && (state.me.forum_user.display_name || state.me.forum_user.username) || state.me.user.display_name || '你') + ' 的身份发言…';
+      }
+      if (chat.messages.length) renderChatMessages(true);
+    }
+
+    // ---------- 请求与轮询 ----------
+    function computeSig(list) {
+      return JSON.stringify(list.map(function (m) {
+        return [m.id, m.content, m.edited_at || '', m.user && m.user.id, m.user && (m.user.display_name || m.user.username)];
+      }));
+    }
+    function rememberLastId(list) {
+      let maxId = chat.lastId;
+      list.forEach(function (m) { if (Number(m.id) > maxId) maxId = Number(m.id); });
+      chat.lastId = maxId;
+    }
+    async function fetchChat(silent) {
+      if (chat.fetching) return;
+      if (chat.editingId) return;
+      chat.fetching = true;
+      try {
+        const data = await api('/api/forum/chat/messages?limit=80');
+        const list = Array.isArray(data && data.messages) ? data.messages : [];
+        const sig = computeSig(list);
+        const prevLast = chat.lastId;
+        const newOnes = chat.hasLoaded ? list.filter(function (m) { return Number(m.id) > prevLast; }) : [];
+        if (!chat.hasLoaded) {
+          chat.messages = list;
+          chat.sig = sig;
+          chat.hasLoaded = true;
+          rememberLastId(list);
+          renderChatMessages();
+          if (chat.open) { chat.unread = 0; scrollToBottom(); }
+        } else if (sig !== chat.sig) {
+          const atBottom = isNearBottom();
+          chat.messages = list;
+          chat.sig = sig;
+          rememberLastId(list);
+          renderChatMessages(true);
+          if (chat.open && !chat.minimized) {
+            if (atBottom) { scrollToBottom(); chat.unread = 0; }
+            else if (newOnes.length) chat.unread += newOnes.length;
+          } else if (newOnes.length) {
+            chat.unread += newOnes.length;
+          }
+        } else {
+          rememberLastId(list);
+        }
+        updateBadge();
+      } catch (e) {
+        if (!silent && chat.open) showToast(e.message || '聊天室加载失败', true);
+      } finally {
+        chat.fetching = false;
+      }
+    }
+
+    async function sendChatMessage() {
+      if (chat.sending) return;
+      if (!isAuthed()) { openAuthModal('login', '登录后即可参与聊天'); return; }
+      const content = textarea.value.trim();
+      if (!content) return;
+      if (Array.from(content).length > CHAT_MAX) {
+        showToast('消息最多 ' + CHAT_MAX + ' 个字符', true);
+        return;
+      }
+      chat.sending = true;
+      sendBtn.disabled = true;
+      try {
+        const data = await apiRequest('POST', '/api/forum/chat/messages', { content: content });
+        if (data && data.message) {
+          if (!chat.messages.some(function (m) { return m.id === data.message.id; })) {
+            chat.messages.push(data.message);
+          }
+          rememberLastId(chat.messages);
+          chat.sig = '';
+          textarea.value = '';
+          safeStorageSet(DRAFT_KEY, '');
+          autoResizeTextarea();
+          updateChatCounter();
+          renderChatMessages();
+          scrollToBottom();
+          chat.unread = 0;
+          updateBadge();
+        }
+      } catch (e) {
+        if (e && e.status === 401) openAuthModal('login', '登录后即可参与聊天');
+        else showToast(e.message || '发送失败', true);
+      } finally {
+        chat.sending = false;
+        sendBtn.disabled = false;
+        updateChatCounter();
+      }
+    }
+
+    async function saveChatEdit(id, raw) {
+      const content = String(raw || '').trim();
+      if (!content) { showToast('消息内容不能为空', true); return; }
+      if (Array.from(content).length > CHAT_MAX) { showToast('消息最多 ' + CHAT_MAX + ' 个字符', true); return; }
+      try {
+        const data = await apiRequest('PATCH', '/api/forum/chat/messages/' + id, { content: content });
+        chat.editingId = 0;
+        if (data && data.message) {
+          chat.messages = chat.messages.map(function (m) { return m.id === id ? data.message : m; });
+        }
+        chat.sig = computeSig(chat.messages);
+        renderChatMessages(true);
+        showToast('已保存');
+      } catch (e) {
+        showToast(e.message || '编辑失败', true);
+      }
+    }
+
+    async function deleteChatMessage(id, own) {
+      if (!window.confirm(own ? '确定撤回这条消息吗？' : '确定删除这条消息吗？')) return;
+      try {
+        await apiRequest('DELETE', '/api/forum/chat/messages/' + id);
+        chat.messages = chat.messages.filter(function (m) { return m.id !== id; });
+        chat.sig = computeSig(chat.messages);
+        if (chat.editingId === id) chat.editingId = 0;
+        renderChatMessages(true);
+        showToast(own ? '已撤回' : '已删除');
+      } catch (e) {
+        showToast(e.message || '操作失败', true);
+      }
+    }
+
+    // ---------- 输入与工具栏 ----------
+    function autoResizeTextarea() {
+      textarea.style.height = 'auto';
+      textarea.style.height = Math.min(textarea.scrollHeight, 112) + 'px';
+    }
+    function updateChatCounter() {
+      const n = Array.from(textarea.value).length;
+      inputCount.textContent = n + '/' + CHAT_MAX;
+      inputCount.classList.toggle('is-near', n > CHAT_MAX * 0.85 && n <= CHAT_MAX);
+      inputCount.classList.toggle('is-over', n > CHAT_MAX);
+      sendBtn.disabled = chat.sending || n === 0 || n > CHAT_MAX;
+    }
+    function insertChatText(text) {
+      if (!isAuthed()) { openAuthModal('login', '登录后即可参与聊天'); return; }
+      const start = textarea.selectionStart || 0;
+      const end = textarea.selectionEnd || 0;
+      const val = textarea.value;
+      textarea.value = val.slice(0, start) + text + val.slice(end);
+      const pos = start + text.length;
+      textarea.selectionStart = pos;
+      textarea.selectionEnd = pos;
+      textarea.focus();
+      safeStorageSet(DRAFT_KEY, textarea.value);
+      autoResizeTextarea();
+      updateChatCounter();
+    }
+    async function uploadChatImage(file) {
+      if (!file) return;
+      if (!/^image\/(png|jpeg|gif|webp)$/i.test(file.type || '')) {
+        showToast('只支持 PNG / JPG / GIF / WebP 图片', true);
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        showToast('聊天图片不能超过 5MB', true);
+        return;
+      }
+      const fd = new FormData();
+      fd.append('file', file);
+      const headers = { Accept: 'application/json' };
+      const csrf = getCookie('csrf_token');
+      if (csrf) headers['X-CSRF-Token'] = csrf;
+      imageBtn.disabled = true;
+      showToast('正在上传图片…');
+      let res = null;
+      try {
+        res = await fetch('/api/forum/chat/upload', {
+          method: 'POST',
+          headers: headers,
+          credentials: 'same-origin',
+          body: fd,
+        });
+        const txt = await res.text();
+        let data = null;
+        try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = null; }
+        if (!res.ok || !data || !data.ok) throw new Error((data && data.error) || ('上传失败（HTTP ' + res.status + '）'));
+        insertChatText('[img]' + data.url + '[/img]');
+        showToast('图片已插入，按发送即可');
+      } catch (e) {
+        if (res && res.status === 401) openAuthModal('login', '登录后即可参与聊天');
+        else showToast(e.message || '图片上传失败', true);
+      } finally {
+        imageBtn.disabled = false;
+        imageInput.value = '';
+      }
+    }
+
+    textarea.value = safeStorageGet(DRAFT_KEY);
+    autoResizeTextarea();
+    updateChatCounter();
+
+    textarea.addEventListener('input', function () {
+      safeStorageSet(DRAFT_KEY, textarea.value);
+      autoResizeTextarea();
+      updateChatCounter();
+    });
+    textarea.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+        ev.preventDefault();
+        sendChatMessage();
+      }
+    });
+    sendBtn.addEventListener('click', sendChatMessage);
+    emojiBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      chat.emojiOpen = !chat.emojiOpen;
+      emojiPanel.hidden = !chat.emojiOpen;
+    });
+    imageBtn.addEventListener('click', function () {
+      if (!isAuthed()) { openAuthModal('login', '登录后即可参与聊天'); return; }
+      imageInput.click();
+    });
+    imageInput.addEventListener('change', function () {
+      if (imageInput.files && imageInput.files[0]) uploadChatImage(imageInput.files[0]);
+    });
+    refreshBtn.addEventListener('click', function () { fetchChat(false); });
+    guestLoginBtn.addEventListener('click', function () { openAuthModal('login', '登录后即可参与聊天'); });
+    panel.addEventListener('click', function (ev) {
+      if (chat.emojiOpen && !ev.target.closest('.chat-emoji-panel') && !ev.target.closest('.chat-icon-btn')) {
+        emojiPanel.hidden = true;
+        chat.emojiOpen = false;
+      }
+    });
+
+    // ---------- 开关、最小化、拖拽 ----------
+    function saveOpenState() {
+      safeStorageSet(OPEN_KEY, chat.open ? '1' : '');
+    }
+    function openChatPanel(skipFetch) {
+      chat.open = true;
+      chat.minimized = false;
+      panel.hidden = false;
+      launcher.hidden = true;
+      panel.classList.remove('is-minimized');
+      minBtn.textContent = '–';
+      minBtn.title = '最小化';
+      applySavedPosition();
+      saveOpenState();
+      syncComposerAuth();
+      chat.unread = 0;
+      updateBadge();
+      if (!skipFetch) fetchChat(false);
+      setTimeout(function () {
+        scrollToBottom();
+        if (isAuthed()) textarea.focus();
+      }, 30);
+    }
+    function closeChatPanel() {
+      chat.open = false;
+      panel.hidden = true;
+      launcher.hidden = false;
+      saveOpenState();
+    }
+    function toggleMinimize() {
+      chat.minimized = !chat.minimized;
+      panel.classList.toggle('is-minimized', chat.minimized);
+      minBtn.textContent = chat.minimized ? '□' : '–';
+      minBtn.title = chat.minimized ? '展开' : '最小化';
+      if (!chat.minimized) {
+        chat.unread = 0;
+        updateBadge();
+        fetchChat(false);
+        setTimeout(scrollToBottom, 30);
+      }
+    }
+    launcher.addEventListener('click', function () { openChatPanel(false); });
+    closeBtn.addEventListener('click', closeChatPanel);
+    minBtn.addEventListener('click', function (ev) { ev.stopPropagation(); toggleMinimize(); });
+
+    function applySavedPosition() {
+      if (window.innerWidth <= 640) { resetPanelPosition(); return; }
+      const raw = safeStorageGet(POS_KEY);
+      if (!raw) return;
+      try {
+        const pos = JSON.parse(raw);
+        if (!pos || typeof pos.left !== 'number' || typeof pos.top !== 'number') return;
+        const rect = panel.getBoundingClientRect();
+        const w = rect.width || 380;
+        const h = rect.height || 560;
+        const left = Math.max(8, Math.min(pos.left, window.innerWidth - w - 8));
+        const top = Math.max(8, Math.min(pos.top, window.innerHeight - 56));
+        panel.style.left = left + 'px';
+        panel.style.top = top + 'px';
+        panel.style.right = 'auto';
+        panel.style.bottom = 'auto';
+      } catch (e) {}
+    }
+    function resetPanelPosition() {
+      panel.style.left = '';
+      panel.style.top = '';
+      panel.style.right = '';
+      panel.style.bottom = '';
+    }
+    function savePanelPosition() {
+      if (window.innerWidth <= 640) return;
+      const rect = panel.getBoundingClientRect();
+      safeStorageSet(POS_KEY, JSON.stringify({ left: Math.round(rect.left), top: Math.round(rect.top) }));
+    }
+    let dragState = null;
+    head.addEventListener('pointerdown', function (ev) {
+      if (ev.target.closest('button')) return;
+      if (window.innerWidth <= 640) return;
+      const rect = panel.getBoundingClientRect();
+      dragState = { dx: ev.clientX - rect.left, dy: ev.clientY - rect.top, w: rect.width, h: rect.height };
+      panel.classList.add('is-dragging');
+      if (head.setPointerCapture) head.setPointerCapture(ev.pointerId);
+      ev.preventDefault();
+    });
+    head.addEventListener('pointermove', function (ev) {
+      if (!dragState) return;
+      const maxLeft = Math.max(8, window.innerWidth - dragState.w - 8);
+      const maxTop = Math.max(8, window.innerHeight - 56);
+      const left = Math.max(8, Math.min(ev.clientX - dragState.dx, maxLeft));
+      const top = Math.max(8, Math.min(ev.clientY - dragState.dy, maxTop));
+      panel.style.left = left + 'px';
+      panel.style.top = top + 'px';
+      panel.style.right = 'auto';
+      panel.style.bottom = 'auto';
+    });
+    function endDrag() {
+      if (!dragState) return;
+      dragState = null;
+      panel.classList.remove('is-dragging');
+      savePanelPosition();
+    }
+    head.addEventListener('pointerup', endDrag);
+    head.addEventListener('pointercancel', endDrag);
+    window.addEventListener('resize', function () {
+      if (window.innerWidth <= 640) resetPanelPosition();
+    });
+
+    // ---------- 启动 ----------
+    syncComposerAuth();
+    if (safeStorageGet(OPEN_KEY) === '1') openChatPanel(true);
+    fetchChat(true);
+    setInterval(function () {
+      if (document.hidden) return;
+      syncComposerAuth();
+      fetchChat(true);
+    }, 5000);
+  }
   initTheme();
   applySite();
   const initialMePromise = loadMe();
   route();
+  initChat();
 })();

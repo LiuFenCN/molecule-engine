@@ -602,6 +602,13 @@ impl Server {
             .route("/api/forum/me/emojis", get(handle_forum_emojis_list).post(handle_forum_emoji_upload))
             .route("/api/forum/me/emojis/{id}", axum::routing::delete(handle_forum_emoji_delete))
             .route("/forum-emojis/{*path}", get(handle_forum_emoji_file))
+            .route(
+                "/api/forum/chat/messages",
+                get(handle_forum_chat_list).post(handle_forum_chat_create),
+            )
+            .route("/api/forum/chat/messages/{id}", axum::routing::patch(handle_forum_chat_edit).delete(handle_forum_chat_delete))
+            .route("/api/forum/chat/upload", post(handle_forum_chat_upload))
+            .route("/forum-chat-images/{*path}", get(handle_forum_chat_image_file))
             .route("/api/forum/honors", get(handle_forum_honors))
             .route("/api/search", get(handle_search_api))
             .route("/api/favicon", get(handle_favicon_proxy))
@@ -1014,6 +1021,9 @@ impl AppState {
     }
     pub fn forum_emojis_dir(&self, host: &str) -> std::path::PathBuf {
         site_data_dir(self.resolve_site(host)).join("forum-emojis")
+    }
+    pub fn forum_chat_images_dir(&self, host: &str) -> std::path::PathBuf {
+        site_data_dir(self.resolve_site(host)).join("forum-chat-images")
     }
 }
 

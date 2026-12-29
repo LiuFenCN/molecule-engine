@@ -2494,3 +2494,208 @@ pub(super) async fn handle_forum_honors(
     let levels = store.legacy_levels().await.unwrap_or_default();
     Json(serde_json::json!({ "ok": true, "badges": badges, "legacy_levels": levels })).into_response()
 }
+// ============================================================================
+// 论坛公共聊天室（从旧站 Neon Chat“主群”适配）
+// ============================================================================
+
+fn chat_client_ip(headers: &HeaderMap) -> String {
+    if let Some(ip) = headers
+        .get("x-real-ip")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return ip.chars().take(64).collect();
+    }
+    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+        if let Some(ip) = xff.split(',').map(str::trim).filter(|s| !s.is_empty()).last() {
+            return ip.chars().take(64).collect();
+        }
+    }
+    String::new()
+}
+
+pub(super) async fn handle_forum_chat_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    let after_id = params
+        .get("after_id")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(0)
+        .max(0);
+    let limit = params
+        .get("limit")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(crate::forum::chat::CHAT_LIST_LIMIT);
+    let store = state.forum_store(&host_of(&headers));
+    match store.list_chat_messages(after_id, limit).await {
+        Ok(messages) => Json(serde_json::json!({
+            "ok": true,
+            "messages": messages,
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_chat_create(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let content = body_str(&body, "content");
+    let store = state.forum_store(&host_of(&headers));
+    let ip = chat_client_ip(&headers);
+    match store.post_chat_message(actor.forum_user.id, content, &ip).await {
+        Ok(message) => Json(serde_json::json!({ "ok": true, "message": message })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_chat_edit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(message_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid message id");
+    };
+    let content = body_str(&body, "content");
+    let store = state.forum_store(&host_of(&headers));
+    let can_moderate = actor.role.can_moderate();
+    match store
+        .edit_chat_message(message_id, actor.forum_user.id, can_moderate, content)
+        .await
+    {
+        Ok(message) => Json(serde_json::json!({ "ok": true, "message": message })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_chat_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(message_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid message id");
+    };
+    let store = state.forum_store(&host_of(&headers));
+    let can_moderate = actor.role.can_moderate();
+    match store
+        .delete_chat_message(message_id, actor.forum_user.id, can_moderate)
+        .await
+    {
+        Ok(()) => Json(serde_json::json!({ "ok": true, "id": message_id })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_chat_upload(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    mut multipart: axum::extract::Multipart,
+) -> axum::response::Response {
+    let _actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let mut bytes: Option<Vec<u8>> = None;
+    loop {
+        match multipart.next_field().await {
+            Ok(Some(field)) => {
+                let field_name = field.name().unwrap_or("").to_string();
+                if field_name != "file" && field.file_name().is_none() {
+                    continue;
+                }
+                match field.bytes().await {
+                    Ok(data) => {
+                        if data.len() > crate::forum::chat::MAX_CHAT_IMAGE_BYTES {
+                            return json_error(StatusCode::PAYLOAD_TOO_LARGE, "聊天图片不能超过 5MB");
+                        }
+                        bytes = Some(data.to_vec());
+                        break;
+                    }
+                    Err(_) => return json_error(StatusCode::BAD_REQUEST, "图片上传失败：文件过大或内容不完整"),
+                }
+            }
+            Ok(None) => break,
+            Err(_) => return json_error(StatusCode::BAD_REQUEST, "上传内容解析失败"),
+        }
+    }
+    let Some(data) = bytes else {
+        return json_error(StatusCode::BAD_REQUEST, "请选择要上传的图片");
+    };
+    let (ext, hash) = match crate::forum::chat::validate_chat_image(&data) {
+        Ok(v) => v,
+        Err(msg) => return json_error(StatusCode::BAD_REQUEST, msg),
+    };
+    let host = host_of(&headers);
+    let dir = state.forum_chat_images_dir(&host);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("聊天图片目录创建失败: {e}"));
+    }
+    let path = dir.join(format!("{hash}.{ext}"));
+    if !path.exists() {
+        if let Err(e) = std::fs::write(&path, &data) {
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("聊天图片写入失败: {e}"));
+        }
+    }
+    Json(serde_json::json!({
+        "ok": true,
+        "url": format!("/forum-chat-images/{hash}.{ext}"),
+    }))
+    .into_response()
+}
+
+pub(super) async fn handle_forum_chat_image_file(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(path): Path<String>,
+) -> axum::response::Response {
+    if path.is_empty()
+        || path.contains('/')
+        || path.contains('\\')
+        || path.contains("..")
+        || !path
+            .rsplit_once('.')
+            .map(|(h, ext)| {
+                h.len() == 64
+                    && h.chars().all(|c| c.is_ascii_hexdigit())
+                    && matches!(ext, "png" | "jpg" | "gif" | "webp")
+            })
+            .unwrap_or(false)
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let base = state.forum_chat_images_dir(&host_of(&headers));
+    let base_str = base.to_string_lossy().into_owned();
+    let Some(file_path) = crate::fs_util::safe_join(&base_str, &path) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    if let Ok(content) = tokio::fs::read(&file_path).await {
+        let mime = mime_guess::from_path(&file_path).first_or_octet_stream();
+        return axum::response::Response::builder()
+            .header(header::CONTENT_TYPE, mime.as_ref())
+            .header(axum::http::header::CACHE_CONTROL, "public, max-age=31536000, immutable")
+            .header(axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .body(axum::body::Body::from(content))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
+    StatusCode::NOT_FOUND.into_response()
+}
