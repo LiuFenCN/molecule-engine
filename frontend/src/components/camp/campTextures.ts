@@ -194,7 +194,7 @@ export function makeNebulaTexture(color: string, size = 512, seed = 3): THREE.Ca
 export function makeRingTexture(
   w = 64,
   h = 512,
-  variant: 'default' | 'rhine' | 'cozy' = 'default'
+  variant: 'default' | 'rhine' | 'cozy' | 'aqua' | 'lumen' | 'crisp' = 'default'
 ): THREE.CanvasTexture {
   const { c, ctx } = canvas(w, h);
   const palettes: Record<string, Array<[number, number, string]>> = {
@@ -230,6 +230,39 @@ export function makeRingTexture(
       [0.8, 0.88, 'rgba(255,255,255,0.12)'],
       [0.88, 0.96, 'rgba(244,190,210,0.46)'],
       [0.96, 1.0, 'rgba(255,255,255,0)'],
+    ],
+    aqua: [
+      [0.0, 0.08, 'rgba(255,255,255,0)'],
+      [0.08, 0.22, 'rgba(255,255,255,0.86)'],
+      [0.22, 0.32, 'rgba(223,246,255,0.28)'],
+      [0.32, 0.5, 'rgba(127,216,242,0.68)'],
+      [0.5, 0.58, 'rgba(255,255,255,0.18)'],
+      [0.58, 0.76, 'rgba(57,198,232,0.5)'],
+      [0.76, 0.84, 'rgba(255,196,214,0.2)'],
+      [0.84, 0.95, 'rgba(185,242,230,0.5)'],
+      [0.95, 1.0, 'rgba(255,255,255,0)'],
+    ],
+    lumen: [
+      [0.0, 0.08, 'rgba(255,255,255,0)'],
+      [0.08, 0.2, 'rgba(253,224,71,0.78)'],
+      [0.2, 0.3, 'rgba(249,168,212,0.24)'],
+      [0.3, 0.48, 'rgba(249,168,212,0.7)'],
+      [0.48, 0.58, 'rgba(196,181,253,0.22)'],
+      [0.58, 0.74, 'rgba(167,139,250,0.62)'],
+      [0.74, 0.84, 'rgba(153,246,228,0.2)'],
+      [0.84, 0.95, 'rgba(96,165,250,0.5)'],
+      [0.95, 1.0, 'rgba(255,255,255,0)'],
+    ],
+    crisp: [
+      [0.0, 0.08, 'rgba(255,255,255,0)'],
+      [0.08, 0.2, 'rgba(219,234,254,0.78)'],
+      [0.2, 0.3, 'rgba(219,234,254,0.2)'],
+      [0.3, 0.48, 'rgba(147,197,253,0.62)'],
+      [0.48, 0.56, 'rgba(30,58,95,0.3)'],
+      [0.56, 0.74, 'rgba(59,130,246,0.62)'],
+      [0.74, 0.84, 'rgba(226,232,240,0.18)'],
+      [0.84, 0.95, 'rgba(148,163,184,0.46)'],
+      [0.95, 1.0, 'rgba(255,255,255,0)'],
     ],
   };
   const bands = palettes[variant] || palettes.default;
@@ -322,10 +355,13 @@ export function makeScreenTexture(w = 256, h = 160): THREE.CanvasTexture {
 export function makePlanetGroundTexture(
   size = 512,
   seed = 41,
-  variant: 'default' | 'rhine' | 'cozy' = 'default'
+  variant: 'default' | 'rhine' | 'cozy' | 'aqua' | 'lumen' | 'crisp' = 'default'
 ): THREE.CanvasTexture {
   if (variant === 'rhine') return makeRhineGroundTexture(size, seed);
   if (variant === 'cozy') return makeCozyGroundTexture(size, seed);
+  if (variant === 'aqua') return makeAquaGroundTexture(size, seed);
+  if (variant === 'lumen') return makeLumenGroundTexture(size, seed);
+  if (variant === 'crisp') return makeCrispGroundTexture(size, seed);
   const { c, ctx } = canvas(size, size);
   ctx.fillStyle = '#4c5fa8';
   ctx.fillRect(0, 0, size, size);
@@ -488,10 +524,257 @@ function makeCozyGroundTexture(size = 512, seed = 41): THREE.CanvasTexture {
   t.wrapT = THREE.RepeatWrapping;
   return t;
 }
+
+/** 清透：浅青玻璃水面 + 柔和焦散波纹（顶部留纯底色，避免球面极点放射拉伸）。 */
+function makeAquaGroundTexture(size = 512, seed = 41): THREE.CanvasTexture {
+  const { c, ctx } = canvas(size, size);
+  ctx.fillStyle = '#a9e7df';
+  ctx.fillRect(0, 0, size, size);
+
+  // 中下段的浅色水光斑块与焦散线（周期化）
+  for (let i = 0; i < 28; i++) {
+    const bx = hash(i * 3 + seed);
+    const by = 0.45 + hash(i * 3 + 1 + seed) * 0.5;
+    const br = 0.05 + hash(i * 3 + 2 + seed) * 0.1;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(223,246,255,0.42)' : i % 3 === 1 ? 'rgba(127,216,242,0.28)' : 'rgba(185,242,230,0.34)';
+    ctx.beginPath();
+    ctx.ellipse(bx * size, by * size, br * size, br * size * 0.55, hash(i * 7 + seed) * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // 焦散波纹：细白曲线
+  for (let i = 0; i < 26; i++) {
+    const x = hash(i * 11 + seed) * size;
+    const y = (0.42 + hash(i * 13 + seed) * 0.56) * size;
+    const rw = 26 + hash(i * 5 + seed) * 50;
+    ctx.strokeStyle = i % 2 ? 'rgba(255,255,255,0.38)' : 'rgba(223,246,255,0.5)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rw, rw * 0.28, 0, 0.1, Math.PI * 1.05);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 180; i++) {
+    const x = hash(i * 13 + seed) * size;
+    const y = (0.4 + hash(i * 17 + seed) * 0.6) * size;
+    ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.45)' : 'rgba(57,198,232,0.25)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const t = toTexture(c, true);
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+/** 明快：深紫底 + 柔和的彩色圆点/方块纸屑（顶部留纯底色，立体装饰承担积木感）。 */
+function makeLumenGroundTexture(size = 512, seed = 41): THREE.CanvasTexture {
+  const { c, ctx } = canvas(size, size);
+  ctx.fillStyle = '#3b2a78';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 32; i++) {
+    const bx = hash(i * 3 + seed);
+    const by = 0.45 + hash(i * 3 + 1 + seed) * 0.5;
+    const br = 0.04 + hash(i * 3 + 2 + seed) * 0.08;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(167,139,250,0.18)' : i % 3 === 1 ? 'rgba(96,165,250,0.13)' : 'rgba(244,114,182,0.12)';
+    ctx.beginPath();
+    ctx.ellipse(bx * size, by * size, br * size, br * size * 0.7, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const cols = ['rgba(253,224,71,0.35)', 'rgba(249,168,212,0.32)', 'rgba(153,246,228,0.3)', 'rgba(147,197,253,0.3)'];
+  for (let i = 0; i < 200; i++) {
+    const x = hash(i * 13 + seed) * size;
+    const y = (0.42 + hash(i * 17 + seed) * 0.58) * size;
+    const s = 2 + (i % 3) * 1.4;
+    ctx.fillStyle = cols[i % cols.length];
+    if (i % 3 === 0) ctx.fillRect(x, y, s, s);
+    else {
+      ctx.beginPath();
+      ctx.arc(x, y, s * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const t = toTexture(c, true);
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+/** 利落：冷石墨蓝壳体 + 建筑蓝图细网格/刻度/尺寸标注线。 */
+function makeCrispGroundTexture(size = 512, seed = 41): THREE.CanvasTexture {
+  const { c, ctx } = canvas(size, size);
+  ctx.fillStyle = '#1b2a3d';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 20; i++) {
+    const bx = hash(i * 3 + seed);
+    const by = hash(i * 3 + 1 + seed);
+    const br = 0.07 + hash(i * 3 + 2 + seed) * 0.12;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(30,48,72,0.8)' : i % 3 === 1 ? 'rgba(22,36,55,0.85)' : 'rgba(38,60,88,0.55)';
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oy = -1; oy <= 1; oy++) {
+        ctx.beginPath();
+        ctx.ellipse((bx + ox) * size, (by + oy) * size, br * size, br * size * 0.62, hash(i * 7 + seed) * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // 蓝图网格：细线 + 主刻度 + 十字定位点
+  const step = size / 12;
+  for (let i = 0; i <= 12; i++) {
+    const p = i * step;
+    ctx.fillStyle = 'rgba(147,197,253,0.07)';
+    ctx.fillRect(p, 0, 1.4, size);
+    ctx.fillRect(0, p, size, 1.4);
+    if (i % 3 === 0) {
+      ctx.fillStyle = 'rgba(147,197,253,0.17)';
+      ctx.fillRect(p - 0.5, 0, 2.2, size);
+      ctx.fillRect(0, p - 0.5, size, 2.2);
+      ctx.fillStyle = 'rgba(226,232,240,0.36)';
+      for (let k = 0; k < 12; k++) {
+        const t = (k + 0.5) * (size / 12);
+        ctx.fillRect(p - 4, t - 0.5, 9, 1.2);
+        ctx.fillRect(t - 0.5, p - 4, 1.2, 9);
+      }
+    }
+  }
+  // 蓝色尺寸标注短线与白色节点
+  for (let i = 0; i < 16; i++) {
+    const x = hash(i * 17 + seed) * size;
+    const y = hash(i * 19 + seed) * size;
+    const len = 16 + hash(i + seed) * 34;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(i % 2 ? 0 : Math.PI / 2);
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(59,130,246,0.5)' : 'rgba(226,232,240,0.28)';
+    ctx.fillRect(0, 0, len, 1.6);
+    ctx.fillRect(0, -4, 1.6, 9);
+    ctx.fillRect(len, -4, 1.6, 9);
+    ctx.restore();
+  }
+  for (let i = 0; i < 160; i++) {
+    const x = hash(i * 13 + seed) * size;
+    const y = hash(i * 17 + seed) * size;
+    ctx.fillStyle = i % 4 === 0 ? 'rgba(147,197,253,0.35)' : 'rgba(226,232,240,0.12)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const t = toTexture(c, true);
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
 /** 莱茵终端屏幕：墨绿底 + 酸橙数据条 + 橙色告警块 + 扫描线。 */
-export function makeTerminalScreenTexture(w = 512, h = 288, variant: 'rhine' | 'cozy' = 'rhine'): THREE.CanvasTexture {
+export function makeTerminalScreenTexture(
+  w = 512,
+  h = 288,
+  variant: 'rhine' | 'cozy' | 'aqua' | 'lumen' | 'crisp' = 'rhine'
+): THREE.CanvasTexture {
   const { c, ctx } = canvas(w, h);
-  if (variant === 'cozy') {
+  if (variant === 'aqua') {
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, '#eafaff');
+    g.addColorStop(0.5, '#9fe3f6');
+    g.addColorStop(1, '#42b8df');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    // 玻璃水波弧线与气泡
+    ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.ellipse(w * 0.32, h * (0.42 + i * 0.13), w * (0.3 - i * 0.045), h * 0.14, 0, 0.1, Math.PI * 0.95);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 9; i++) {
+      const bx = w * (0.08 + hash(i + 3) * 0.84);
+      const by = h * (0.12 + hash(i + 9) * 0.72);
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(bx, by, 3 + hash(i * 3) * 7, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,158,138,0.85)';
+    ctx.beginPath();
+    ctx.arc(w * 0.8, h * 0.26, h * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillRect(w * 0.07, h * 0.1, w * 0.22, h * 0.05);
+    ctx.fillRect(w * 0.07, h * 0.18, w * 0.14, h * 0.035);
+  } else if (variant === 'lumen') {
+    ctx.fillStyle = '#2d1b59';
+    ctx.fillRect(0, 0, w, h);
+    const blocks: Array<[number, number, number, number, string]> = [
+      [0.08, 0.12, 0.26, 0.36, '#7c3aed'],
+      [0.4, 0.08, 0.2, 0.2, '#f472b6'],
+      [0.66, 0.14, 0.26, 0.44, '#60a5fa'],
+      [0.1, 0.58, 0.32, 0.26, '#2dd4bf'],
+      [0.5, 0.58, 0.4, 0.1, '#fde047'],
+      [0.5, 0.74, 0.22, 0.16, '#c4b5fd'],
+      [0.78, 0.66, 0.14, 0.24, '#fb7185'],
+    ];
+    for (const [bx, by, bw, bh, col] of blocks) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.roundRect(bx * w, by * h, bw * w, bh * h, Math.min(bw * w, bh * h) * 0.22);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.arc(w * 0.84, h * 0.38, h * 0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#2d1b59';
+    ctx.beginPath();
+    ctx.arc(w * 0.84, h * 0.38, h * 0.045, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (variant === 'crisp') {
+    ctx.fillStyle = '#0f1e33';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(147,197,253,0.16)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= w; x += w / 18) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= h; y += h / 10) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    // 蓝图式建筑立面线稿
+    ctx.strokeStyle = 'rgba(226,232,240,0.9)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(w * 0.1, h * 0.22, w * 0.4, h * 0.56);
+    ctx.strokeRect(w * 0.16, h * 0.32, w * 0.13, h * 0.46);
+    ctx.strokeRect(w * 0.33, h * 0.38, w * 0.11, h * 0.4);
+    ctx.fillStyle = 'rgba(59,130,246,0.55)';
+    ctx.fillRect(w * 0.1, h * 0.76, w * 0.4, h * 0.02);
+    ctx.fillStyle = '#3b82f6';
+    ctx.fillRect(w * 0.06, h * 0.1, w * 0.2, h * 0.055);
+    ctx.fillStyle = 'rgba(226,232,240,0.75)';
+    ctx.fillRect(w * 0.29, h * 0.115, w * 0.22, h * 0.03);
+    // 右侧数据面板
+    ctx.fillStyle = 'rgba(59,130,246,0.22)';
+    ctx.fillRect(w * 0.58, h * 0.14, w * 0.34, h * 0.28);
+    ctx.fillStyle = '#93c5fd';
+    for (let i = 0; i < 4; i++) {
+      ctx.fillRect(w * 0.61, h * (0.2 + i * 0.05), w * (0.12 + hash(i * 3 + 1) * 0.18), h * 0.025);
+    }
+    ctx.fillStyle = 'rgba(226,232,240,0.5)';
+    for (let i = 0; i < 3; i++) {
+      ctx.fillRect(w * 0.58, h * (0.54 + i * 0.09), w * (0.22 + hash(i + 4) * 0.12), h * 0.02);
+    }
+    ctx.fillStyle = '#60a5fa';
+    ctx.fillRect(w * 0.58, h * 0.86, w * 0.34, h * 0.035);
+  } else if (variant === 'cozy') {
     const g = ctx.createLinearGradient(0, 0, w, h);
     g.addColorStop(0, '#fff3dc');
     g.addColorStop(0.5, '#f8d9c8');

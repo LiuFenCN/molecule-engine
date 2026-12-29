@@ -120,7 +120,7 @@ const MAX_DIST = 16;
 
 // ———————————————————————————— 主题外观 ————————————————————————————
 
-type CampStyle = 'classic' | 'cozy' | 'rhine';
+type CampStyle = 'classic' | 'cozy' | 'rhine' | 'aqua' | 'lumen' | 'crisp';
 
 interface CampLook {
   style: CampStyle;
@@ -129,9 +129,9 @@ interface CampLook {
   skyMid: number;
   skyLow: number;
   skyGlow: number;
-  groundVariant: 'default' | 'rhine' | 'cozy';
+  groundVariant: 'default' | 'rhine' | 'cozy' | 'aqua' | 'lumen' | 'crisp';
   giantStops: string[];
-  ringVariant: 'default' | 'rhine' | 'cozy';
+  ringVariant: 'default' | 'rhine' | 'cozy' | 'aqua' | 'lumen' | 'crisp';
   moon: number;
   ambientColor: number;
   ambientInt: number;
@@ -216,7 +216,140 @@ const LOOKS: Record<CampStyle, CampLook> = {
     ember: 0xffe1a1,
     camperBreath: 0.38,
   },
+  aqua: {
+    style: 'aqua',
+    ink: 0x27637a,
+    skyTop: 0x1d6ec9,
+    skyMid: 0x4fb2ea,
+    skyLow: 0xc6f0ff,
+    skyGlow: 0xfff8df,
+    groundVariant: 'aqua',
+    giantStops: ['#f0fcff', '#a8e9f7', '#5cc4e8', '#3488cf'],
+    ringVariant: 'aqua',
+    moon: 0xffffff,
+    ambientColor: 0xd6f4ff,
+    ambientInt: 1.55,
+    hemiSky: 0xffffff,
+    hemiGround: 0x3aa3bb,
+    hemiInt: 1.4,
+    sunColor: 0xfff6e2,
+    sunInt: 2.5,
+    starColors: [0xffffff, 0xd9f7ff, 0xfff4d6],
+    fireBase: 6.0,
+    ember: 0xd6f8ff,
+    camperBreath: 0,
+  },
+  lumen: {
+    style: 'lumen',
+    ink: 0x221740,
+    skyTop: 0x24114f,
+    skyMid: 0x6d2bc9,
+    skyLow: 0xd66fc0,
+    skyGlow: 0xffe07a,
+    groundVariant: 'lumen',
+    giantStops: ['#fde68a', '#f9a8d4', '#c4b5fd', '#818cf8'],
+    ringVariant: 'lumen',
+    moon: 0xfff1c2,
+    ambientColor: 0xd9c8ff,
+    ambientInt: 1.25,
+    hemiSky: 0xf0dcff,
+    hemiGround: 0x3b2a78,
+    hemiInt: 1.3,
+    sunColor: 0xffdcc2,
+    sunInt: 2.45,
+    starColors: [0xfff1c2, 0xf9a8d4, 0xc4b5fd],
+    fireBase: 6.8,
+    ember: 0xfde047,
+    camperBreath: 0,
+  },
+  crisp: {
+    style: 'crisp',
+    ink: 0x0a1420,
+    skyTop: 0x0b1a2e,
+    skyMid: 0x1e3a5f,
+    skyLow: 0x7ea8c9,
+    skyGlow: 0xdbeafe,
+    groundVariant: 'crisp',
+    giantStops: ['#e6f0ff', '#93c5fd', '#3b82f6', '#1e3a8a'],
+    ringVariant: 'crisp',
+    moon: 0xf4f8ff,
+    ambientColor: 0xc8d6ea,
+    ambientInt: 1.05,
+    hemiSky: 0xdbeafe,
+    hemiGround: 0x1e293b,
+    hemiInt: 1.18,
+    sunColor: 0xe6f0ff,
+    sunInt: 2.55,
+    starColors: [0xffffff, 0xdbeafe, 0x93c5fd],
+    fireBase: 5.8,
+    ember: 0xdbeafe,
+    camperBreath: 0,
+  },
 };
+
+/** 清透：白 / 浅青 / 水蓝 / 珊瑚粉，苹果式玻璃质感。 */
+const AQ = {
+  white: 0xf8fcff,
+  foam: 0xdff6ff,
+  ice: 0xc4effc,
+  aqua: 0x7fd8f2,
+  cyan: 0x39c6e8,
+  blue: 0x2f9fe0,
+  deep: 0x1f7fa8,
+  mint: 0xb9f2e6,
+  leaf: 0x66c9a3,
+  sand: 0xf3e6c8,
+  coral: 0xff9e8a,
+  coralDark: 0xe97f6f,
+  pink: 0xffc4d6,
+  glowWarm: 0xfff0c2,
+  glowCyan: 0xb8f4ff,
+  stone: 0x9fb8c4,
+  dark: 0x35566b,
+} as const;
+
+/** 明快：Material 3 紫调 + 活泼色块。 */
+const LU = {
+  ink: 0x221740,
+  deep: 0x2d1b59,
+  violet: 0x7c3aed,
+  purple: 0x9b6cf5,
+  lavender: 0xc4b5fd,
+  lilac: 0xe9d5ff,
+  blue: 0x60a5fa,
+  sky: 0x93c5fd,
+  teal: 0x2dd4bf,
+  mint: 0x99f6e4,
+  peach: 0xfdba74,
+  coral: 0xfb7185,
+  pink: 0xf9a8d4,
+  yellow: 0xfde047,
+  cream: 0xfef3c7,
+  white: 0xf6f0ff,
+  skin: 0xffd9bd,
+} as const;
+
+/** 利落：冷石墨蓝 / 钢灰 / 纸白 / 强调蓝。 */
+const CR = {
+  ink: 0x0a1420,
+  navy: 0x172a41,
+  slate: 0x33475e,
+  steel: 0x64748b,
+  light: 0x94a3b8,
+  silver: 0xcbd5e1,
+  paper: 0xe6edf5,
+  white: 0xf4f8fc,
+  blue: 0x3b82f6,
+  blueDark: 0x1d4ed8,
+  sky: 0x93c5fd,
+  ice: 0xdbeafe,
+  glass: 0x60a5fa,
+  warm: 0xfff1c9,
+  amber: 0xfbbf24,
+  red: 0xf87171,
+  green: 0x64748b,
+  dark: 0x0f1e33,
+} as const;
 
 /** 莱茵：墨绿 / 纸白 / 信号橙 / 酸橙绿。 */
 const RH = {
@@ -445,7 +578,8 @@ export class CampScene {
     this.cb = cb;
     this.reducedMotion = !!opts.reducedMotion;
     this.quality = opts.quality ?? 'high';
-    this.style = opts.theme === 'rhine' ? 'rhine' : opts.theme === 'cozy' ? 'cozy' : 'classic';
+    const THEME_STYLES: CampStyle[] = ['rhine', 'cozy', 'aqua', 'lumen', 'crisp'];
+    this.style = THEME_STYLES.includes(opts.theme as CampStyle) ? (opts.theme as CampStyle) : 'classic';
     this.look = LOOKS[this.style];
     this.camperBaseY = this.look.camperBreath;
 
@@ -473,7 +607,7 @@ export class CampScene {
     this.buildGiant();
     this.buildLights();
     this.buildPlanet();
-    if (this.style === 'cozy') this.buildClouds();
+    if (this.style === 'cozy' || this.style === 'aqua') this.buildClouds();
     this.buildCamp();
     this.buildDecor();
 
@@ -558,6 +692,18 @@ export class CampScene {
       transparent: opacity < 1,
       opacity,
       fog: false,
+    });
+  }
+
+  /** 玻璃材质：透明高光面（清透主题的穹顶、水幕、气泡，不参与描边）。 */
+  private glassPhong(color: number, opacity = 0.34): THREE.MeshPhongMaterial {
+    return new THREE.MeshPhongMaterial({
+      color,
+      transparent: true,
+      opacity,
+      shininess: 110,
+      specular: 0xffffff,
+      depthWrite: false,
     });
   }
 
@@ -816,7 +962,7 @@ export class CampScene {
       this.look.groundVariant
     );
     // 奶油手账：降低纵向重复，让营地落在纹理顶部的纯色区，避免球面极点把图案拉成放射条纹
-    if (this.style === 'cozy') tex.repeat.set(4, 1);
+    if (this.style === 'cozy' || this.style === 'aqua' || this.style === 'lumen') tex.repeat.set(4, 1);
     else tex.repeat.set(9, 5);
     const mat = new THREE.MeshToonMaterial({
       map: tex,
@@ -885,6 +1031,18 @@ export class CampScene {
     }
     if (this.style === 'cozy') {
       this.buildCampCozy();
+      return;
+    }
+    if (this.style === 'aqua') {
+      this.buildCampAqua();
+      return;
+    }
+    if (this.style === 'lumen') {
+      this.buildCampLumen();
+      return;
+    }
+    if (this.style === 'crisp') {
+      this.buildCampCrisp();
       return;
     }
     const rand = makeRng(77);
@@ -2920,6 +3078,1805 @@ export class CampScene {
    * 半径 16 处法线已经倾斜 ~47°，按世界坐标平铺的话石头会「插」在地里、草会横着长。
    * 做法：先在局部坐标里造零件，再用「球面位置 + 法线朝向」的矩阵整体变换。
    */
+  // ==================== 主题场景：清透（玻璃水面小岛） ====================
+
+  /**
+   * 清透 3D 场景：
+   * 苹果 HIG 式通透感：白瓷 + 浅青玻璃 + 水蓝/珊瑚点缀，水光穹顶与气泡环绕。
+   */
+  private buildCampAqua() {
+    const C = AQ;
+    const rand = makeRng(5151);
+    const box = (w: number, h: number, d: number, color: number, pos: V3, rot: V3 = [0, 0, 0]) =>
+      part(new THREE.BoxGeometry(w, h, d), color, pos, rot);
+    const cyl = (rt: number, rb: number, h: number, seg: number, color: number, pos: V3, rot: V3 = [0, 0, 0]) =>
+      part(new THREE.CylinderGeometry(rt, rb, h, seg), color, pos, rot);
+    const sph = (r: number, color: number, pos: V3, scl: V3 | number = 1) =>
+      part(new THREE.SphereGeometry(r, 14, 10), color, pos, [0, 0, 0], scl);
+    const cap = (r: number, len: number, color: number, pos: V3, rot: V3 = [0, 0, 0]) =>
+      part(new THREE.CapsuleGeometry(r, len, 6, 12), color, pos, rot);
+    const addGlass = (
+      target: THREE.Group,
+      geo: THREE.BufferGeometry,
+      color: number,
+      pos: V3,
+      opacity = 0.32,
+      rot: V3 = [0, 0, 0]
+    ) => {
+      const m = new THREE.Mesh(geo, this.glassPhong(color, opacity));
+      m.position.set(pos[0], pos[1], pos[2]);
+      m.rotation.set(rot[0], rot[1], rot[2]);
+      target.add(m);
+      return m;
+    };
+
+    // —— 1. 玻璃水光喷泉（原篝火位） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        cyl(0.88, 0.94, 0.12, 22, C.foam, [0, 0.06, 0]),
+        part(new THREE.TorusGeometry(0.82, 0.07, 8, 28), C.white, [0, 0.14, 0], [Math.PI / 2, 0, 0]),
+        cyl(0.2, 0.32, 0.46, 14, C.white, [0, 0.36, 0]),
+        part(new THREE.TorusGeometry(0.28, 0.045, 8, 20), C.aqua, [0, 0.5, 0], [Math.PI / 2, 0, 0]),
+        cyl(0.52, 0.56, 0.07, 18, C.ice, [0, 0.2, 0]),
+      ];
+      // 三片水晶水翼
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2 + 0.4;
+        parts.push(
+          part(new THREE.ConeGeometry(0.15, 0.56, 5), C.aqua, [Math.cos(a) * 0.56, 0.42, Math.sin(a) * 0.56], [0.2 * Math.sin(a), a, -0.2 * Math.cos(a)])
+        );
+      }
+      g.add(this.toon(mergeColored(parts), { thick: 0.8 }));
+
+      // 玻璃罩 + 旋转光核
+      addGlass(g, new THREE.SphereGeometry(0.44, 20, 14), C.ice, [0, 0.98, 0], 0.28);
+      const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.19, 0), this.glowMat(C.glowCyan, 0.95));
+      core.position.y = 0.95;
+      g.add(core);
+      this.heroCore = core;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.022, 6, 28), this.glowMat(C.white, 0.88));
+      ring.position.y = 0.95;
+      ring.rotation.x = Math.PI / 2;
+      g.add(ring);
+      this.heroRing = ring;
+
+      // 水花喷流（复用篝火数组）
+      const defs: Array<[number, number, number, number, number]> = [
+        [C.cyan, 0.24, 0.62, 0.54, 0.72],
+        [C.aqua, 0.17, 0.5, 0.58, 0.78],
+        [0xffffff, 0.09, 0.34, 0.62, 0.85],
+      ];
+      defs.forEach(([color, r, h, y, op], i) => {
+        const geo = new THREE.ConeGeometry(r, h, 8);
+        geo.translate(0, h * 0.5, 0);
+        const f = new THREE.Mesh(geo, this.glowMat(color, op));
+        f.position.y = y;
+        f.rotation.y = i * 0.6;
+        f.userData.baseH = h;
+        f.userData.baseY = y;
+        g.add(f);
+        this.flames.push(f);
+      });
+
+      g.add(this.glowSprite(C.glowCyan, 3.0, 0.32));
+      const warm = this.glowSprite(C.glowWarm, 2.0, 0.2);
+      warm.position.y = 0.5;
+      g.add(warm);
+
+      // 上升气泡
+      const n = 24;
+      const pos = new Float32Array(n * 3);
+      const data: typeof this.emberData = [];
+      for (let i = 0; i < n; i++) {
+        const a = rand() * Math.PI * 2;
+        const rr = 0.14 + rand() * 0.6;
+        const e = { x: Math.cos(a) * rr, z: Math.sin(a) * rr, y: 0.25 + rand() * 1.4, v: 0.08 + rand() * 0.14, ph: rand() * 6 };
+        data.push(e);
+        pos[i * 3] = e.x;
+        pos[i * 3 + 1] = e.y;
+        pos[i * 3 + 2] = e.z;
+      }
+      const eg = new THREE.BufferGeometry();
+      eg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      this.embers = new THREE.Points(
+        eg,
+        new THREE.PointsMaterial({
+          color: C.white,
+          size: 0.085,
+          map: makeStarTexture(),
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          fog: false,
+        })
+      );
+      g.add(this.embers);
+      this.emberData = data;
+
+      this.fireLight = new THREE.PointLight(0xaeeeff, this.look.fireBase, 14, 1.8);
+      this.fireLight.position.set(0, 1.05, 0);
+      g.add(this.fireLight);
+      this.finishSpot('fire', g);
+    }
+
+    // —— 2. 玻璃头盔探险者（原露营者） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [];
+      for (const sx of [-0.14, 0.14]) {
+        parts.push(box(0.18, 0.12, 0.3, C.cyan, [sx, 0.07, 0.05]));
+        parts.push(cap(0.1, 0.26, C.white, [sx, 0.34, 0]));
+        parts.push(box(0.17, 0.06, 0.19, C.aqua, [sx, 0.5, 0]));
+      }
+      // 白色圆润宇航服 + 蓝色腰带
+      parts.push(cap(0.27, 0.3, C.white, [0, 0.78, 0]));
+      parts.push(part(new THREE.TorusGeometry(0.27, 0.045, 8, 20), C.cyan, [0, 0.66, 0], [Math.PI / 2, 0, 0]));
+      parts.push(box(0.16, 0.12, 0.05, C.aqua, [0, 0.86, 0.25]));
+      // 手臂前伸
+      parts.push(cap(0.085, 0.26, C.white, [-0.36, 0.82, 0.12], [0.7, 0, 0.3]));
+      parts.push(cap(0.085, 0.26, C.white, [0.36, 0.82, 0.12], [0.7, 0, -0.3]));
+      parts.push(sph(0.09, C.foam, [-0.39, 0.72, 0.3]));
+      parts.push(sph(0.09, C.foam, [0.39, 0.72, 0.3]));
+      // 氧气罐背包
+      parts.push(cyl(0.11, 0.11, 0.44, 10, C.aqua, [0, 0.82, -0.3]));
+      parts.push(sph(0.11, C.foam, [0, 1.04, -0.3]));
+      parts.push(box(0.05, 0.16, 0.05, C.cyan, [0.19, 0.9, -0.28]));
+      g.add(this.toon(mergeColored(parts), { thick: 0.85 }));
+
+      const body = new THREE.Group();
+      body.add(g);
+      const head = new THREE.Group();
+      head.position.set(0, 1.3, 0);
+      const hp: Part[] = [
+        sph(0.23, C.foam, [0, 0.02, 0]),
+        box(0.22, 0.08, 0.06, C.white, [0, 0.14, 0.19]),
+        sph(0.045, C.dark, [-0.085, 0.04, 0.2]),
+        sph(0.045, C.dark, [0.085, 0.04, 0.2]),
+        part(new THREE.TorusGeometry(0.2, 0.04, 8, 20), C.white, [0, -0.1, 0], [Math.PI / 2, 0, 0]),
+      ];
+      head.add(this.toon(mergeColored(hp), { thick: 0.75 }));
+      // 圆形玻璃头盔
+      addGlass(head, new THREE.SphereGeometry(0.36, 20, 14), C.ice, [0, 0.04, 0], 0.24);
+      const glassRim = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.02, 6, 24), this.glowMat(C.white, 0.7));
+      glassRim.position.set(0, 0.04, 0);
+      head.add(glassRim);
+      body.add(head);
+      this.camperBody = body;
+      this.camperHead = head;
+      g.add(body);
+      this.finishSpot('camper', g);
+    }
+
+    // —— 3. 泳圈小狗（原柴犬） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [];
+      parts.push(cap(0.22, 0.38, C.white, [0, 0.42, 0], [0, 0, Math.PI / 2]));
+      parts.push(cap(0.12, 0.12, C.foam, [0.22, 0.52, 0.12], [0.5, 0, 0]));
+      parts.push(sph(0.21, C.white, [0, 0.56, 0.26]));
+      parts.push(sph(0.1, C.foam, [0, 0.5, 0.42], [1, 0.8, 1]));
+      parts.push(sph(0.065, C.dark, [0, 0.53, 0.51]));
+      for (const sx of [-0.14, 0.14]) {
+        parts.push(part(new THREE.ConeGeometry(0.07, 0.18, 6), C.aqua, [sx, 0.72, 0.22], [0.15, 0, sx > 0 ? -0.25 : 0.25]));
+        parts.push(cap(0.065, 0.16, C.foam, [sx * 1.2, 0.22, 0.16]));
+        parts.push(cap(0.065, 0.14, C.foam, [sx * 1.1, 0.22, -0.18]));
+      }
+      // 水蓝泳圈
+      parts.push(part(new THREE.TorusGeometry(0.34, 0.1, 10, 24), C.coral, [0, 0.38, 0], [Math.PI / 2, 0, 0]));
+      parts.push(part(new THREE.TorusGeometry(0.34, 0.035, 8, 24), C.white, [0, 0.44, 0], [Math.PI / 2, 0, 0]));
+      g.add(this.toon(mergeColored(parts), { thick: 0.8 }));
+      const tail = new THREE.Group();
+      tail.position.set(0, 0.5, -0.26);
+      const tp: Part[] = [cap(0.055, 0.22, C.white, [0, 0.12, -0.08], [-0.7, 0, 0]), sph(0.08, C.foam, [0, 0.22, -0.18])];
+      tail.add(this.toon(mergeColored(tp), { thick: 0.75 }));
+      g.add(tail);
+      this.dogTail = tail;
+      g.add(this.glowSprite(C.glowCyan, 1.6, 0.18));
+      this.finishSpot('dog', g);
+    }
+
+    // —— 4. 玻璃气泡猫（原三花猫） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [];
+      parts.push(cap(0.2, 0.3, C.white, [0, 0.3, -0.04], [0, 0, Math.PI / 2]));
+      parts.push(sph(0.2, C.white, [0.2, 0.46, 0.12]));
+      parts.push(sph(0.1, C.foam, [0.2, 0.4, 0.27], [1, 0.8, 1]));
+      for (const sx of [-0.07, 0.07]) {
+        parts.push(part(new THREE.ConeGeometry(0.065, 0.17, 6), C.aqua, [0.2 + sx, 0.62, 0.1], [0, 0, sx > 0 ? -0.22 : 0.22]));
+      }
+      parts.push(part(new THREE.TorusGeometry(0.17, 0.055, 8, 20), C.aqua, [0.2, 0.36, 0.12], [0, Math.PI / 2, 0]));
+      // 玻璃气泡罩
+      addGlass(g, new THREE.SphereGeometry(0.31, 18, 12), C.ice, [0.2, 0.5, 0.12], 0.26);
+      for (const sx of [-0.06, 0.06]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), this.glowMat(C.cyan));
+        eye.position.set(0.2 + sx, 0.49, 0.3);
+        g.add(eye);
+      }
+      g.add(this.toon(mergeColored(parts), { thick: 0.8 }));
+      const tail = new THREE.Group();
+      tail.position.set(-0.2, 0.34, -0.06);
+      const tp: Part[] = [cap(0.05, 0.24, C.aqua, [-0.1, 0.14, -0.1], [0.4, 0, 0.9]), sph(0.075, C.foam, [-0.22, 0.28, -0.14])];
+      tail.add(this.toon(mergeColored(tp), { thick: 0.75 }));
+      g.add(tail);
+      this.catTail = tail;
+      g.add(this.glowSprite(C.mint, 1.4, 0.16));
+      this.finishSpot('cat', g);
+    }
+
+    // —— 5. 玻璃穹顶馆（原帐篷） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        cyl(1.22, 1.32, 0.18, 24, C.foam, [0, 0.09, 0]),
+        part(new THREE.TorusGeometry(1.2, 0.09, 8, 30), C.white, [0, 0.2, 0], [Math.PI / 2, 0, 0]),
+        cyl(0.5, 0.62, 0.14, 16, C.white, [0, 0.24, 0]),
+        // 内部暖光小桌
+        cyl(0.22, 0.26, 0.3, 12, C.sand, [0, 0.42, 0]),
+        sph(0.16, C.coral, [0.15, 0.47, 0.2]),
+        cyl(0.05, 0.05, 0.5, 6, C.white, [0.42, 0.52, -0.12]),
+        sph(0.15, C.leaf, [0.42, 0.82, -0.12]),
+      ];
+      // 门框
+      parts.push(box(0.16, 0.78, 0.16, C.white, [-0.36, 0.5, 1.1]));
+      parts.push(box(0.16, 0.78, 0.16, C.white, [0.36, 0.5, 1.1]));
+      parts.push(box(0.88, 0.14, 0.18, C.white, [0, 0.94, 1.1]));
+      g.add(this.toon(mergeColored(parts), { thick: 0.82 }));
+
+      // 半球玻璃穹顶 + 白色肋环
+      addGlass(g, new THREE.SphereGeometry(1.34, 28, 18, 0, Math.PI * 2, 0, Math.PI / 2), C.aqua, [0, 0.2, 0], 0.30);
+      for (const [r, y] of [[1.2, 0.24], [1.02, 0.68], [0.68, 1.08]] as Array<[number, number]>) {
+        const rib = new THREE.Mesh(
+          new THREE.TorusGeometry(r, 0.035, 6, 30),
+          new THREE.MeshBasicMaterial({ color: C.white, fog: false })
+        );
+        rib.position.y = y;
+        rib.rotation.x = Math.PI / 2;
+        g.add(rib);
+      }
+      // 顶部水晶顶饰
+      const fin = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), this.glowMat(C.glowWarm, 0.95));
+      fin.position.y = 1.62;
+      g.add(fin);
+      // 玻璃门扇
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.66, 0.04), this.glassPhong(C.ice, 0.4));
+      door.position.set(0, 0.53, 1.12);
+      g.add(door);
+      g.add(this.glowSprite(C.glowWarm, 3.2, 0.34));
+      this.finishSpot('tent', g);
+    }
+
+    // —— 6. 水滴玻璃露营舱（原面包车） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        cap(0.56, 1.72, C.white, [0, 0.88, 0], [0, 0, Math.PI / 2]),
+        box(2.9, 0.12, 1.0, C.foam, [0, 0.5, 0]),
+        // 悬浮滑橇
+        box(0.7, 0.16, 0.36, C.aqua, [-0.75, 0.22, 0.42]),
+        box(0.7, 0.16, 0.36, C.aqua, [0.75, 0.22, 0.42]),
+        box(0.7, 0.16, 0.36, C.aqua, [-0.75, 0.22, -0.42]),
+        box(0.7, 0.16, 0.36, C.aqua, [0.75, 0.22, -0.42]),
+        // 车顶冲浪板
+        cap(0.14, 1.3, C.coral, [0.05, 1.56, -0.18], [0, 0, Math.PI / 2]),
+        box(0.5, 0.1, 0.72, C.aqua, [0.1, 1.47, -0.18]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.84 }));
+      // 玻璃座舱罩
+      addGlass(g, new THREE.SphereGeometry(0.5, 20, 14), C.ice, [0.72, 1.02, 0], 0.34).scale.set(1.15, 0.9, 0.88);
+      // 侧窗玻璃带
+      addGlass(g, new THREE.BoxGeometry(1.5, 0.3, 0.86), C.aqua, [-0.25, 1.1, 0], 0.28);
+      // 蓝色灯带 + 尾灯
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.055, 0.04), this.glowMat(C.glowCyan, 0.9));
+      strip.position.set(0, 0.62, 0.57);
+      g.add(strip);
+      const tail = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), this.glowMat(C.coral));
+      tail.position.set(-1.5, 0.82, 0.28);
+      g.add(tail);
+      // 浮空气泡
+      for (let i = 0; i < 3; i++) {
+        addGlass(g, new THREE.SphereGeometry(0.09 + i * 0.03, 12, 10), C.white, [1.2, 1.35 + i * 0.22, -0.3 + i * 0.25], 0.3);
+      }
+      g.add(this.glowSprite(C.glowCyan, 2.4, 0.22));
+      this.finishSpot('van', g);
+    }
+
+    // —— 7. 水幕玻璃屏（原幕布） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        cyl(0.86, 0.94, 0.12, 20, C.foam, [0, 0.06, 0]),
+        box(0.18, 2.0, 0.2, C.white, [-1.25, 0.98, 0]),
+        box(0.18, 2.0, 0.2, C.white, [1.25, 0.98, 0]),
+        box(2.7, 0.16, 0.22, C.white, [0, 1.98, 0]),
+        box(2.2, 0.1, 0.16, C.aqua, [0, 1.05, -0.05]),
+        // 珊瑚色小浮标
+        sph(0.16, C.coral, [-0.98, 0.28, 0.46]),
+        sph(0.12, C.pink, [1.0, 0.26, 0.42]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.82 }));
+      const tex = makeTerminalScreenTexture(512, 320, 'aqua');
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(2.26, 1.3), new THREE.MeshBasicMaterial({ map: tex, fog: false }));
+      screen.position.set(0, 1.55, 0.02);
+      g.add(screen);
+      addGlass(g, new THREE.BoxGeometry(2.42, 1.46, 0.05), C.ice, [0, 1.55, 0.0], 0.22);
+      // 水幕流线
+      for (let i = 0; i < 3; i++) {
+        const drop = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.16, 4, 6), this.glowMat(C.glowCyan, 0.7));
+        drop.position.set(-0.7 + i * 0.7, 0.65 + i * 0.12, 0.25);
+        g.add(drop);
+      }
+      g.add(this.glowSprite(C.cyan, 2.8, 0.28));
+      this.finishSpot('screen', g);
+    }
+
+    // —— 8. 玻璃折射望远镜（原望远镜） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        cyl(0.46, 0.54, 0.1, 16, C.foam, [0, 0.05, 0]),
+        cyl(0.06, 0.07, 1.06, 8, C.white, [0, 0.56, 0]),
+        part(new THREE.TorusGeometry(0.3, 0.04, 6, 18), C.aqua, [0, 0.3, 0], [Math.PI / 2, 0, 0]),
+        // 主镜筒
+        cyl(0.2, 0.25, 1.15, 16, C.white, [0, 1.32, 0.06], [1.02, 0, 0]),
+        part(new THREE.TorusGeometry(0.24, 0.05, 8, 20), C.aqua, [0, 1.16, -0.14], [1.02, 0, 0]),
+        part(new THREE.TorusGeometry(0.2, 0.045, 8, 20), C.coral, [0, 1.45, 0.27], [1.02, 0, 0]),
+        // 寻星镜
+        cyl(0.06, 0.07, 0.42, 10, C.aqua, [0.22, 1.52, 0.08], [1.02, 0, 0]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.82 }));
+      addGlass(g, new THREE.CylinderGeometry(0.17, 0.17, 0.3, 14), C.ice, [0, 1.88, 0.52], 0.28, [1.02, 0, 0]);
+      addGlass(g, new THREE.SphereGeometry(0.3, 16, 12), C.ice, [0, 1.34, 0.06], 0.2);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.19, 18), this.glowMat(C.glowCyan, 0.95));
+      lens.position.set(0, 1.82, 0.5);
+      lens.rotation.x = -1.02 + Math.PI / 2;
+      lens.lookAt(new THREE.Vector3(0, 2.2, 1.7));
+      g.add(lens);
+      // 星点光晕
+      g.add(this.glowSprite(C.glowCyan, 2.0, 0.28));
+      this.finishSpot('telescope', g);
+    }
+
+    // —— 9. 水光浮台掌机（原掌机） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        cyl(0.58, 0.68, 0.14, 20, C.foam, [0, 0.07, 0]),
+        part(new THREE.TorusGeometry(0.55, 0.06, 8, 24), C.white, [0, 0.14, 0], [Math.PI / 2, 0, 0]),
+        cyl(0.14, 0.18, 0.48, 12, C.white, [0, 0.38, 0]),
+        box(0.72, 0.14, 0.5, C.white, [0, 0.66, 0.04]),
+        // 两侧浮水叶片
+        cyl(0.26, 0.26, 0.04, 14, C.leaf, [-0.72, 0.08, 0.28]),
+        cyl(0.2, 0.2, 0.04, 14, C.leaf, [0.76, 0.08, -0.18]),
+        sph(0.09, C.pink, [-0.72, 0.14, 0.28]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.82 }));
+      // 可倾斜的玻璃掌机
+      const panel = new THREE.Group();
+      panel.position.set(0, 0.92, 0.06);
+      panel.rotation.x = -0.42;
+      const pp: Part[] = [
+        box(0.66, 0.44, 0.08, C.white, [0, 0, 0]),
+        box(0.42, 0.05, 0.06, C.coral, [-0.1, -0.14, 0.06]),
+        sph(0.045, C.aqua, [0.25, -0.14, 0.06]),
+        sph(0.045, C.aqua, [0.14, -0.14, 0.06]),
+      ];
+      panel.add(this.toon(mergeColored(pp), { thick: 0.76 }));
+      addGlass(panel, new THREE.BoxGeometry(0.5, 0.32, 0.03), C.ice, [0, 0.03, 0.055], 0.25);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.3), this.glowMat(C.aqua, 0.95));
+      scr.position.set(0, 0.03, 0.071);
+      panel.add(scr);
+      const scr2 = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.035), this.glowMat(C.white, 0.9));
+      scr2.position.set(-0.04, 0.09, 0.074);
+      panel.add(scr2);
+      g.add(panel);
+      g.add(this.glowSprite(C.cyan, 2.0, 0.22));
+      this.finishSpot('console', g);
+    }
+
+    // —— 10. 玻璃标本罐与贝壳箱（原补给箱） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        box(1.35, 0.14, 1.0, C.foam, [0, 0.07, 0]),
+        box(1.2, 0.46, 0.86, C.white, [0, 0.36, 0]),
+        box(1.26, 0.08, 0.92, C.aqua, [0, 0.62, 0]),
+        // 珊瑚与贝壳
+        cyl(0.04, 0.06, 0.46, 6, C.coral, [-0.48, 0.85, 0.18], [0.2, 0, 0.25]),
+        cyl(0.035, 0.05, 0.34, 6, C.pink, [-0.3, 0.8, 0.2], [-0.2, 0, -0.35]),
+        sph(0.16, C.white, [0.46, 0.76, 0.2], [1, 0.6, 1]),
+        sph(0.1, C.glowWarm, [-0.12, 0.72, 0.25]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.82 }));
+      // 三只玻璃标本罐
+      const jarPos: V3[] = [[-0.34, 0.95, -0.16], [0.08, 1.05, -0.2], [0.44, 0.9, -0.1]];
+      jarPos.forEach((p, i) => {
+        const jar = addGlass(g, new THREE.CylinderGeometry(0.17, 0.17, 0.42 + i * 0.06, 14), C.ice, [p[0], p[1], p[2]], 0.34);
+        const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.06, 14), new THREE.MeshBasicMaterial({ color: C.aqua, fog: false }));
+        lid.position.set(p[0], p[1] + 0.23 + i * 0.03, p[2]);
+        g.add(lid);
+        const specimen = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), this.glowMat(i === 1 ? C.coral : C.glowCyan, 0.9));
+        specimen.position.set(p[0], p[1] - 0.04, p[2]);
+        g.add(specimen);
+        jar.renderOrder = 1;
+      });
+      g.add(this.glowSprite(C.glowCyan, 2.2, 0.24));
+      this.finishSpot('crate', g);
+    }
+  }
+
+  /** 清透装饰：浅水池、涟漪环、珊瑚、水草、睡莲、漂浮玻璃气泡。 */
+  private buildDecorAqua() {
+    const C = AQ;
+    const rand = makeRng(8821);
+    const parts: Part[] = [];
+    const bubbles = new THREE.Group();
+    const surf = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const n = new THREE.Vector3();
+    const pos = new THREE.Vector3();
+    const one = new THREE.Vector3(1, 1, 1);
+    const onSurface = (p: Part, x: number, z: number, yaw: number) => {
+      const y = this.groundY(x, z);
+      n.set(x, y, z).normalize();
+      pos.set(x, y, z);
+      q.setFromUnitVectors(UP, n).multiply(new THREE.Quaternion().setFromAxisAngle(UP, yaw));
+      surf.compose(pos, q, one);
+      p.matrix.premultiply(surf);
+      return p;
+    };
+    const worldAt = (x: number, z: number, up: number) => {
+      const y = this.groundY(x, z);
+      return new THREE.Vector3(x, y, z).addScaledVector(new THREE.Vector3(x, y, z).normalize(), up);
+    };
+
+    // 四片浅水玻璃池 + 涟漪
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.5;
+      const r = 9 + rand() * 3.4;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const rad = 0.9 + rand() * 0.7;
+      const pool = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, 0.035, 22), this.glassPhong(C.aqua, 0.42));
+      const wp = worldAt(x, z, 0.06);
+      pool.position.copy(wp);
+      pool.quaternion.setFromUnitVectors(UP, n.set(x, this.groundY(x, z), z).normalize());
+      bubbles.add(pool);
+      parts.push(onSurface(part(new THREE.TorusGeometry(rad, 0.045, 6, 26), C.white, [0, 0.075, 0], [Math.PI / 2, 0, 0]), x, z, rand() * 6));
+    }
+
+    // 营地近景的水面涟漪环与睡莲，让浅色地表有玻璃水面的细节
+    for (let i = 0; i < 8; i++) {
+      const a = i * 0.86 + 0.25;
+      const r = 3.6 + (i % 3) * 1.35;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const rr = 0.42 + (i % 4) * 0.17;
+      parts.push(
+        onSurface(
+          part(new THREE.TorusGeometry(rr, 0.032, 6, 26), i % 2 ? C.white : C.aqua, [0, 0.045, 0], [Math.PI / 2, 0, 0]),
+          x,
+          z,
+          a
+        )
+      );
+      if (i % 3 === 0) {
+        parts.push(onSurface(part(new THREE.CylinderGeometry(rr * 0.5, rr * 0.5, 0.04, 14), C.leaf, [0.12, 0.06, -0.06]), x, z, a));
+        parts.push(onSurface(part(new THREE.SphereGeometry(0.075, 8, 6), C.pink, [0.16, 0.13, -0.04]), x, z, a));
+      }
+    }
+
+    for (let i = 0; i < 54; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = 7.8 + rand() * 8.6;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const yaw = rand() * Math.PI * 2;
+      const kind = rand();
+      if (kind < 0.26) {
+        // 珊瑚枝
+        const col = rand() < 0.5 ? C.coral : rand() < 0.5 ? C.pink : C.glowWarm;
+        for (let k = 0; k < 3; k++) {
+          parts.push(
+            onSurface(
+              part(
+                new THREE.CylinderGeometry(0.045, 0.075, 0.42 + rand() * 0.32, 6),
+                col,
+                [(rand() - 0.5) * 0.3, 0.24, (rand() - 0.5) * 0.3],
+                [(rand() - 0.5) * 0.7, 0, (rand() - 0.5) * 0.7]
+              ),
+              x,
+              z,
+              yaw
+            )
+          );
+        }
+        parts.push(onSurface(part(new THREE.SphereGeometry(0.2, 10, 8), col, [0, 0.08, 0], [0, 0, 0], [1, 0.6, 1]), x, z, yaw));
+      } else if (kind < 0.5) {
+        // 水草/叶片
+        const col = rand() < 0.5 ? C.leaf : C.mint;
+        for (let k = 0; k < 3; k++) {
+          parts.push(
+            onSurface(
+              part(
+                new THREE.CapsuleGeometry(0.07, 0.38 + rand() * 0.34, 4, 8),
+                col,
+                [(rand() - 0.5) * 0.36, 0.28, (rand() - 0.5) * 0.36],
+                [(rand() - 0.5) * 0.5, 0, (rand() - 0.5) * 0.5]
+              ),
+              x,
+              z,
+              yaw
+            )
+          );
+        }
+      } else if (kind < 0.72) {
+        // 睡莲叶 + 小花
+        const s = 0.28 + rand() * 0.34;
+        parts.push(onSurface(part(new THREE.CylinderGeometry(s, s, 0.04, 14), C.leaf, [0, 0.04, 0]), x, z, yaw));
+        if (rand() < 0.5) {
+          parts.push(onSurface(part(new THREE.SphereGeometry(0.08, 8, 6), C.pink, [0.06, 0.11, 0.02]), x, z, yaw));
+        }
+      } else if (kind < 0.9) {
+        // 贝壳/卵石
+        const s = 0.16 + rand() * 0.24;
+        parts.push(
+          onSurface(
+            part(new THREE.SphereGeometry(s, 10, 8), rand() < 0.5 ? C.white : C.foam, [0, s * 0.3, 0], [0, 0, 0], [1, 0.55, 1]),
+            x,
+            z,
+            yaw
+          )
+        );
+      } else {
+        // 小水晶水滴
+        parts.push(
+          onSurface(
+            part(new THREE.OctahedronGeometry(0.14 + rand() * 0.1, 0), C.glowCyan, [0, 0.18, 0], [0, rand() * 3, 0]),
+            x,
+            z,
+            yaw
+          )
+        );
+      }
+    }
+    this.scene.add(this.toon(mergeColored(parts), { thick: 0.72 }));
+
+    // 漂浮的透明玻璃气泡
+    const bubbleGeo = new THREE.SphereGeometry(1, 14, 10);
+    for (let i = 0; i < 22; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = 8 + rand() * 7.5;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const s = 0.16 + rand() * 0.26;
+      const mat = this.glassPhong(i % 3 === 0 ? C.glowWarm : C.ice, 0.3);
+      const m = new THREE.Mesh(bubbleGeo, mat);
+      m.position.copy(worldAt(x, z, 0.8 + rand() * 2.4));
+      m.scale.setScalar(s);
+      bubbles.add(m);
+    }
+    this.scene.add(bubbles);
+    // 几处柔光
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 1.1;
+      const r = 9.6 + rand() * 4;
+      const sp = this.glowSprite(i % 2 ? C.glowCyan : C.glowWarm, 2.6 + rand(), 0.26);
+      sp.position.copy(worldAt(Math.cos(a) * r, Math.sin(a) * r, 0.9));
+      this.scene.add(sp);
+    }
+  }
+
+  // ==================== 主题场景：明快（几何积木世界） ====================
+
+  /**
+   * 明快 3D 场景：
+   * Material 3 式明快几何：方块、锥体、圆柱与圆角大色块，紫调暮色 + 糖果色积木。
+   */
+  private buildCampLumen() {
+    const C = LU;
+    const rand = makeRng(6262);
+    const box = (w: number, h: number, d: number, color: number, pos: V3, rot: V3 = [0, 0, 0]) =>
+      part(new THREE.BoxGeometry(w, h, d), color, pos, rot);
+    const cyl = (rt: number, rb: number, h: number, seg: number, color: number, pos: V3, rot: V3 = [0, 0, 0]) =>
+      part(new THREE.CylinderGeometry(rt, rb, h, seg), color, pos, rot);
+    const sph = (r: number, color: number, pos: V3, scl: V3 | number = 1) =>
+      part(new THREE.SphereGeometry(r, 14, 10), color, pos, [0, 0, 0], scl);
+    const cone = (r: number, h: number, seg: number, color: number, pos: V3, rot: V3 = [0, 0, 0]) =>
+      part(new THREE.ConeGeometry(r, h, seg), color, pos, rot);
+
+    // —— 1. 几何积木火塔（原篝火位） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [];
+      const ringCols = [C.yellow, C.teal, C.pink, C.blue, C.lavender, C.peach];
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        parts.push(
+          box(0.26, 0.2, 0.26, ringCols[i % ringCols.length], [Math.cos(a) * 0.62, 0.1, Math.sin(a) * 0.62], [0, a + 0.4, 0])
+        );
+      }
+      parts.push(box(0.76, 0.14, 0.76, C.deep, [0, 0.07, 0], [0, Math.PI / 4, 0]));
+      parts.push(box(0.5, 0.26, 0.5, C.violet, [0, 0.27, 0], [0, 0.2, 0]));
+      parts.push(box(0.4, 0.26, 0.4, C.purple, [0, 0.53, 0], [0, 0.75, 0]));
+      g.add(this.toon(mergeColored(parts), { thick: 0.95 }));
+
+      // 旋转发光几何核心 + 环
+      const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.21, 0), this.glowMat(C.yellow, 0.96));
+      core.position.y = 0.95;
+      g.add(core);
+      this.heroCore = core;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.028, 4, 20), this.glowMat(C.pink, 0.9));
+      ring.position.y = 0.95;
+      ring.rotation.x = Math.PI / 2;
+      g.add(ring);
+      this.heroRing = ring;
+
+      // 三角火苗（黄 / 粉 / 橙）
+      const defs: Array<[number, number, number, number, number]> = [
+        [C.pink, 0.25, 0.72, 0.62, 0.86],
+        [C.yellow, 0.18, 0.54, 0.68, 0.9],
+        [0xfff7d6, 0.09, 0.32, 0.72, 0.92],
+      ];
+      defs.forEach(([color, r, h, y, op], i) => {
+        const geo = new THREE.ConeGeometry(r, h, 4);
+        geo.translate(0, h * 0.5, 0);
+        const f = new THREE.Mesh(geo, this.glowMat(color, op));
+        f.position.y = y;
+        f.rotation.y = i * 0.7;
+        f.userData.baseH = h;
+        f.userData.baseY = y;
+        g.add(f);
+        this.flames.push(f);
+      });
+      g.add(this.glowSprite(C.yellow, 3.1, 0.34));
+      const pinkGlow = this.glowSprite(C.pink, 2.2, 0.24);
+      pinkGlow.position.y = 0.5;
+      g.add(pinkGlow);
+
+      // 方形纸屑上升粒子
+      const n = 26;
+      const pos = new Float32Array(n * 3);
+      const data: typeof this.emberData = [];
+      for (let i = 0; i < n; i++) {
+        const a = rand() * Math.PI * 2;
+        const rr = 0.18 + rand() * 0.55;
+        const e = { x: Math.cos(a) * rr, z: Math.sin(a) * rr, y: 0.3 + rand() * 1.35, v: 0.1 + rand() * 0.16, ph: rand() * 6 };
+        data.push(e);
+        pos[i * 3] = e.x;
+        pos[i * 3 + 1] = e.y;
+        pos[i * 3 + 2] = e.z;
+      }
+      const eg = new THREE.BufferGeometry();
+      eg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      this.embers = new THREE.Points(
+        eg,
+        new THREE.PointsMaterial({
+          color: C.yellow,
+          size: 0.095,
+          map: makeStarTexture(),
+          transparent: true,
+          opacity: 0.92,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          fog: false,
+        })
+      );
+      g.add(this.embers);
+      this.emberData = data;
+
+      this.fireLight = new THREE.PointLight(0xffd9a0, this.look.fireBase, 14, 1.8);
+      this.fireLight.position.set(0, 1.05, 0);
+      g.add(this.fireLight);
+      this.finishSpot('fire', g);
+    }
+
+    // —— 2. 积木宇航员（原露营者） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [];
+      for (const sx of [-0.14, 0.14]) {
+        parts.push(box(0.18, 0.3, 0.2, C.violet, [sx, 0.2, 0]));
+        parts.push(box(0.22, 0.12, 0.3, C.teal, [sx, 0.06, 0.04]));
+      }
+      // 方块躯干 + 胸前色块
+      parts.push(box(0.58, 0.5, 0.38, C.lavender, [0, 0.74, 0]));
+      parts.push(box(0.28, 0.2, 0.04, C.teal, [0, 0.8, 0.2]));
+      parts.push(box(0.14, 0.06, 0.05, C.yellow, [0.02, 0.82, 0.225]));
+      parts.push(box(0.6, 0.08, 0.4, C.violet, [0, 0.52, 0]));
+      // 方块手臂
+      parts.push(box(0.16, 0.4, 0.2, C.purple, [-0.38, 0.8, 0.06], [0.5, 0, 0.1]));
+      parts.push(box(0.16, 0.4, 0.2, C.purple, [0.38, 0.8, 0.06], [0.5, 0, -0.1]));
+      parts.push(box(0.16, 0.16, 0.16, C.yellow, [-0.4, 0.76, 0.28]));
+      parts.push(box(0.16, 0.16, 0.16, C.pink, [0.4, 0.76, 0.28]));
+      // 背包方块
+      parts.push(box(0.44, 0.42, 0.2, C.blue, [0, 0.8, -0.3]));
+      parts.push(box(0.2, 0.12, 0.08, C.yellow, [0, 0.9, -0.42]));
+      parts.push(cyl(0.025, 0.025, 0.26, 6, C.teal, [0.16, 1.18, -0.28]));
+      g.add(this.toon(mergeColored(parts), { thick: 0.98 }));
+
+      const body = new THREE.Group();
+      body.add(g);
+      const head = new THREE.Group();
+      head.position.set(0, 1.25, 0);
+      const hp: Part[] = [
+        box(0.46, 0.4, 0.42, C.skin, [0, 0.1, 0]),
+        box(0.5, 0.14, 0.46, C.violet, [0, 0.32, 0]),
+        box(0.2, 0.12, 0.16, C.yellow, [0, 0.42, 0]),
+        box(0.2, 0.12, 0.06, C.lavender, [-0.28, 0.16, 0]),
+        box(0.2, 0.12, 0.06, C.lavender, [0.28, 0.16, 0]),
+      ];
+      head.add(this.toon(mergeColored(hp), { thick: 0.92 }));
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.04), this.glowMat(C.mint, 0.96));
+      visor.position.set(0, 0.13, 0.215);
+      head.add(visor);
+      const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.03), this.glowMat(C.yellow));
+      eyeL.position.set(-0.09, 0.13, 0.24);
+      const eyeR = eyeL.clone();
+      eyeR.position.x = 0.09;
+      head.add(eyeL, eyeR);
+      body.add(head);
+      this.camperBody = body;
+      this.camperHead = head;
+      g.add(body);
+      this.finishSpot('camper', g);
+    }
+
+    // —— 3. 方块柯基（原柴犬） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [];
+      parts.push(box(0.64, 0.26, 0.36, C.peach, [0, 0.4, 0]));
+      parts.push(box(0.3, 0.28, 0.38, C.cream, [0.24, 0.39, 0]));
+      for (const sx of [-0.22, 0.22]) {
+        for (const sz of [-0.12, 0.14]) {
+          parts.push(box(0.14, 0.24, 0.14, sz > 0 ? C.cream : C.peach, [sx, 0.19, sz]));
+          parts.push(box(0.16, 0.07, 0.16, C.deep, [sx, 0.04, sz + 0.02]));
+        }
+      }
+      parts.push(box(0.38, 0.32, 0.32, C.peach, [0, 0.62, 0.24]));
+      parts.push(box(0.2, 0.14, 0.12, C.cream, [0, 0.52, 0.42]));
+      parts.push(box(0.07, 0.05, 0.04, C.ink, [0, 0.54, 0.49]));
+      for (const sx of [-0.13, 0.13]) {
+        parts.push(cone(0.1, 0.24, 4, C.peach, [sx, 0.86, 0.22], [0, Math.PI / 4, sx > 0 ? -0.15 : 0.15]));
+      }
+      parts.push(box(0.66, 0.08, 0.38, C.teal, [0, 0.55, 0]));
+      parts.push(box(0.14, 0.08, 0.06, C.yellow, [0, 0.55, 0.21]));
+      g.add(this.toon(mergeColored(parts), { thick: 0.92 }));
+      for (const sx of [-0.09, 0.09]) {
+        const eye = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.07, 0.03), this.glowMat(C.ink));
+        eye.position.set(sx, 0.66, 0.405);
+        g.add(eye);
+      }
+      const tail = new THREE.Group();
+      tail.position.set(0, 0.52, -0.18);
+      const tp: Part[] = [
+        box(0.12, 0.12, 0.26, C.peach, [0, 0.1, -0.1], [-0.5, 0, 0]),
+        box(0.14, 0.14, 0.14, C.cream, [0, 0.2, -0.24], [-0.5, 0, 0]),
+      ];
+      tail.add(this.toon(mergeColored(tp), { thick: 0.86 }));
+      g.add(tail);
+      this.dogTail = tail;
+      g.add(this.glowSprite(C.yellow, 1.5, 0.16));
+      this.finishSpot('dog', g);
+    }
+
+    // —— 4. 方块猫（原三花猫） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [];
+      parts.push(box(0.36, 0.24, 0.48, C.lavender, [0, 0.26, -0.04]));
+      parts.push(box(0.4, 0.08, 0.52, C.blue, [0, 0.4, -0.04]));
+      for (const sx of [-0.12, 0.12]) {
+        for (const sz of [-0.2, 0.12]) parts.push(box(0.11, 0.16, 0.12, C.lilac, [sx, 0.08, sz]));
+      }
+      parts.push(box(0.34, 0.28, 0.3, C.lilac, [0, 0.48, 0.22]));
+      for (const sx of [-0.11, 0.11]) {
+        parts.push(cone(0.085, 0.2, 4, C.pink, [sx, 0.69, 0.22], [0, Math.PI / 4, sx > 0 ? -0.12 : 0.12]));
+      }
+      parts.push(box(0.12, 0.06, 0.04, C.pink, [0, 0.4, 0.38]));
+      parts.push(box(0.36, 0.07, 0.12, C.teal, [0, 0.36, 0.18]));
+      g.add(this.toon(mergeColored(parts), { thick: 0.92 }));
+      for (const sx of [-0.08, 0.08]) {
+        const eye = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.055, 0.03), this.glowMat(C.teal));
+        eye.position.set(sx, 0.52, 0.38);
+        g.add(eye);
+      }
+      const tail = new THREE.Group();
+      tail.position.set(-0.03, 0.32, -0.26);
+      const tp: Part[] = [
+        box(0.12, 0.12, 0.24, C.blue, [0, 0.16, -0.08], [0.5, 0, 0]),
+        box(0.14, 0.14, 0.14, C.pink, [0, 0.32, -0.16], [0.5, 0, 0]),
+      ];
+      tail.add(this.toon(mergeColored(tp), { thick: 0.86 }));
+      g.add(tail);
+      this.catTail = tail;
+      g.add(this.glowSprite(C.pink, 1.4, 0.16));
+      this.finishSpot('cat', g);
+    }
+
+    // —— 5. 阶梯积木帐篷（原帐篷） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        box(2.44, 0.32, 2.44, C.violet, [0, 0.16, 0]),
+        box(1.86, 0.46, 1.86, C.purple, [0, 0.55, 0], [0, 0.06, 0]),
+        box(1.28, 0.56, 1.28, C.lavender, [0, 1.06, 0], [0, -0.04, 0]),
+        cone(1.12, 0.86, 4, C.pink, [0, 1.77, 0], [0, Math.PI / 4, 0]),
+        // 门洞框 + 阶梯
+        box(0.7, 0.82, 0.1, C.deep, [0, 0.52, 1.22]),
+        box(0.5, 0.64, 0.06, C.peach, [0, 0.48, 1.28]),
+        box(0.7, 0.14, 0.34, C.yellow, [0, 0.07, 1.42]),
+        box(0.5, 0.14, 0.26, C.teal, [0, 0.21, 1.4]),
+        // 两侧积木垛
+        box(0.36, 0.36, 0.36, C.teal, [-1.2, 0.18, 0.72], [0, 0.4, 0]),
+        box(0.3, 0.3, 0.3, C.yellow, [-1.16, 0.5, 0.68], [0, 0.8, 0]),
+        box(0.34, 0.34, 0.34, C.blue, [1.2, 0.17, 0.7], [0, 0.2, 0]),
+        box(0.28, 0.28, 0.28, C.pink, [1.18, 0.48, 0.66], [0, 0.6, 0]),
+        // 顶部旗杆 + 三角旗
+        cyl(0.03, 0.035, 0.6, 6, C.cream, [0, 2.44, 0]),
+        box(0.34, 0.2, 0.04, C.yellow, [0.19, 2.6, 0]),
+        cyl(0.5, 0.5, 0.03, 18, C.lilac, [0, 0.02, 0]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.96 }));
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.42, 0.03), this.glowMat(C.yellow, 0.92));
+      door.position.set(0, 0.52, 1.32);
+      g.add(door);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), this.glowMat(C.yellow, 0.95));
+      tip.position.set(0, 2.78, 0);
+      g.add(tip);
+      const halo = this.glowSprite(C.pink, 3.0, 0.26);
+      halo.position.y = 1.1;
+      g.add(halo);
+      this.finishSpot('tent', g);
+    }
+
+    // —— 6. 积木小卡车（原面包车） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        box(2.9, 0.22, 1.1, C.deep, [0, 0.5, 0]),
+        box(2.5, 0.42, 1.26, C.violet, [-0.1, 0.78, 0]),
+        // 驾驶室（后）+ 车头（前）
+        box(1.12, 0.68, 1.22, C.lavender, [-0.62, 1.22, 0], [0, 0, 0.03]),
+        box(0.86, 0.36, 1.18, C.teal, [0.98, 1.02, 0]),
+        box(1.16, 0.1, 1.26, C.yellow, [-0.62, 1.6, 0]),
+        // 车顶货箱
+        box(0.42, 0.36, 0.72, C.pink, [-0.82, 1.84, 0], [0, 0.12, 0]),
+        box(0.36, 0.32, 0.6, C.teal, [-0.3, 1.82, 0], [0, -0.1, 0]),
+        box(0.28, 0.28, 0.48, C.yellow, [-0.58, 2.12, 0], [0, 0.2, 0]),
+        // 保险杠/灯具
+        box(0.14, 0.18, 1.1, C.violet, [1.42, 0.6, 0]),
+        box(0.1, 0.14, 0.3, C.yellow, [-1.4, 0.86, 0.42]),
+        box(0.1, 0.14, 0.3, C.yellow, [-1.4, 0.86, -0.42]),
+        // 遮阳棚三角立柱
+        cyl(0.03, 0.03, 0.9, 6, C.cream, [0.9, 1.5, 0.0]),
+      ];
+      for (const sx of [-0.85, 0.88]) {
+        for (const sz of [-0.64, 0.64]) {
+          parts.push(cyl(0.26, 0.26, 0.2, 14, C.deep, [sx, 0.3, sz], [Math.PI / 2, 0, 0]));
+          parts.push(cyl(0.12, 0.12, 0.22, 10, C.yellow, [sx, 0.3, sz], [Math.PI / 2, 0, 0]));
+        }
+      }
+      g.add(this.toon(mergeColored(parts), { thick: 0.96 }));
+      // 车窗发光块
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.32, 1.16), this.glowMat(C.mint, 0.86));
+      win.position.set(-0.16, 1.28, 0);
+      g.add(win);
+      const front = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.28, 0.96), this.glowMat(C.mint, 0.86));
+      front.position.set(-0.04, 1.3, 0);
+      const cabwin = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.28, 0.06), this.glowMat(C.pink, 0.86));
+      cabwin.position.set(-0.62, 1.3, 0.62);
+      g.add(cabwin);
+      const cabwin2 = cabwin.clone();
+      cabwin2.position.z = -0.62;
+      g.add(cabwin2);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.07, 0.04), this.glowMat(C.pink, 0.9));
+      strip.position.set(-0.1, 0.82, 0.645);
+      g.add(strip);
+      g.add(this.glowSprite(C.pink, 2.5, 0.22));
+      this.finishSpot('van', g);
+    }
+
+    // —— 7. 几何拼贴大屏（原幕布） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        box(2.5, 0.22, 0.7, C.violet, [0, 0.11, 0]),
+        box(0.52, 1.1, 0.42, C.purple, [-1.06, 0.72, 0]),
+        box(0.52, 0.5, 0.42, C.blue, [-1.06, 1.52, 0], [0, 0, 0.08]),
+        box(0.5, 1.0, 0.42, C.lavender, [1.06, 0.68, 0]),
+        box(0.5, 0.5, 0.42, C.pink, [1.06, 1.44, 0], [0, 0, -0.08]),
+        box(2.7, 0.24, 0.34, C.teal, [0, 2.1, 0]),
+        box(0.9, 0.24, 0.34, C.yellow, [-0.2, 2.36, 0]),
+        // 旁边漂浮积木
+        box(0.3, 0.3, 0.3, C.yellow, [-1.55, 1.8, 0.2], [0.4, 0.5, 0.2]),
+        box(0.24, 0.24, 0.24, C.teal, [1.52, 2.0, 0.16], [0.3, 0.6, 0.3]),
+        sph(0.17, C.pink, [1.42, 1.12, 0.25]),
+        cone(0.16, 0.34, 4, C.yellow, [-1.42, 1.2, 0.22], [0, 0.6, 0.2]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.96 }));
+      const tex = makeTerminalScreenTexture(512, 320, 'lumen');
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(2.04, 1.28), new THREE.MeshBasicMaterial({ map: tex, fog: false }));
+      screen.position.set(0, 1.46, 0.24);
+      g.add(screen);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.26, 1.48, 0.16), new THREE.MeshBasicMaterial({ color: C.deep, fog: false }));
+      frame.position.set(0, 1.46, 0.14);
+      g.add(frame);
+      // 屏幕底边的小立方体按钮
+      for (let i = 0; i < 3; i++) {
+        const cube = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), this.glowMat([C.pink, C.yellow, C.teal][i]));
+        cube.position.set(-0.4 + i * 0.4, 0.38, 0.3);
+        g.add(cube);
+      }
+      g.add(this.glowSprite(C.pink, 3.0, 0.28));
+      this.finishSpot('screen', g);
+    }
+
+    // —— 8. 积木折射望远镜（原望远镜） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        box(0.86, 0.18, 0.86, C.violet, [0, 0.09, 0]),
+        box(0.5, 0.16, 0.5, C.teal, [0, 0.26, 0], [0, 0.5, 0]),
+        // 三脚架方块腿
+        box(0.14, 0.86, 0.14, C.lavender, [-0.26, 0.62, 0.16], [0.22, 0, 0.26]),
+        box(0.14, 0.86, 0.14, C.lavender, [0.26, 0.62, 0.16], [0.22, 0, -0.26]),
+        box(0.14, 0.86, 0.14, C.purple, [0, 0.62, -0.26], [-0.3, 0, 0]),
+        // 镜筒（方块 + 圆柱组合）
+        box(0.36, 0.36, 1.0, C.blue, [0, 1.3, 0.12], [0.92, 0, 0]),
+        box(0.44, 0.44, 0.22, C.pink, [0, 1.63, 0.62], [0.92, 0, 0]),
+        box(0.42, 0.42, 0.16, C.yellow, [0, 1.18, -0.16], [0.92, 0, 0]),
+        cyl(0.14, 0.16, 0.44, 12, C.teal, [0.28, 1.4, 0.06], [0.92, 0, 0]),
+        sph(0.16, C.purple, [-0.26, 1.05, -0.2]),
+        cone(0.18, 0.34, 6, C.yellow, [0, 2.14, 0.9], [0.92, 0, 0]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.96 }));
+      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.04), this.glowMat(C.mint, 0.95));
+      lens.position.set(0, 1.64, 0.74);
+      lens.rotation.x = 0.92;
+      g.add(lens);
+      g.add(this.glowSprite(C.yellow, 2.0, 0.28));
+      this.finishSpot('telescope', g);
+    }
+
+    // —— 9. 积木掌机台（原掌机） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        box(1.18, 0.2, 0.72, C.violet, [0, 0.1, 0]),
+        box(0.82, 0.34, 0.5, C.purple, [0, 0.36, 0]),
+        box(1.1, 0.16, 0.74, C.lavender, [0, 0.62, 0]),
+        // 侧面堆叠积木
+        box(0.3, 0.3, 0.3, C.teal, [-0.78, 0.25, 0.2], [0, 0.4, 0]),
+        box(0.26, 0.26, 0.26, C.yellow, [-0.78, 0.52, 0.18], [0, 0.7, 0]),
+        box(0.28, 0.28, 0.28, C.pink, [0.8, 0.22, -0.14], [0, 0.3, 0]),
+        // 竖琴式天线
+        cyl(0.025, 0.025, 0.5, 6, C.cream, [0.42, 0.94, -0.22]),
+        sph(0.07, C.yellow, [0.42, 1.2, -0.22]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.96 }));
+      // 倾斜屏幕
+      const panel = new THREE.Group();
+      panel.position.set(0, 0.92, -0.04);
+      panel.rotation.x = -0.36;
+      const pp: Part[] = [
+        box(0.84, 0.5, 0.1, C.deep, [0, 0, 0]),
+        box(0.76, 0.09, 0.12, C.pink, [0, -0.2, 0]),
+      ];
+      panel.add(this.toon(mergeColored(pp), { thick: 0.86 }));
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.38), this.glowMat(C.purple, 0.95));
+      scr.position.set(0, 0.03, 0.056);
+      panel.add(scr);
+      const bar1 = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.07, 0.02), this.glowMat(C.yellow));
+      bar1.position.set(-0.04, 0.12, 0.064);
+      panel.add(bar1);
+      const bar2 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.02), this.glowMat(C.mint));
+      bar2.position.set(-0.1, -0.02, 0.064);
+      panel.add(bar2);
+      g.add(panel);
+      // 桌面彩色按钮
+      const btnCols = [C.yellow, C.pink, C.teal, C.blue];
+      btnCols.forEach((col, i) => {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.1), this.glowMat(col, 0.95));
+        b.position.set(-0.3 + i * 0.2, 0.72, 0.28);
+        g.add(b);
+      });
+      g.add(this.glowSprite(C.purple, 2.2, 0.26));
+      this.finishSpot('console', g);
+    }
+
+    // —— 10. 礼物积木箱（原补给箱） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        box(0.72, 0.64, 0.72, C.pink, [-0.18, 0.32, 0.06], [0, 0.2, 0]),
+        box(0.16, 0.66, 0.16, C.cream, [-0.18, 0.32, 0.06], [0, 0.2, 0]),
+        box(0.7, 0.1, 0.16, C.yellow, [-0.18, 0.32, 0.06], [0, 0.2, 0]),
+        box(0.56, 0.5, 0.56, C.teal, [0.34, 0.26, -0.12], [0, -0.3, 0]),
+        box(0.14, 0.52, 0.14, C.yellow, [0.34, 0.26, -0.12], [0, -0.3, 0]),
+        box(0.48, 0.44, 0.48, C.yellow, [-0.06, 0.78, -0.02], [0, 0.5, 0]),
+        box(0.12, 0.46, 0.12, C.pink, [-0.06, 0.78, -0.02], [0, 0.5, 0]),
+        box(0.28, 0.28, 0.28, C.blue, [-0.1, 1.12, 0], [0, 0.8, 0]),
+        box(0.1, 0.3, 0.1, C.cream, [-0.1, 1.12, 0], [0, 0.8, 0]),
+        // 小旗帜
+        cyl(0.025, 0.03, 0.42, 6, C.cream, [0.44, 0.78, 0.28]),
+        box(0.24, 0.16, 0.04, C.coral, [0.57, 0.9, 0.28]),
+        // 散落小方块
+        box(0.18, 0.18, 0.18, C.lavender, [0.56, 0.09, 0.34], [0, 0.5, 0]),
+        box(0.14, 0.14, 0.14, C.teal, [-0.62, 0.07, -0.3], [0, 0.2, 0]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.96 }));
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), this.glowMat(C.yellow, 0.95));
+      gem.position.set(0.34, 0.62, -0.12);
+      g.add(gem);
+      g.add(this.glowSprite(C.yellow, 2.3, 0.26));
+      this.finishSpot('crate', g);
+    }
+  }
+
+  /** 明快装饰：彩色踏步方砖、积木塔、圆球/锥体/八面体与漂浮几何体。 */
+  private buildDecorLumen() {
+    const C = LU;
+    const rand = makeRng(3131);
+    const parts: Part[] = [];
+    const floats = new THREE.Group();
+    const surf = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const n = new THREE.Vector3();
+    const pos = new THREE.Vector3();
+    const one = new THREE.Vector3(1, 1, 1);
+    const onSurface = (p: Part, x: number, z: number, yaw: number) => {
+      const y = this.groundY(x, z);
+      n.set(x, y, z).normalize();
+      pos.set(x, y, z);
+      q.setFromUnitVectors(UP, n).multiply(new THREE.Quaternion().setFromAxisAngle(UP, yaw));
+      surf.compose(pos, q, one);
+      p.matrix.premultiply(surf);
+      return p;
+    };
+    const worldAt = (x: number, z: number, up: number) => {
+      const y = this.groundY(x, z);
+      return new THREE.Vector3(x, y, z).addScaledVector(new THREE.Vector3(x, y, z).normalize(), up);
+    };
+    const cols = [C.violet, C.purple, C.lavender, C.blue, C.teal, C.mint, C.peach, C.coral, C.pink, C.yellow];
+
+    // 外圈彩色踏步方砖
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + 0.1;
+      const r = 8.2 + (i % 2 ? 0.36 : 0);
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      parts.push(
+        onSurface(
+          part(new THREE.BoxGeometry(0.85, 0.07, 0.85), cols[i % cols.length], [0, 0.035, 0], [0, a + 0.3, 0]),
+          x,
+          z,
+          a
+        )
+      );
+    }
+
+    for (let i = 0; i < 62; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = 8.8 + rand() * 7.2;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const yaw = rand() * Math.PI * 2;
+      const kind = rand();
+      const col = cols[Math.floor(rand() * cols.length)];
+      const col2 = cols[Math.floor(rand() * cols.length)];
+      if (kind < 0.3) {
+        // 积木塔：2–3 层方块
+        const s = 0.32 + rand() * 0.26;
+        parts.push(onSurface(part(new THREE.BoxGeometry(s, s, s), col, [0, s * 0.5, 0], [0, yaw, 0]), x, z, yaw));
+        if (rand() < 0.8) {
+          parts.push(onSurface(part(new THREE.BoxGeometry(s * 0.78, s * 0.78, s * 0.78), col2, [0.04, s * 1.34, 0], [0, yaw + 0.5, 0]), x, z, yaw));
+        }
+        if (rand() < 0.45) {
+          parts.push(onSurface(part(new THREE.BoxGeometry(s * 0.5, s * 0.5, s * 0.5), C.yellow, [-0.02, s * 1.95, 0], [0, yaw + 0.9, 0]), x, z, yaw));
+        }
+      } else if (kind < 0.52) {
+        // 圆球 / 半球
+        const s = 0.24 + rand() * 0.32;
+        parts.push(onSurface(part(new THREE.SphereGeometry(s, 14, 10), col, [0, s * 0.75, 0]), x, z, yaw));
+      } else if (kind < 0.72) {
+        // 圆锥 / 棱锥
+        const rr = 0.26 + rand() * 0.28;
+        parts.push(onSurface(part(new THREE.ConeGeometry(rr, rr * 2, rand() < 0.5 ? 4 : 12), col, [0, rr, 0], [0, yaw, 0]), x, z, yaw));
+      } else if (kind < 0.88) {
+        // 圆柱 / 拱门柱
+        const rr = 0.14 + rand() * 0.14;
+        const hh = 0.5 + rand() * 0.7;
+        parts.push(onSurface(part(new THREE.CylinderGeometry(rr, rr, hh, 12), col, [0, hh * 0.5, 0]), x, z, yaw));
+        parts.push(onSurface(part(new THREE.SphereGeometry(rr * 1.1, 10, 8), col2, [0, hh + rr * 0.4, 0]), x, z, yaw));
+      } else {
+        // 发光的八面体宝石
+        parts.push(onSurface(part(new THREE.OctahedronGeometry(0.22 + rand() * 0.12, 0), C.yellow, [0, 0.28, 0], [0, yaw, 0]), x, z, yaw));
+      }
+    }
+    this.scene.add(this.toon(mergeColored(parts), { thick: 0.88 }));
+
+    // 漂浮的几何积木与小宝石
+    for (let i = 0; i < 18; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = 9 + rand() * 6.4;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const col = cols[Math.floor(rand() * cols.length)];
+      const s = 0.18 + rand() * 0.22;
+      const kind = rand();
+      let mesh: THREE.Mesh;
+      if (kind < 0.4) mesh = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), new THREE.MeshBasicMaterial({ color: col, fog: false }));
+      else if (kind < 0.7) mesh = new THREE.Mesh(new THREE.OctahedronGeometry(s, 0), new THREE.MeshBasicMaterial({ color: C.yellow, fog: false }));
+      else mesh = new THREE.Mesh(new THREE.SphereGeometry(s * 0.8, 10, 8), new THREE.MeshBasicMaterial({ color: C.mint, fog: false }));
+      mesh.position.copy(worldAt(x, z, 1.2 + rand() * 2.2));
+      mesh.rotation.set(rand() * 3, rand() * 3, rand() * 3);
+      floats.add(mesh);
+    }
+    this.scene.add(floats);
+    // 彩色柔光
+    const glows = [C.pink, C.yellow, C.teal, C.blue, C.lavender];
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.8;
+      const r = 10 + rand() * 3.8;
+      const sp = this.glowSprite(glows[i], 2.8 + rand(), 0.24);
+      sp.position.copy(worldAt(Math.cos(a) * r, Math.sin(a) * r, 1.0));
+      this.scene.add(sp);
+    }
+  }
+
+  // ==================== 主题场景：利落（冷色建筑沙盘） ====================
+
+  /**
+   * 利落 3D 场景：
+   * Fluent 2 式冷峻建筑沙盘：石墨蓝暮色、纸白体块、钢构细框、蓝图网格与强调蓝。
+   */
+  private buildCampCrisp() {
+    const C = CR;
+    const rand = makeRng(7373);
+    const box = (w: number, h: number, d: number, color: number, pos: V3, rot: V3 = [0, 0, 0]) =>
+      part(new THREE.BoxGeometry(w, h, d), color, pos, rot);
+    const cyl = (rt: number, rb: number, h: number, seg: number, color: number, pos: V3, rot: V3 = [0, 0, 0]) =>
+      part(new THREE.CylinderGeometry(rt, rb, h, seg), color, pos, rot);
+    const sph = (r: number, color: number, pos: V3, scl: V3 | number = 1) =>
+      part(new THREE.SphereGeometry(r, 14, 10), color, pos, [0, 0, 0], scl);
+    const addGlass = (
+      target: THREE.Group,
+      geo: THREE.BufferGeometry,
+      color: number,
+      pos: V3,
+      opacity = 0.3,
+      rot: V3 = [0, 0, 0]
+    ) => {
+      const m = new THREE.Mesh(geo, this.glassPhong(color, opacity));
+      m.position.set(pos[0], pos[1], pos[2]);
+      m.rotation.set(rot[0], rot[1], rot[2]);
+      target.add(m);
+      return m;
+    };
+
+    // —— 1. 广场采光亭（原篝火位） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        cyl(0.96, 1.02, 0.12, 8, C.paper, [0, 0.06, 0], [0, Math.PI / 8, 0]),
+        cyl(0.84, 0.88, 0.06, 8, C.white, [0, 0.14, 0], [0, Math.PI / 8, 0]),
+        // 四根钢柱
+        box(0.08, 0.86, 0.08, C.steel, [-0.5, 0.6, -0.5]),
+        box(0.08, 0.86, 0.08, C.steel, [0.5, 0.6, -0.5]),
+        box(0.08, 0.86, 0.08, C.steel, [-0.5, 0.6, 0.5]),
+        box(0.08, 0.86, 0.08, C.steel, [0.5, 0.6, 0.5]),
+        // 屋顶双层板 + 檐口
+        box(1.34, 0.08, 1.34, C.white, [0, 1.42, 0]),
+        box(0.94, 0.09, 0.94, C.paper, [0, 1.53, 0]),
+        box(1.42, 0.04, 0.12, C.blue, [0, 1.36, 0.66]),
+        box(0.12, 0.04, 1.42, C.blue, [0.66, 1.36, 0]),
+        // 基座长凳
+        box(0.9, 0.1, 0.2, C.silver, [0, 0.22, -0.55]),
+        box(0.9, 0.1, 0.2, C.silver, [0, 0.22, 0.55]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.92 }));
+      // 玻璃灯室 + 暖白核心
+      addGlass(g, new THREE.BoxGeometry(0.9, 0.8, 0.9), C.glass, [0, 0.98, 0], 0.28);
+      const core = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), this.glowMat(C.warm, 0.96));
+      core.position.y = 0.95;
+      core.rotation.y = Math.PI / 4;
+      g.add(core);
+      this.heroCore = core;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.024, 4, 24), this.glowMat(C.blue, 0.9));
+      ring.position.y = 0.95;
+      ring.rotation.x = Math.PI / 2;
+      g.add(ring);
+      this.heroRing = ring;
+      // 灯芯光锥
+      const defs: Array<[number, number, number, number, number]> = [
+        [C.ice, 0.2, 0.56, 0.58, 0.7],
+        [C.warm, 0.14, 0.42, 0.64, 0.82],
+        [0xffffff, 0.08, 0.3, 0.7, 0.9],
+      ];
+      defs.forEach(([color, r, h, y, op], i) => {
+        const geo = new THREE.ConeGeometry(r, h, 4);
+        geo.translate(0, h * 0.5, 0);
+        const f = new THREE.Mesh(geo, this.glowMat(color, op));
+        f.position.y = y;
+        f.rotation.y = i * 0.7;
+        f.userData.baseH = h;
+        f.userData.baseY = y;
+        g.add(f);
+        this.flames.push(f);
+      });
+      const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), this.glowMat(C.blue, 0.95));
+      beacon.position.y = 1.66;
+      g.add(beacon);
+      g.add(this.glowSprite(C.warm, 2.8, 0.32));
+      const blueGlow = this.glowSprite(C.blue, 2.2, 0.22);
+      blueGlow.position.y = 0.4;
+      g.add(blueGlow);
+
+      const n = 22;
+      const pos = new Float32Array(n * 3);
+      const data: typeof this.emberData = [];
+      for (let i = 0; i < n; i++) {
+        const a = rand() * Math.PI * 2;
+        const rr = 0.2 + rand() * 0.52;
+        const e = { x: Math.cos(a) * rr, z: Math.sin(a) * rr, y: 0.3 + rand() * 1.3, v: 0.1 + rand() * 0.14, ph: rand() * 6 };
+        data.push(e);
+        pos[i * 3] = e.x;
+        pos[i * 3 + 1] = e.y;
+        pos[i * 3 + 2] = e.z;
+      }
+      const eg = new THREE.BufferGeometry();
+      eg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      this.embers = new THREE.Points(
+        eg,
+        new THREE.PointsMaterial({
+          color: C.sky,
+          size: 0.075,
+          map: makeStarTexture(),
+          transparent: true,
+          opacity: 0.88,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          fog: false,
+        })
+      );
+      g.add(this.embers);
+      this.emberData = data;
+
+      this.fireLight = new THREE.PointLight(0xffe8c4, this.look.fireBase, 14, 1.8);
+      this.fireLight.position.set(0, 1.05, 0);
+      g.add(this.fireLight);
+      this.finishSpot('fire', g);
+    }
+
+    // —— 2. 建筑师（原露营者） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [];
+      // 直筒裤 + 皮鞋
+      for (const sx of [-0.13, 0.13]) {
+        parts.push(box(0.16, 0.54, 0.18, C.slate, [sx, 0.32, 0]));
+        parts.push(box(0.18, 0.1, 0.28, C.navy, [sx, 0.05, 0.04]));
+      }
+      // 白衬衫 + 蓝马甲 + 工牌
+      parts.push(box(0.54, 0.52, 0.34, C.white, [0, 0.82, 0]));
+      parts.push(box(0.58, 0.4, 0.37, C.navy, [0, 0.78, 0]));
+      parts.push(box(0.16, 0.4, 0.035, C.white, [0, 0.84, 0.195]));
+      parts.push(box(0.07, 0.09, 0.04, C.blue, [0.14, 0.88, 0.2]));
+      parts.push(box(0.6, 0.06, 0.385, C.blue, [0, 0.61, 0]));
+      // 手臂：一侧夹图纸，一侧持平板
+      parts.push(box(0.16, 0.46, 0.2, C.white, [-0.36, 0.84, 0.02], [0.1, 0, 0.08]));
+      parts.push(box(0.16, 0.46, 0.2, C.white, [0.36, 0.84, 0.06], [0.55, 0, -0.08]));
+      parts.push(cyl(0.075, 0.075, 0.66, 10, C.ice, [-0.43, 0.86, -0.12], [0.1, 0, 0.16]));
+      parts.push(box(0.06, 0.07, 0.06, C.blue, [-0.43, 1.18, -0.13]));
+      parts.push(box(0.34, 0.24, 0.04, C.navy, [0.38, 0.68, 0.36], [-0.4, 0.15, 0]));
+      parts.push(box(0.28, 0.18, 0.045, C.sky, [0.38, 0.68, 0.375], [-0.4, 0.15, 0]));
+      g.add(this.toon(mergeColored(parts), { thick: 0.95 }));
+
+      const body = new THREE.Group();
+      body.add(g);
+      const head = new THREE.Group();
+      head.position.set(0, 1.24, 0);
+      const hp: Part[] = [
+        box(0.4, 0.36, 0.38, C.paper, [0, 0.12, 0]),
+        // 安全帽
+        box(0.48, 0.12, 0.46, C.white, [0, 0.32, 0]),
+        box(0.38, 0.14, 0.36, C.white, [0, 0.4, 0]),
+        box(0.08, 0.08, 0.48, C.blue, [0, 0.4, 0]),
+        box(0.42, 0.05, 0.06, C.navy, [0, 0.13, 0.2]),
+      ];
+      head.add(this.toon(mergeColored(hp), { thick: 0.9 }));
+      // 方框眼镜
+      for (const sx of [-0.09, 0.09]) {
+        const lens = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.03), this.glowMat(C.blue, 0.82));
+        lens.position.set(sx, 0.16, 0.21);
+        head.add(lens);
+      }
+      body.add(head);
+      this.camperBody = body;
+      this.camperHead = head;
+      g.add(body);
+      this.finishSpot('camper', g);
+    }
+
+    // —— 3. 建筑模型犬（原柴犬） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [];
+      parts.push(box(0.58, 0.22, 0.32, C.paper, [0, 0.4, 0]));
+      parts.push(box(0.6, 0.06, 0.34, C.blue, [0, 0.34, 0]));
+      for (const sx of [-0.2, 0.2]) {
+        for (const sz of [-0.12, 0.14]) {
+          parts.push(box(0.1, 0.28, 0.1, sz > 0 ? C.white : C.silver, [sx, 0.2, sz]));
+        }
+      }
+      parts.push(box(0.3, 0.26, 0.26, C.white, [0, 0.6, 0.24]));
+      parts.push(box(0.18, 0.12, 0.12, C.silver, [0, 0.54, 0.4]));
+      parts.push(box(0.07, 0.06, 0.04, C.navy, [0, 0.57, 0.47]));
+      for (const sx of [-0.11, 0.11]) {
+        parts.push(part(new THREE.ConeGeometry(0.075, 0.2, 4), C.paper, [sx, 0.8, 0.22], [0, Math.PI / 4, 0]));
+      }
+      parts.push(box(0.5, 0.07, 0.36, C.navy, [0, 0.5, 0.02]));
+      parts.push(box(0.12, 0.1, 0.05, C.blue, [0, 0.44, 0.36]));
+      g.add(this.toon(mergeColored(parts), { thick: 0.94 }));
+      for (const sx of [-0.075, 0.075]) {
+        const eye = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.045, 0.03), this.glowMat(C.blue));
+        eye.position.set(sx, 0.63, 0.375);
+        g.add(eye);
+      }
+      const tail = new THREE.Group();
+      tail.position.set(0, 0.46, -0.16);
+      const tp: Part[] = [
+        box(0.08, 0.3, 0.08, C.silver, [0, 0.14, -0.06], [-0.35, 0, 0]),
+        box(0.12, 0.1, 0.12, C.blue, [0, 0.32, -0.12]),
+      ];
+      tail.add(this.toon(mergeColored(tp), { thick: 0.84 }));
+      g.add(tail);
+      this.dogTail = tail;
+      g.add(this.glowSprite(C.blue, 1.5, 0.16));
+      this.finishSpot('dog', g);
+    }
+
+    // —— 4. 建筑模型猫（原三花猫） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [];
+      parts.push(box(0.32, 0.22, 0.44, C.navy, [0, 0.26, -0.04]));
+      parts.push(box(0.36, 0.08, 0.48, C.slate, [0, 0.18, -0.04]));
+      parts.push(box(0.28, 0.24, 0.26, C.paper, [0, 0.46, 0.2]));
+      parts.push(box(0.32, 0.07, 0.28, C.steel, [0, 0.6, 0.2]));
+      for (const sx of [-0.09, 0.09]) {
+        parts.push(part(new THREE.ConeGeometry(0.07, 0.18, 4), C.slate, [sx, 0.68, 0.18], [0, Math.PI / 4, 0]));
+        parts.push(box(0.1, 0.14, 0.12, C.paper, [sx * 1.2, 0.07, 0.1]));
+      }
+      parts.push(box(0.1, 0.06, 0.04, C.blue, [0, 0.42, 0.35]));
+      parts.push(box(0.3, 0.06, 0.1, C.blue, [0, 0.34, 0.14]));
+      g.add(this.toon(mergeColored(parts), { thick: 0.94 }));
+      for (const sx of [-0.07, 0.07]) {
+        const eye = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.04, 0.03), this.glowMat(C.sky));
+        eye.position.set(sx, 0.49, 0.34);
+        g.add(eye);
+      }
+      const tail = new THREE.Group();
+      tail.position.set(0, 0.28, -0.24);
+      const tp: Part[] = [
+        box(0.07, 0.32, 0.07, C.slate, [0, 0.16, -0.04], [0.2, 0, 0]),
+        box(0.09, 0.09, 0.09, C.blue, [0, 0.34, -0.08]),
+      ];
+      tail.add(this.toon(mergeColored(tp), { thick: 0.84 }));
+      g.add(tail);
+      this.catTail = tail;
+      g.add(this.glowSprite(C.sky, 1.4, 0.15));
+      this.finishSpot('cat', g);
+    }
+
+    // —— 5. 现代主义展亭（原帐篷） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        box(2.6, 0.18, 2.4, C.paper, [0, 0.09, 0]),
+        box(2.0, 0.9, 1.86, C.white, [0, 0.63, 0]),
+        // 上层退台体块
+        box(1.52, 0.42, 1.44, C.paper, [-0.16, 1.3, -0.04]),
+        // 两层悬挑平屋顶
+        box(2.36, 0.09, 2.16, C.white, [-0.08, 1.56, 0]),
+        box(1.0, 0.07, 1.86, C.navy, [0.7, 1.63, 0]),
+        // 侧墙蓝色强调板
+        box(0.07, 0.66, 1.3, C.blue, [1.02, 0.64, -0.12]),
+        box(0.07, 0.46, 0.8, C.navy, [-1.02, 0.64, 0.26]),
+        // 入口台阶
+        box(1.2, 0.12, 0.34, C.paper, [0, 0.08, 1.32]),
+        box(0.96, 0.12, 0.26, C.white, [0, 0.2, 1.28]),
+        box(0.76, 0.1, 0.2, C.silver, [0, 0.32, 1.25]),
+        // 前檐细柱
+        box(0.06, 1.3, 0.06, C.steel, [1.08, 0.78, 1.02]),
+        box(0.06, 1.3, 0.06, C.steel, [-1.0, 0.78, 1.02]),
+        // 屋顶设备
+        box(0.42, 0.18, 0.34, C.silver, [-0.55, 1.68, -0.3]),
+        cyl(0.025, 0.025, 0.5, 6, C.steel, [-0.55, 1.92, -0.3]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.94 }));
+      // 正立面玻璃幕墙 + 竖梃
+      addGlass(g, new THREE.BoxGeometry(1.46, 0.62, 0.05), C.glass, [0.12, 0.64, 0.94], 0.3);
+      const warm = new THREE.Mesh(new THREE.PlaneGeometry(1.32, 0.5), this.glowMat(C.warm, 0.86));
+      warm.position.set(0.12, 0.64, 0.975);
+      g.add(warm);
+      for (let i = 0; i < 4; i++) {
+        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.66, 0.07), new THREE.MeshBasicMaterial({ color: C.navy, fog: false }));
+        mullion.position.set(-0.52 + i * 0.42, 0.64, 0.985);
+        g.add(mullion);
+      }
+      // 上层条形窗
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.16, 0.04), this.glowMat(C.sky, 0.86));
+      strip.position.set(-0.16, 1.32, 0.685);
+      g.add(strip);
+      const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), this.glowMat(C.red, 0.95));
+      beacon.position.set(-0.55, 2.2, -0.3);
+      g.add(beacon);
+      const halo = this.glowSprite(C.sky, 3.0, 0.24);
+      halo.position.set(0, 0.9, 0.4);
+      g.add(halo);
+      this.finishSpot('tent', g);
+    }
+
+    // —— 6. 蓝色测量车（原面包车） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        // 底盘与车身
+        box(2.9, 0.2, 1.08, C.navy, [0, 0.48, 0]),
+        box(2.52, 0.52, 1.24, C.white, [-0.14, 0.8, 0]),
+        // 驾驶舱
+        box(1.3, 0.64, 1.2, C.white, [-0.42, 1.3, 0]),
+        box(1.36, 0.1, 1.26, C.navy, [-0.42, 1.65, 0]),
+        // 车头机盖
+        box(0.72, 0.32, 1.18, C.paper, [0.96, 1.0, 0]),
+        box(0.1, 0.3, 1.1, C.navy, [1.36, 0.68, 0]),
+        // 蓝色腰线
+        box(2.1, 0.12, 1.27, C.blue, [-0.1, 0.86, 0]),
+        box(0.12, 0.5, 1.26, C.blue, [-1.36, 0.92, 0]),
+        // 车顶行李架 + 测量箱
+        box(1.5, 0.06, 0.9, C.steel, [-0.42, 1.74, 0]),
+        box(0.5, 0.26, 0.72, C.paper, [-0.72, 1.9, 0]),
+        box(0.36, 0.24, 0.6, C.blue, [-0.18, 1.89, 0]),
+        box(0.08, 0.24, 0.66, C.navy, [-0.6, 1.9, 0]),
+        // 侧踏板
+        box(1.7, 0.06, 0.12, C.silver, [-0.1, 0.42, 0.67]),
+        // 后视镜
+        box(0.1, 0.1, 0.16, C.navy, [0.3, 1.34, 0.72]),
+        box(0.1, 0.1, 0.16, C.navy, [0.3, 1.34, -0.72]),
+      ];
+      for (const sx of [-0.88, 0.94]) {
+        for (const sz of [-0.64, 0.64]) {
+          parts.push(cyl(0.27, 0.27, 0.2, 16, C.navy, [sx, 0.3, sz], [Math.PI / 2, 0, 0]));
+          parts.push(cyl(0.13, 0.13, 0.22, 12, C.silver, [sx, 0.3, sz], [Math.PI / 2, 0, 0]));
+        }
+      }
+      g.add(this.toon(mergeColored(parts), { thick: 0.95 }));
+      // 车窗（冷蓝玻璃发光）
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.46, 1.06), this.glowMat(C.glass, 0.86));
+      windshield.position.set(0.24, 1.34, 0);
+      windshield.rotation.z = -0.18;
+      g.add(windshield);
+      for (const sz of [-0.615, 0.615]) {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.4, 0.04), this.glowMat(C.sky, 0.82));
+        win.position.set(-0.42, 1.36, sz);
+        g.add(win);
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.46, 0.06), new THREE.MeshBasicMaterial({ color: C.navy, fog: false }));
+        frame.position.set(-0.42, 1.36, sz * 1.01);
+        g.add(frame);
+      }
+      for (const sz of [-0.42, 0.42]) {
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.26), this.glowMat(C.ice, 0.95));
+        head.position.set(1.42, 0.95, sz);
+        g.add(head);
+      }
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.24), this.glowMat(C.red, 0.9));
+      tail.position.set(-1.42, 0.96, 0.4);
+      g.add(tail);
+      const tail2 = tail.clone();
+      tail2.position.z = -0.4;
+      g.add(tail2);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.04, 0.06), this.glowMat(C.blue, 0.9));
+      roof.position.set(-0.42, 1.78, 0.44);
+      g.add(roof);
+      g.add(this.glowSprite(C.blue, 2.5, 0.22));
+      this.finishSpot('van', g);
+    }
+
+    // —— 7. 蓝图展示屏（原幕布） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        box(2.6, 0.16, 0.84, C.navy, [0, 0.08, 0]),
+        box(2.3, 0.08, 0.7, C.paper, [0, 0.2, 0]),
+        // 钢构立柱与横梁
+        box(0.14, 2.0, 0.2, C.steel, [-1.12, 1.16, 0]),
+        box(0.14, 2.0, 0.2, C.steel, [1.12, 1.16, 0]),
+        box(2.42, 0.14, 0.22, C.white, [0, 2.2, 0]),
+        box(2.2, 0.08, 0.16, C.blue, [0, 2.1, 0.06]),
+        // 斜撑
+        box(0.07, 0.94, 0.09, C.silver, [-0.85, 1.44, -0.1], [0, 0, -0.5]),
+        box(0.07, 0.94, 0.09, C.silver, [0.85, 1.44, -0.1], [0, 0, 0.5]),
+        // 底部沙盘模型台
+        box(1.5, 0.3, 0.5, C.white, [0, 0.36, 0.34]),
+        box(0.36, 0.3, 0.26, C.paper, [-0.38, 0.68, 0.34]),
+        box(0.3, 0.44, 0.22, C.blue, [0.02, 0.74, 0.32]),
+        box(0.26, 0.22, 0.2, C.navy, [0.36, 0.62, 0.34]),
+        box(0.16, 0.66, 0.16, C.silver, [0.56, 0.58, 0.32]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.94 }));
+      const back = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.38, 0.1), new THREE.MeshBasicMaterial({ color: C.navy, fog: false }));
+      back.position.set(0, 1.46, 0.02);
+      g.add(back);
+      const tex = makeTerminalScreenTexture(512, 320, 'crisp');
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(2.06, 1.26), new THREE.MeshBasicMaterial({ map: tex, fog: false }));
+      screen.position.set(0, 1.46, 0.075);
+      g.add(screen);
+      // 屏幕标题灯条
+      const topLight = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.05, 0.04), this.glowMat(C.sky, 0.9));
+      topLight.position.set(0, 2.04, 0.115);
+      g.add(topLight);
+      g.add(this.glowSprite(C.blue, 3.0, 0.28));
+      this.finishSpot('screen', g);
+    }
+
+    // —— 8. 全站仪（原望远镜） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        box(0.78, 0.12, 0.78, C.navy, [0, 0.06, 0]),
+        box(0.54, 0.08, 0.54, C.paper, [0, 0.16, 0]),
+        // 三脚架
+        box(0.07, 1.02, 0.07, C.silver, [-0.26, 0.62, 0.16], [0.18, 0, 0.26]),
+        box(0.07, 1.02, 0.07, C.silver, [0.26, 0.62, 0.16], [0.18, 0, -0.26]),
+        box(0.07, 1.02, 0.07, C.silver, [0, 0.62, -0.28], [-0.28, 0, 0]),
+        box(0.3, 0.08, 0.3, C.navy, [0, 1.12, 0]),
+        // 仪器底座 + 机身
+        box(0.36, 0.14, 0.36, C.white, [0, 1.22, 0]),
+        box(0.42, 0.36, 0.42, C.paper, [0, 1.44, 0]),
+        box(0.46, 0.08, 0.46, C.blue, [0, 1.42, 0]),
+        box(0.16, 0.2, 0.16, C.navy, [-0.28, 1.48, 0]),
+        box(0.16, 0.2, 0.16, C.navy, [0.28, 1.48, 0]),
+        // 物镜筒
+        cyl(0.14, 0.16, 0.54, 16, C.white, [0, 1.52, 0.34], [Math.PI / 2, 0, 0]),
+        cyl(0.18, 0.18, 0.07, 16, C.navy, [0, 1.52, 0.62], [Math.PI / 2, 0, 0]),
+        cyl(0.17, 0.17, 0.07, 16, C.blue, [0, 1.52, 0.26], [Math.PI / 2, 0, 0]),
+        // 提手与天线
+        box(0.2, 0.05, 0.3, C.navy, [0, 1.7, -0.02]),
+        cyl(0.018, 0.018, 0.34, 6, C.steel, [0.18, 1.82, -0.1]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.92 }));
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.13, 18), this.glowMat(C.sky, 0.95));
+      lens.position.set(0, 1.52, 0.665);
+      g.add(lens);
+      const display = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.14), this.glowMat(C.sky, 0.9));
+      display.position.set(0, 1.43, -0.215);
+      display.rotation.y = Math.PI;
+      g.add(display);
+      const pr = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), this.glowMat(C.blue, 0.9));
+      pr.position.set(-0.28, 1.62, 0);
+      g.add(pr);
+      g.add(this.glowSprite(C.blue, 2.0, 0.26));
+      this.finishSpot('telescope', g);
+    }
+
+    // —— 9. CAD 工作站（原掌机） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        box(1.36, 0.1, 0.8, C.white, [0, 0.74, 0]),
+        box(1.4, 0.05, 0.84, C.steel, [0, 0.68, 0]),
+        // 桌腿
+        box(0.08, 0.68, 0.08, C.slate, [-0.58, 0.34, -0.32]),
+        box(0.08, 0.68, 0.08, C.slate, [0.58, 0.34, -0.32]),
+        box(0.08, 0.68, 0.08, C.slate, [-0.58, 0.34, 0.32]),
+        box(0.08, 0.68, 0.08, C.slate, [0.58, 0.34, 0.32]),
+        // 主机与抽屉柜
+        box(0.42, 0.5, 0.44, C.navy, [0.46, 0.32, -0.12]),
+        box(0.38, 0.06, 0.46, C.blue, [0.46, 0.56, -0.12]),
+        box(0.06, 0.06, 0.02, C.sky, [0.46, 0.38, 0.115]),
+        // 键盘手托 + 键盘
+        box(0.84, 0.05, 0.4, C.paper, [0, 0.815, 0.2]),
+        box(0.76, 0.035, 0.3, C.navy, [0, 0.85, 0.2]),
+        // 主显示器支架
+        box(0.16, 0.14, 0.16, C.steel, [0, 0.86, -0.2]),
+        box(0.06, 0.34, 0.06, C.steel, [0, 1.02, -0.2]),
+        // 副显示器支架
+        box(0.1, 0.1, 0.1, C.steel, [-0.46, 0.86, -0.12]),
+        box(0.05, 0.26, 0.05, C.steel, [-0.46, 1.0, -0.12]),
+        // 台灯
+        cyl(0.06, 0.08, 0.03, 10, C.navy, [0.55, 0.8, -0.28]),
+        cyl(0.02, 0.02, 0.5, 6, C.steel, [0.55, 1.06, -0.28]),
+        box(0.26, 0.04, 0.08, C.white, [0.44, 1.3, -0.26], [0, 0, -0.12]),
+        // 图纸卷
+        cyl(0.07, 0.07, 0.74, 10, C.ice, [-0.26, 0.86, 0.22], [0, 0, Math.PI / 2]),
+        cyl(0.07, 0.07, 0.74, 10, C.blue, [-0.26, 0.94, 0.12], [0, 0, Math.PI / 2]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.94 }));
+      // 主显示器（倾斜）
+      const mon = new THREE.Group();
+      mon.position.set(0.08, 1.18, -0.14);
+      mon.rotation.x = -0.14;
+      const mp: Part[] = [
+        box(0.94, 0.58, 0.08, C.navy, [0, 0, 0]),
+        box(0.98, 0.05, 0.1, C.blue, [0, -0.32, 0.02]),
+      ];
+      mon.add(this.toon(mergeColored(mp), { thick: 0.86 }));
+      const tex = makeTerminalScreenTexture(512, 320, 'crisp');
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.48), new THREE.MeshBasicMaterial({ map: tex, fog: false }));
+      scr.position.set(0, 0.01, 0.046);
+      mon.add(scr);
+      g.add(mon);
+      // 副屏（竖屏代码/数据）
+      const aux = new THREE.Group();
+      aux.position.set(-0.48, 1.16, -0.06);
+      aux.rotation.y = 0.26;
+      aux.rotation.x = -0.1;
+      const ap: Part[] = [box(0.4, 0.58, 0.07, C.navy, [0, 0, 0])];
+      aux.add(this.toon(mergeColored(ap), { thick: 0.84 }));
+      const scr2 = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.48), this.glowMat(C.navy, 0.96));
+      scr2.position.set(0, 0, 0.041);
+      aux.add(scr2);
+      for (let i = 0; i < 4; i++) {
+        const line = new THREE.Mesh(new THREE.BoxGeometry(0.12 + (i % 2) * 0.08, 0.025, 0.01), this.glowMat(i === 0 ? C.blue : C.sky, 0.9));
+        line.position.set(-0.05 + (i % 2) * 0.03, 0.16 - i * 0.08, 0.05);
+        aux.add(line);
+      }
+      g.add(aux);
+      // 台灯灯头
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.025, 0.06), this.glowMat(C.warm, 0.92));
+      lamp.position.set(0.44, 1.27, -0.24);
+      lamp.rotation.z = -0.12;
+      g.add(lamp);
+      g.add(this.glowSprite(C.blue, 2.2, 0.26));
+      this.finishSpot('console', g);
+    }
+
+    // —— 10. 建筑模型材料箱（原补给箱） ——
+    {
+      const g = new THREE.Group();
+      const parts: Part[] = [
+        box(1.4, 0.12, 1.06, C.navy, [0, 0.06, 0]),
+        box(1.26, 0.08, 0.94, C.paper, [0, 0.16, 0]),
+        // 材料箱
+        box(1.1, 0.46, 0.8, C.white, [0, 0.43, 0]),
+        box(1.14, 0.07, 0.84, C.blue, [0, 0.53, 0], [0, Math.PI / 2, 0]),
+        box(0.9, 0.05, 0.06, C.navy, [0, 0.4, 0.41]),
+        box(0.08, 0.44, 0.06, C.navy, [0, 0.42, 0.41]),
+        // 白色体块模型
+        box(0.46, 0.34, 0.4, C.white, [-0.26, 0.82, 0.02]),
+        box(0.34, 0.22, 0.3, C.paper, [-0.28, 1.1, -0.02]),
+        box(0.2, 0.14, 0.2, C.navy, [-0.3, 1.28, -0.04]),
+        box(0.3, 0.46, 0.28, C.blue, [0.24, 0.88, 0.04]),
+        box(0.2, 0.24, 0.2, C.silver, [0.46, 0.72, 0.1]),
+        // 斜放三角棱柱
+        part(new THREE.ConeGeometry(0.22, 0.46, 3), C.ice, [0.06, 0.84, 0.26], [0.2, 0.5, 0.5]),
+        // 图纸卷
+        cyl(0.075, 0.075, 0.86, 12, C.ice, [-0.72, 0.32, 0.3], [0.1, 0, 0.32]),
+        cyl(0.065, 0.065, 0.78, 12, C.blue, [-0.62, 0.3, 0.42], [0.1, 0, 0.25]),
+        // 钢尺
+        box(0.9, 0.03, 0.1, C.silver, [0.3, 0.66, 0.38], [0, 0.2, 0]),
+        // 丁字尺
+        box(0.08, 0.04, 0.8, C.steel, [-0.84, 0.62, 0], [0.3, 0, 0.35]),
+        box(0.38, 0.04, 0.08, C.steel, [-0.92, 0.74, 0.36], [0.3, 0, 0.35]),
+      ];
+      g.add(this.toon(mergeColored(parts), { thick: 0.93 }));
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), this.glowMat(C.sky, 0.95));
+      lamp.position.set(0.46, 1.05, 0.1);
+      g.add(lamp);
+      g.add(this.glowSprite(C.blue, 2.3, 0.26));
+      this.finishSpot('crate', g);
+    }
+  }
+
+  /** 利落装饰：模型树、蓝图条、钢构灯柱、材料方块与等高线环。 */
+  private buildDecorCrisp() {
+    const C = CR;
+    const rand = makeRng(4747);
+    const parts: Part[] = [];
+    const lights = new THREE.Group();
+    const surf = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const n = new THREE.Vector3();
+    const pos = new THREE.Vector3();
+    const one = new THREE.Vector3(1, 1, 1);
+    const onSurface = (p: Part, x: number, z: number, yaw: number) => {
+      const y = this.groundY(x, z);
+      n.set(x, y, z).normalize();
+      pos.set(x, y, z);
+      q.setFromUnitVectors(UP, n).multiply(new THREE.Quaternion().setFromAxisAngle(UP, yaw));
+      surf.compose(pos, q, one);
+      p.matrix.premultiply(surf);
+      return p;
+    };
+    const worldAt = (x: number, z: number, up: number) => {
+      const y = this.groundY(x, z);
+      return new THREE.Vector3(x, y, z).addScaledVector(new THREE.Vector3(x, y, z).normalize(), up);
+    };
+
+    // 营地外圈钢构灯柱（8 根）
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.35;
+      const r = 8.6;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      parts.push(onSurface(part(new THREE.BoxGeometry(0.07, 1.5, 0.07), C.steel, [0, 0.75, 0]), x, z, a));
+      parts.push(onSurface(part(new THREE.BoxGeometry(0.26, 0.06, 0.26), C.navy, [0, 1.53, 0]), x, z, a));
+      parts.push(onSurface(part(new THREE.BoxGeometry(0.16, 0.05, 0.16), C.blue, [0, 1.47, 0]), x, z, a));
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.14), this.glowMat(C.sky, 0.92));
+      lamp.position.copy(worldAt(x, z, 1.45));
+      lights.add(lamp);
+      const sp = this.glowSprite(C.blue, 1.8, 0.24);
+      sp.position.copy(worldAt(x, z, 1.46));
+      lights.add(sp);
+    }
+
+    // 营地外圈蓝图基准线（白色细条 + 蓝色节点）
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const r = 7.2;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      parts.push(onSurface(part(new THREE.BoxGeometry(1.8, 0.03, 0.08), C.silver, [0, 0.03, 0], [0, a + Math.PI / 2, 0]), x, z, a));
+    }
+
+    for (let i = 0; i < 58; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = 8.4 + rand() * 7.4;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const yaw = rand() * Math.PI * 2;
+      const kind = rand();
+      if (kind < 0.3) {
+        // 模型树：细杆 + 圆锥/球体（钢灰 / 冷蓝 / 白）
+        const h = 0.5 + rand() * 0.7;
+        const col = rand() < 0.4 ? C.slate : rand() < 0.7 ? C.steel : C.sky;
+        parts.push(onSurface(part(new THREE.CylinderGeometry(0.035, 0.05, h * 0.55, 6), C.steel, [0, h * 0.28, 0]), x, z, yaw));
+        if (rand() < 0.55) {
+          parts.push(onSurface(part(new THREE.ConeGeometry(0.24 + rand() * 0.12, h, 6), col, [0, h * 0.55 + h * 0.5, 0]), x, z, yaw));
+        } else {
+          parts.push(onSurface(part(new THREE.BoxGeometry(0.38, 0.38, 0.38), col, [0, h * 0.55 + 0.26, 0], [0, yaw, 0]), x, z, yaw));
+          parts.push(onSurface(part(new THREE.BoxGeometry(0.24, 0.24, 0.24), C.paper, [0.04, h * 0.55 + 0.56, 0], [0, yaw + 0.5, 0]), x, z, yaw));
+        }
+      } else if (kind < 0.52) {
+        // 材料方块堆
+        const s = 0.3 + rand() * 0.26;
+        const col = rand() < 0.4 ? C.white : rand() < 0.75 ? C.paper : C.blue;
+        parts.push(onSurface(part(new THREE.BoxGeometry(s, s * 0.7, s), col, [0, s * 0.35, 0], [0, yaw, 0]), x, z, yaw));
+        parts.push(onSurface(part(new THREE.BoxGeometry(s * 0.7, s * 0.5, s * 0.7), C.navy, [0.06, s * 0.95, 0], [0, yaw + 0.4, 0]), x, z, yaw));
+      } else if (kind < 0.72) {
+        // 玻璃/蓝图小板
+        const w = 0.5 + rand() * 0.5;
+        parts.push(onSurface(part(new THREE.BoxGeometry(w, 0.035, 0.34), rand() < 0.5 ? C.sky : C.paper, [0, 0.035, 0], [0, yaw, 0]), x, z, yaw));
+        parts.push(onSurface(part(new THREE.BoxGeometry(w * 0.8, 0.04, 0.05), C.blue, [0, 0.05, 0.1], [0, yaw, 0]), x, z, yaw));
+      } else if (kind < 0.88) {
+        // 等高线环（白色/蓝色细环）
+        const rr = 0.5 + rand() * 0.6;
+        parts.push(onSurface(part(new THREE.TorusGeometry(rr, 0.022, 4, 24), rand() < 0.5 ? C.silver : C.blue, [0, 0.04, 0], [Math.PI / 2, 0, 0]), x, z, yaw));
+      } else {
+        // 小型白色构筑物
+        parts.push(onSurface(part(new THREE.BoxGeometry(0.5, 0.34, 0.38), C.paper, [0, 0.17, 0], [0, yaw, 0]), x, z, yaw));
+        parts.push(onSurface(part(new THREE.BoxGeometry(0.56, 0.05, 0.44), C.white, [0, 0.36, 0], [0, yaw, 0]), x, z, yaw));
+        parts.push(onSurface(part(new THREE.BoxGeometry(0.26, 0.03, 0.04), C.blue, [0, 0.4, 0.1], [0, yaw, 0]), x, z, yaw));
+      }
+    }
+    this.scene.add(this.toon(mergeColored(parts), { thick: 0.84 }));
+
+    // 少量冷白/蓝柔光
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 1.3;
+      const r = 10 + rand() * 3;
+      const sp = this.glowSprite(i % 2 ? C.blue : C.sky, 2.6 + rand(), 0.22);
+      sp.position.copy(worldAt(Math.cos(a) * r, Math.sin(a) * r, 0.8));
+      this.scene.add(sp);
+    }
+    this.scene.add(lights);
+  }
+
   private buildDecor() {
     if (this.style === 'rhine') {
       this.buildDecorRhine();
@@ -2927,6 +4884,18 @@ export class CampScene {
     }
     if (this.style === 'cozy') {
       this.buildDecorCozy();
+      return;
+    }
+    if (this.style === 'aqua') {
+      this.buildDecorAqua();
+      return;
+    }
+    if (this.style === 'lumen') {
+      this.buildDecorLumen();
+      return;
+    }
+    if (this.style === 'crisp') {
+      this.buildDecorCrisp();
       return;
     }
     const rand = makeRng(4242);
