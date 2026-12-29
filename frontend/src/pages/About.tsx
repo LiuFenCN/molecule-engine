@@ -124,6 +124,18 @@ export default function About() {
             label="微信公众号"
             hint="扫码关注公众号"
           />
+
+          <div className="app-blog-about-license" style={{ marginTop: 16, fontSize: 12, lineHeight: 1.7 }}>
+            <p className="cathi-caption">开源与授权 / LICENSE</p>
+            <p className="cathi-caption">
+              作者：<a href="https://github.com/LiuFenCN" target="_blank" rel="noopener noreferrer">LiuFenCN（六六）</a>
+              <br />仓库：<a href="https://github.com/LiuFenCN/molecule-engine" target="_blank" rel="noopener noreferrer">github.com/LiuFenCN/molecule-engine</a>
+              <br />联系：<a href="mailto:792818521@qq.com">792818521@qq.com</a>
+            </p>
+            <p className="cathi-caption">
+              LiuFenCN NonCommercial Attribution License 1.0（非商业免费；商业使用需取得书面授权）
+            </p>
+          </div>
         </aside>
       </div>
     </div>

@@ -78,6 +78,21 @@ export function Footer() {
             {site.author && (
               <p className="mt-1 text-xs text-muted-foreground">作者：{site.author}</p>
             )}
+            <p className="mt-1 text-xs text-muted-foreground">
+              引擎作者：LiuFenCN（六六） ·{' '}
+              <a
+                href="https://github.com/LiuFenCN/molecule-engine"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-foreground underline underline-offset-2"
+              >
+                github.com/LiuFenCN/molecule-engine
+              </a>{' '}
+              · <a href="mailto:792818521@qq.com" className="hover:text-foreground underline underline-offset-2">792818521@qq.com</a>
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              LiuFenCN NonCommercial Attribution License 1.0
+            </p>
             <a
               href="/rss.xml"
               target="_blank"

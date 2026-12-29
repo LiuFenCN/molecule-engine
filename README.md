@@ -185,11 +185,15 @@ molecule-engine -c config.toml forum import-flarum-history --site forum --json-f
 - **今日热榜**：内容来自第三方今日头条热榜接口，本站仅做短时缓存代理与链接跳转，不代表本站立场；网络不可用或接口变更时卡片会隐藏或显示旧缓存，不影响论坛其他功能；部署环境如不希望访问外网可忽略该组件缓存或后续增加关闭开关。
 - **评价封面**：`templates/forum/site/assets/review-covers/` 下的示例封面来自原站静态资源，仅作为模板演示，版权归各自权利人所有；部署公开站点时请替换为自有素材或删除。
 
-## 开源协议
+## 授权协议
 
-本项目采用 **GNU Affero General Public License v3.0（AGPL-3.0-only）**，全文见 [`LICENSE`](LICENSE)，版权声明见 [`NOTICE`](NOTICE)。
+本项目采用 **LiuFenCN NonCommercial Attribution License 1.0**（基于 PolyForm Noncommercial 1.0.0 + Additional Attribution Terms）：非商业用途免费，但必须保留署名并在产品界面 / 关于页展示仓库、作者与联系方式；商业用途需事先取得作者书面授权。完整条款见 [`LICENSE`](LICENSE)，版权声明见 [`NOTICE`](NOTICE)，商业授权说明见 [`COMMERCIAL.md`](COMMERCIAL.md)，许可证变更说明见 [`LICENSE-CHANGE.md`](LICENSE-CHANGE.md)。
 
-注意许可证第 13 条（网络条款）：即使只是通过网络向用户提供本程序的交互服务，也必须向这些用户提供对应的完整源码。
+- 仓库：<https://github.com/LiuFenCN/molecule-engine>
+- 作者：LiuFenCN（六六）
+- 联系方式：792818521@qq.com
+
+2026-12-30 之前已发布的版本仍按原 GNU AGPL-3.0 授权，已授予的权利不可撤销。
 
 ## 第三方资源说明
 
