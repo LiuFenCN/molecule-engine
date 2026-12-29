@@ -110,6 +110,110 @@
     safeStorageSet('forum_theme', next);
     applyTheme(next);
   }
+
+  /* ---------------- 节日氛围装饰（自研，可用 ?festival=key 预览 / off 关闭） ---------------- */
+  const FESTIVALS = {
+    spring:    { name: '春节',   emoji: '🧧', accent: '#d8392c', particles: ['🧧', '✨', '🌸'] },
+    lantern:   { name: '元宵节', emoji: '🏮', accent: '#e8453c', particles: ['🏮', '✨', '🏮'] },
+    dragon:    { name: '端午节', emoji: '🐉', accent: '#1f9e6e', particles: ['🐉', '🌿', '✨'] },
+    qixi:      { name: '七夕',   emoji: '🌹', accent: '#d44a8e', particles: ['🌹', '💫', '✨'] },
+    midautumn: { name: '中秋节', emoji: '🌕', accent: '#e8b84b', particles: ['🍂', '✨', '🌙'], moon: true },
+    chongyang: { name: '重阳节', emoji: '🌼', accent: '#c98a2b', particles: ['🌼', '🍂', '✨'] },
+    newyear:   { name: '元旦',   emoji: '🎉', accent: '#276bb0', particles: ['❄', '✨', '🎉'] },
+    valentine: { name: '情人节', emoji: '💕', accent: '#e35d8a', particles: ['💕', '✨', '💕'] },
+    labor:     { name: '劳动节', emoji: '🔧', accent: '#2f7d3a', particles: ['🔧', '🌿', '✨'] },
+    national:  { name: '国庆节', emoji: '🎆', accent: '#de2910', particles: ['🎆', '✨', '🌟'] },
+    halloween: { name: '万圣节', emoji: '🎃', accent: '#ff7518', particles: ['🎃', '🦇', '✨'] },
+    christmas: { name: '圣诞节', emoji: '🎄', accent: '#0a7d3c', particles: ['❄', '✨', '🎄'] }
+  };
+  const FESTIVAL_LUNAR_DATES = {
+    '2024-2-10': 'spring', '2024-2-24': 'lantern', '2024-6-10': 'dragon', '2024-8-10': 'qixi', '2024-9-17': 'midautumn', '2024-10-11': 'chongyang',
+    '2025-1-29': 'spring', '2025-2-12': 'lantern', '2025-5-31': 'dragon', '2025-8-29': 'qixi', '2025-10-6': 'midautumn', '2025-10-29': 'chongyang',
+    '2026-2-17': 'spring', '2026-3-3': 'lantern', '2026-6-19': 'dragon', '2026-8-19': 'qixi', '2026-9-25': 'midautumn', '2026-10-18': 'chongyang',
+    '2027-2-6': 'spring', '2027-2-20': 'lantern', '2027-6-9': 'dragon', '2027-8-8': 'qixi', '2027-9-15': 'midautumn', '2027-10-8': 'chongyang',
+    '2028-1-26': 'spring', '2028-2-9': 'lantern', '2028-5-28': 'dragon', '2028-8-26': 'qixi', '2028-10-3': 'midautumn', '2028-10-26': 'chongyang',
+    '2029-2-13': 'spring', '2029-2-27': 'lantern', '2029-6-16': 'dragon', '2029-8-16': 'qixi', '2029-9-22': 'midautumn', '2029-10-16': 'chongyang',
+    '2030-2-3': 'spring', '2030-2-17': 'lantern', '2030-6-5': 'dragon', '2030-8-5': 'qixi', '2030-9-12': 'midautumn', '2030-10-5': 'chongyang',
+    '2031-1-23': 'spring', '2031-2-6': 'lantern', '2031-6-24': 'dragon', '2031-8-24': 'qixi', '2031-10-1': 'midautumn', '2031-10-24': 'chongyang',
+    '2032-2-11': 'spring', '2032-2-25': 'lantern', '2032-6-12': 'dragon', '2032-8-12': 'qixi', '2032-9-19': 'midautumn', '2032-10-12': 'chongyang',
+    '2033-1-31': 'spring', '2033-2-14': 'lantern', '2033-6-1': 'dragon', '2033-8-1': 'qixi', '2033-9-8': 'midautumn', '2033-10-1': 'chongyang',
+    '2034-2-19': 'spring', '2034-3-5': 'lantern', '2034-6-20': 'dragon', '2034-8-20': 'qixi', '2034-9-27': 'midautumn', '2034-10-20': 'chongyang',
+    '2035-2-8': 'spring', '2035-2-22': 'lantern', '2035-6-10': 'dragon', '2035-8-10': 'qixi', '2035-9-16': 'midautumn', '2035-10-9': 'chongyang'
+  };
+  const FESTIVAL_GREGORIAN = {
+    newyear: [1, 1],
+    valentine: [2, 14],
+    labor: [5, 1],
+    national: [10, 1],
+    halloween: [10, 31],
+    christmas: [12, 25]
+  };
+  function detectFestival(date) {
+    const key = date.getFullYear() + '-' + (date.getMonth() + 1) + '-' + date.getDate();
+    if (FESTIVAL_LUNAR_DATES[key]) return FESTIVAL_LUNAR_DATES[key];
+    const month = date.getMonth() + 1;
+    const day = date.getDate();
+    let hit = null;
+    Object.keys(FESTIVAL_GREGORIAN).forEach(function (id) {
+      if (hit) return;
+      const md = FESTIVAL_GREGORIAN[id];
+      if (md[0] === month && md[1] === day) hit = id;
+    });
+    return hit;
+  }
+  function initFestivalDecor() {
+    try {
+      const forced = new URLSearchParams(location.search).get('festival');
+      if (forced === 'off') return;
+      const id = (forced && FESTIVALS[forced]) ? forced : detectFestival(new Date());
+      if (!id) return;
+      if (document.querySelector('.festival-decor')) return;
+      const f = FESTIVALS[id];
+      const hex = f.accent.replace('#', '');
+      const rgb = parseInt(hex.substr(0, 2), 16) + ',' + parseInt(hex.substr(2, 2), 16) + ',' + parseInt(hex.substr(4, 2), 16);
+      const layer = document.createElement('div');
+      layer.className = 'festival-decor';
+      layer.setAttribute('aria-hidden', 'true');
+      layer.style.setProperty('--fest-accent', f.accent);
+      layer.style.setProperty('--fest-glow', 'rgba(' + rgb + ', 0.16)');
+      layer.style.setProperty('--fest-glow-soft', 'rgba(' + rgb + ', 0.07)');
+      document.documentElement.setAttribute('data-festival', id);
+
+      const wash = document.createElement('div');
+      wash.className = 'festival-wash';
+      layer.appendChild(wash);
+
+      if (f.moon) {
+        const moon = document.createElement('div');
+        moon.className = 'festival-moon';
+        layer.appendChild(moon);
+      }
+
+      const particles = document.createElement('div');
+      particles.className = 'festival-particles';
+      for (let i = 0; i < 16; i++) {
+        const p = document.createElement('span');
+        p.className = 'festival-particle';
+        p.textContent = f.particles[i % f.particles.length];
+        p.style.setProperty('--x', ((i * 37 + 11) % 100) + '%');
+        p.style.setProperty('--delay', ((i * 0.73) % 1 * 12).toFixed(2) + 's');
+        p.style.setProperty('--dur', (10 + (i % 5) * 2.2).toFixed(1) + 's');
+        p.style.setProperty('--size', (14 + (i % 4) * 5) + 'px');
+        p.style.setProperty('--drift', ((i % 2 ? 1 : -1) * (20 + (i * 7) % 50)) + 'px');
+        particles.appendChild(p);
+      }
+      layer.appendChild(particles);
+
+      const badge = document.createElement('div');
+      badge.className = 'festival-badge';
+      const dot = document.createElement('span');
+      dot.className = 'festival-badge-dot';
+      badge.appendChild(dot);
+      badge.appendChild(document.createTextNode(f.emoji + ' ' + f.name));
+      layer.appendChild(badge);
+      document.body.appendChild(layer);
+    } catch (e) { /* 装饰失败不影响论坛功能 */ }
+  }
   try {
     const savedCart = JSON.parse(safeStorageGet('forum_shop_cart') || '{}');
     if (savedCart && typeof savedCart === 'object') state.shopCart = savedCart;
@@ -6432,6 +6536,7 @@ function renderPlainText(container, text) {
       fetchChat(true);
     }, 5000);
   }
+  initFestivalDecor();
   initTheme();
   applySite();
   const initialMePromise = loadMe();
