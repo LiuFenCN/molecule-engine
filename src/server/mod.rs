@@ -98,6 +98,7 @@ mod forum_api;
 mod auth_api;
 mod interactions;
 mod admin;
+mod nav_admin;
 mod setup;
 mod restart;
 use spa::*;
@@ -110,6 +111,7 @@ use auth_api::*;
 use forum_api::*;
 use interactions::*;
 use admin::*;
+use nav_admin::*;
 use setup::*;
 use restart::*;
 
@@ -450,6 +452,14 @@ impl Server {
             .route("/forum/rating/delete/", post(handle_admin_forum_rating_delete))
             .route("/forum/settings/save/", post(handle_admin_forum_settings_save))
             .route("/forum/site-settings/save/", post(handle_admin_forum_site_settings_save))
+            .route("/nav/overview/", get(handle_admin_nav_overview))
+            .route("/nav/site/save/", post(handle_admin_nav_site_save))
+            .route("/nav/page/save/", post(handle_admin_nav_page_save))
+            .route("/nav/page/delete/", post(handle_admin_nav_page_delete))
+            .route("/nav/folder/save/", post(handle_admin_nav_folder_save))
+            .route("/nav/folder/delete/", post(handle_admin_nav_folder_delete))
+            .route("/nav/link/save/", post(handle_admin_nav_link_save))
+            .route("/nav/link/delete/", post(handle_admin_nav_link_delete))
             .route("/seo/push/", post(handle_seo_push))
             .route("/scheduler/trigger/", post(handle_scheduler_trigger))
             .layer(middleware::from_fn(require_admin_role));

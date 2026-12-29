@@ -463,6 +463,7 @@ const NAV_DEFS: Record<string, { label: string; path: string }> = {
   settings: { label: '站点基础设置', path: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z' },
   changelog: { label: '更新日志', path: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z' },
   'nav-overview': { label: '模板概览', path: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M16.24 7.76l-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z' },
+  'nav-manage': { label: '导航内容管理', path: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71 M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71 M8 16h8 M16 8h.01' },
 };
 
 type AdminNavGroup = { title: string; items: string[] };
@@ -487,7 +488,7 @@ const ADMIN_NAV: Record<string, AdminNavGroup[]> = {
     { title: '系统', items: ['backup', 'settings', 'changelog'] },
   ],
   nav: [
-    { title: '导航站', items: ['nav-overview'] },
+    { title: '导航站', items: ['nav-overview', 'nav-manage'] },
     { title: '系统', items: ['backup', 'settings', 'changelog'] },
   ],
 };
@@ -529,7 +530,7 @@ function NavTemplateOverviewPage({ site }: { site?: { id: string; domain: string
           <div>
             <h2 className="text-lg font-semibold" style={{ color: T.text }}>这个后台只管理导航站相关配置</h2>
             <p className="text-sm mt-2 leading-relaxed" style={{ color: T.textSecondary }}>
-              后台菜单已按模板收窄：左侧只保留导航站概览和系统级配置，避免混入博客文章、评论、收藏、论坛商品等无关入口。
+              说明：后台菜单已按模板收窄，左侧只保留导航站相关入口，避免混入博客文章、评论、收藏、论坛商品等无关入口。
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -543,13 +544,18 @@ function NavTemplateOverviewPage({ site }: { site?: { id: string; domain: string
             </div>
           </div>
           <div className="flex flex-wrap gap-2 pt-1">
-            <button className="admin-solid-btn" onClick={() => (window as any).__adminNav?.('settings')}>前往站点基础设置</button>
+            <button className="admin-solid-btn" onClick={() => (window as any).__adminNav?.('nav-manage')}>管理导航内容</button>
+            <button className="admin-outline-btn" onClick={() => (window as any).__adminNav?.('settings')}>站点基础设置</button>
             <button className="admin-outline-btn" onClick={() => (window as any).__adminNav?.('backup')}>备份与迁移</button>
           </div>
         </DCard>
         <DCard className="p-5 space-y-4">
           <div className="admin-kicker">管理范围</div>
           <div className="space-y-3 text-sm" style={{ color: T.textSecondary }}>
+            <div className="flex items-start gap-2.5">
+              <span className="admin-dot" />
+              <p><strong style={{ color: T.text }}>导航内容管理</strong>：编辑顶部页面、文件夹分组、书签链接与站点标题描述，保存前自动备份。</p>
+            </div>
             <div className="flex items-start gap-2.5">
               <span className="admin-dot" />
               <p><strong style={{ color: T.text }}>站点基础设置</strong>：站点标题、描述、域名、模板预设等基础信息。</p>
@@ -560,11 +566,699 @@ function NavTemplateOverviewPage({ site }: { site?: { id: string; domain: string
             </div>
             <div className="flex items-start gap-2.5">
               <span className="admin-dot" />
-              <p><strong style={{ color: T.text }}>导航数据</strong>：当前导航模板从站点静态数据读取分组与链接，不走文章/论坛数据库。</p>
+              <p><strong style={{ color: T.text }}>组件与工具栏</strong>：日历等挂件和底部工具栏数据保持原样，后台只统计组件数量。</p>
             </div>
           </div>
         </DCard>
       </div>
+    </div>
+  );
+}
+
+// ===== 导航内容管理 =====
+type NavPageItem = { id: string; name: string; src: string; sort: number };
+type NavFolderItem = { id: string; name: string; src: string; sort: number; pageGroup: string; pid: string };
+type NavLinkItem = { id: string; name: string; url: string; desc: string; src: string; sort: number; pageGroup: string; pid: string };
+type NavAdminData = {
+  site: { title: string; description: string };
+  pages: NavPageItem[];
+  folders: NavFolderItem[];
+  links: NavLinkItem[];
+  stats: { pages: number; folders: number; links: number; components: number };
+  modified_at?: string;
+};
+type NavModal =
+  | { kind: 'link'; id: string; name: string; url: string; desc: string; src: string; pageGroup: string; pid: string; sort: string }
+  | { kind: 'page'; id: string; name: string; src: string; sort: string }
+  | { kind: 'folder'; id: string; name: string; pageGroup: string; pid: string; src: string; sort: string };
+
+async function navAdminReq(path: string, body?: any) {
+  const res = await api(path, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) });
+  if (!res?.success) throw new Error(res?.error || '操作失败');
+  return res.data;
+}
+
+function NavManagePage() {
+  const [data, setData] = useState<NavAdminData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<'links' | 'pages' | 'site'>('links');
+
+  const [pageFilter, setPageFilter] = useState('');
+  const [folderFilter, setFolderFilter] = useState('');
+  const [query, setQuery] = useState('');
+  const [pageIndex, setPageIndex] = useState(0);
+  const PAGE_SIZE = 24;
+
+  const [folderPageFilter, setFolderPageFilter] = useState('');
+  const [modal, setModal] = useState<NavModal | null>(null);
+  const [siteTitle, setSiteTitle] = useState('');
+  const [siteDesc, setSiteDesc] = useState('');
+
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      const d = await navAdminReq('/admin/nav/overview/');
+      setData(d);
+      setLoadError('');
+    } catch (e: any) {
+      setLoadError(e?.message || '加载导航数据失败');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    if (!data) return;
+    setSiteTitle(data.site.title || '');
+    setSiteDesc(data.site.description || '');
+    if (pageFilter && !data.pages.some(p => p.id === pageFilter)) setPageFilter('');
+    if (folderPageFilter && !data.pages.some(p => p.id === folderPageFilter)) setFolderPageFilter('');
+    if (folderFilter && folderFilter !== '__root__' && !data.folders.some(f => f.id === folderFilter)) setFolderFilter('');
+  }, [data]);
+
+  useEffect(() => {
+    if (!pageFilter) return;
+    if (folderFilter && folderFilter !== '__root__') {
+      const f = data?.folders.find(x => x.id === folderFilter);
+      if (f && f.pageGroup !== pageFilter) setFolderFilter('');
+    }
+  }, [pageFilter, folderFilter, data]);
+
+  useEffect(() => { setPageIndex(0); }, [pageFilter, folderFilter, query, tab]);
+
+  useEffect(() => {
+    if (!modal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) setModal(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [modal, busy]);
+
+  const pages = data?.pages || [];
+  const folders = data?.folders || [];
+  const links = data?.links || [];
+  const stats = data?.stats || { pages: 0, folders: 0, links: 0, components: 0 };
+
+  const pageName = (id: string) => pages.find(p => p.id === id)?.name || '未归属页面';
+  const folderById = new Map(folders.map(f => [f.id, f]));
+  const folderPath = (id: string): string => {
+    if (!id) return '';
+    const names: string[] = [];
+    let cur = folderById.get(id);
+    let guard = 0;
+    while (cur && guard < 12) {
+      names.unshift(cur.name);
+      cur = cur.pid ? folderById.get(cur.pid) : undefined;
+      guard += 1;
+    }
+    return names.join(' / ');
+  };
+  const pageLinkCount = (pageId: string) => links.filter(l => l.pageGroup === pageId).length;
+  const pageFolderCount = (pageId: string) => folders.filter(f => f.pageGroup === pageId).length;
+  const folderLinkCount = (folderId: string) => links.filter(l => l.pid === folderId).length;
+  const childFolderCount = (folderId: string) => folders.filter(f => f.pid === folderId).length;
+
+  const filteredLinks = links.filter(l => {
+    if (pageFilter && l.pageGroup !== pageFilter) return false;
+    if (folderFilter === '__root__' && l.pid) return false;
+    if (folderFilter && folderFilter !== '__root__' && l.pid !== folderFilter) return false;
+    const q = query.trim().toLowerCase();
+    if (q) {
+      const hay = `${l.name} ${l.url} ${l.desc} ${pageName(l.pageGroup)} ${folderPath(l.pid)}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const totalPages = Math.max(1, Math.ceil(filteredLinks.length / PAGE_SIZE));
+  const curPage = Math.min(pageIndex, totalPages - 1);
+  const visibleLinks = filteredLinks.slice(curPage * PAGE_SIZE, curPage * PAGE_SIZE + PAGE_SIZE);
+
+  const folderFilterOptions = folders
+    .filter(f => !pageFilter || f.pageGroup === pageFilter)
+    .sort((a, b) => pageName(a.pageGroup).localeCompare(pageName(b.pageGroup)) || a.sort - b.sort);
+
+  const folderPageName = (f: NavFolderItem) => pageName(f.pageGroup);
+
+  const runAction = async (fn: () => Promise<any>, okMsg: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+      await load(true);
+      toast.success(okMsg);
+    } catch (e: any) {
+      toast.error(e?.message || '操作失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openNewPage = () => setModal({ kind: 'page', id: '', name: '', src: '/navcathi/static/home.svg', sort: '' });
+
+  const openNewFolder = (pageId?: string) => {
+    const pg = pageId || folderPageFilter || pageFilter || pages[0]?.id || '';
+    if (!pg) { toast.error('请先创建一个导航页面'); setTab('pages'); return; }
+    setModal({ kind: 'folder', id: '', name: '', pageGroup: pg, pid: '', src: '', sort: '' });
+  };
+
+  const openNewLink = () => {
+    const pg = pageFilter || pages[0]?.id || '';
+    if (!pg) { toast.error('请先在「页面与文件夹」里创建页面'); setTab('pages'); return; }
+    const pid = folderFilter && folderFilter !== '__root__' ? folderFilter : '';
+    setModal({ kind: 'link', id: '', name: '', url: '', desc: '', src: '', pageGroup: pg, pid, sort: '' });
+  };
+
+  const openEditLink = (l: NavLinkItem) => setModal({
+    kind: 'link', id: l.id, name: l.name, url: l.url, desc: l.desc || '', src: l.src || '',
+    pageGroup: l.pageGroup, pid: l.pid || '', sort: String(l.sort),
+  });
+  const openEditPage = (p: NavPageItem) => setModal({ kind: 'page', id: p.id, name: p.name, src: p.src || '', sort: String(p.sort) });
+  const openEditFolder = (f: NavFolderItem) => setModal({
+    kind: 'folder', id: f.id, name: f.name, pageGroup: f.pageGroup, pid: f.pid || '', src: f.src || '', sort: String(f.sort),
+  });
+
+  const submitModal = async () => {
+    if (!modal || busy) return;
+    let path = '';
+    let payload: any = {};
+    let okMsg = '';
+    if (modal.kind === 'link') {
+      if (!modal.name.trim()) return toast.error('请填写书签名称');
+      if (!modal.url.trim()) return toast.error('请填写链接地址');
+      if (!modal.pageGroup) return toast.error('请选择所属页面');
+      path = '/admin/nav/link/save/';
+      payload = {
+        id: modal.id, name: modal.name.trim(), url: modal.url.trim(), desc: modal.desc.trim(),
+        src: modal.src.trim(), pageGroup: modal.pageGroup, pid: modal.pid || '',
+      };
+      if (modal.sort.trim() !== '') payload.sort = Number(modal.sort) || 0;
+      okMsg = modal.id ? '书签已更新' : '书签已添加';
+    } else if (modal.kind === 'page') {
+      if (!modal.name.trim()) return toast.error('请填写页面名称');
+      path = '/admin/nav/page/save/';
+      payload = { id: modal.id, name: modal.name.trim(), src: modal.src.trim() };
+      if (modal.sort.trim() !== '') payload.sort = Number(modal.sort) || 0;
+      okMsg = modal.id ? '页面已更新' : '页面已创建';
+    } else {
+      if (!modal.name.trim()) return toast.error('请填写文件夹名称');
+      if (!modal.pageGroup) return toast.error('请选择所属页面');
+      path = '/admin/nav/folder/save/';
+      payload = {
+        id: modal.id, name: modal.name.trim(), pageGroup: modal.pageGroup,
+        pid: modal.pid || '', src: modal.src.trim(),
+      };
+      if (modal.sort.trim() !== '') payload.sort = Number(modal.sort) || 0;
+      okMsg = modal.id ? '文件夹已更新' : '文件夹已创建';
+    }
+    setBusy(true);
+    try {
+      await navAdminReq(path, payload);
+      setModal(null);
+      await load(true);
+      toast.success(okMsg);
+    } catch (e: any) {
+      toast.error(e?.message || '保存失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveSite = async () => {
+    if (busy) return;
+    if (!siteTitle.trim()) return toast.error('请填写导航站标题');
+    setBusy(true);
+    try {
+      await navAdminReq('/admin/nav/site/save/', { title: siteTitle.trim(), description: siteDesc.trim() });
+      await load(true);
+      toast.success('导航站信息已保存');
+    } catch (e: any) {
+      toast.error(e?.message || '保存失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteLink = (l: NavLinkItem) => {
+    if (!confirm(`确定删除书签「${l.name}」？此操作不可撤销。`)) return;
+    runAction(() => navAdminReq('/admin/nav/link/delete/', { id: l.id }), '书签已删除');
+  };
+
+  const deletePage = (p: NavPageItem) => {
+    const lc = pageLinkCount(p.id);
+    const fc = pageFolderCount(p.id);
+    if (!confirm(`删除页面「${p.name}」会同时删除该页面下的 ${fc} 个文件夹和 ${lc} 个书签（组件也会一并移除），且不可撤销。确定删除？`)) return;
+    if (pageFilter === p.id) setPageFilter('');
+    if (folderPageFilter === p.id) setFolderPageFilter('');
+    runAction(() => navAdminReq('/admin/nav/page/delete/', { id: p.id }), '页面已删除');
+  };
+
+  const deleteFolder = (f: NavFolderItem) => {
+    const total = folderLinkCount(f.id) + childFolderCount(f.id);
+    if (!confirm(`确定删除文件夹「${f.name}」？其中的 ${total} 项会移到上一级，不会删除书签。`)) return;
+    runAction(() => navAdminReq('/admin/nav/folder/delete/', { id: f.id }), '文件夹已删除');
+  };
+
+  const clearFilters = () => { setPageFilter(''); setFolderFilter(''); setQuery(''); };
+
+  const modifiedText = (() => {
+    if (!data?.modified_at) return '—';
+    const d = new Date(data.modified_at);
+    return isNaN(d.getTime()) ? data.modified_at : d.toLocaleString('zh-CN', { hour12: false });
+  })();
+
+  if (loading && !data) {
+    return (
+      <div className="admin-page">
+        <DPageHeader title="导航内容管理" subtitle="管理导航页面、文件夹与书签" />
+        <DCard className="p-10 text-center text-sm" style={{ color: T.textSecondary }}>正在加载导航数据…</DCard>
+      </div>
+    );
+  }
+
+  if (loadError && !data) {
+    return (
+      <div className="admin-page">
+        <DPageHeader title="导航内容管理" subtitle="管理导航页面、文件夹与书签" />
+        <DCard className="p-8 space-y-3">
+          <div className="text-sm" style={{ color: T.red }}>{loadError}</div>
+          <button type="button" className="admin-solid-btn" onClick={() => load()}>重试</button>
+        </DCard>
+      </div>
+    );
+  }
+
+  const folderOptionsForModal = modal?.kind === 'folder'
+    ? folders.filter(f => f.pageGroup === modal.pageGroup && f.id !== modal.id)
+    : modal?.kind === 'link'
+      ? folders.filter(f => f.pageGroup === modal.pageGroup)
+      : [];
+
+  return (
+    <div className="admin-page">
+      <DPageHeader
+        title="导航内容管理"
+        subtitle={`${data?.site.title || '导航站'} · 管理顶部页面、文件夹与书签链接（保存后自动备份）`}
+        action={
+          <div className="flex items-center gap-2">
+            <button type="button" className="admin-outline-btn" onClick={() => load(true)} disabled={busy}>{loading ? '刷新中…' : '刷新'}</button>
+            {tab === 'links' && <button type="button" className="admin-solid-btn" onClick={openNewLink} disabled={busy}>＋ 添加书签</button>}
+            {tab === 'pages' && (
+              <>
+                <button type="button" className="admin-outline-btn" onClick={() => openNewFolder()} disabled={busy}>＋ 新建文件夹</button>
+                <button type="button" className="admin-solid-btn" onClick={openNewPage} disabled={busy}>＋ 新建页面</button>
+              </>
+            )}
+          </div>
+        }
+      />
+
+      <div className="navm-summary">
+        <div className="navm-summary-item"><span>页面</span><strong>{stats.pages}</strong></div>
+        <div className="navm-summary-item"><span>书签</span><strong>{stats.links}</strong></div>
+        <div className="navm-summary-item"><span>文件夹</span><strong>{stats.folders}</strong></div>
+        <div className="navm-summary-item"><span>组件</span><strong>{stats.components}</strong></div>
+        <div className="navm-summary-item navm-summary-wide"><span>最近保存</span><strong className="is-time">{modifiedText}</strong></div>
+      </div>
+
+      <div className="navm-segment" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'links'} className={tab === 'links' ? 'is-active' : ''} onClick={() => setTab('links')}>
+          书签管理 <span>{stats.links}</span>
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'pages'} className={tab === 'pages' ? 'is-active' : ''} onClick={() => setTab('pages')}>
+          页面与文件夹 <span>{stats.pages} / {stats.folders}</span>
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'site'} className={tab === 'site' ? 'is-active' : ''} onClick={() => setTab('site')}>
+          站点信息
+        </button>
+      </div>
+
+      {/* ===== 书签管理 ===== */}
+      {tab === 'links' && (
+        <div className="space-y-4">
+          <DCard className="p-4">
+            <div className="navm-filters">
+              <div className="navm-field">
+                <label>所属页面</label>
+                <select value={pageFilter} onChange={(e) => { setPageFilter(e.target.value); setFolderFilter(''); }} style={{ background: T.input, borderColor: T.border, color: T.text }}>
+                  <option value="">全部页面</option>
+                  {pages.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </div>
+              <div className="navm-field">
+                <label>文件夹</label>
+                <select value={folderFilter} onChange={(e) => setFolderFilter(e.target.value)} style={{ background: T.input, borderColor: T.border, color: T.text }}>
+                  <option value="">全部文件夹</option>
+                  <option value="__root__">未放入文件夹</option>
+                  {folderFilterOptions.map(f => (
+                    <option key={f.id} value={f.id}>
+                      {(pageFilter ? '' : `${pageName(f.pageGroup)} / `) + folderPath(f.id)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="navm-field navm-field-grow">
+                <label>搜索</label>
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜索名称、网址、描述或文件夹…"
+                  style={{ background: T.input, borderColor: T.border, color: T.text }}
+                />
+              </div>
+              <div className="navm-filter-foot">
+                <span>共 <strong style={{ color: T.text }}>{filteredLinks.length}</strong> 个书签</span>
+                {(pageFilter || folderFilter || query) && (
+                  <button type="button" className="admin-text-btn" onClick={clearFilters}>清除筛选</button>
+                )}
+              </div>
+            </div>
+          </DCard>
+
+          {pages.length === 0 ? (
+            <DCard className="p-10 text-center space-y-3">
+              <div className="text-sm" style={{ color: T.textSecondary }}>还没有导航页面，先创建一个页面才能添加书签。</div>
+              <button type="button" className="admin-solid-btn" onClick={() => { setTab('pages'); openNewPage(); }}>新建第一个页面</button>
+            </DCard>
+          ) : filteredLinks.length === 0 ? (
+            <DCard className="p-10 text-center space-y-3">
+              <div className="text-sm" style={{ color: T.textSecondary }}>没有找到符合条件的书签。</div>
+              <div className="flex items-center justify-center gap-2">
+                {(pageFilter || folderFilter || query) && <button type="button" className="admin-outline-btn" onClick={clearFilters}>清除筛选</button>}
+                <button type="button" className="admin-solid-btn" onClick={openNewLink}>＋ 添加书签</button>
+              </div>
+            </DCard>
+          ) : (
+            <DCard className="overflow-hidden">
+              <div className="navm-link-list">
+                {visibleLinks.map(l => (
+                  <div key={l.id} className="navm-link-row">
+                    <div className="navm-favicon">
+                      <span>{l.name.slice(0, 1).toUpperCase() || '?'}</span>
+                      {l.src && (
+                        <img
+                          src={l.src}
+                          alt=""
+                          loading="lazy"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        />
+                      )}
+                    </div>
+                    <div className="navm-link-main">
+                      <div className="navm-link-name" style={{ color: T.text }} title={l.name}>{l.name}</div>
+                      <div className="navm-link-url" title={l.url}>{l.url}</div>
+                      {l.desc && <div className="navm-link-desc" title={l.desc}>{l.desc}</div>}
+                    </div>
+                    <div className="navm-link-tags">
+                      <span className="navm-tag" style={{ background: T.input, color: T.textSecondary }}>{pageName(l.pageGroup)}</span>
+                      <span className="navm-tag" style={{ background: T.input, color: T.textSecondary }}>
+                        {l.pid && folderById.has(l.pid) ? folderPath(l.pid) : '未分组'}
+                      </span>
+                    </div>
+                    <div className="navm-link-sort">排序 {l.sort}</div>
+                    <div className="navm-row-actions">
+                      <button type="button" className="navm-action-btn" onClick={() => openEditLink(l)} disabled={busy}>编辑</button>
+                      <button type="button" className="navm-action-btn is-danger" onClick={() => deleteLink(l)} disabled={busy}>删除</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {totalPages > 1 && (
+                <div className="navm-pagination" style={{ borderTopColor: T.border }}>
+                  <button type="button" className="admin-outline-btn admin-btn-sm" disabled={curPage === 0} onClick={() => setPageIndex(curPage - 1)}>上一页</button>
+                  <span className="navm-page-info">第 {curPage + 1} / {totalPages} 页</span>
+                  <button type="button" className="admin-outline-btn admin-btn-sm" disabled={curPage >= totalPages - 1} onClick={() => setPageIndex(curPage + 1)}>下一页</button>
+                </div>
+              )}
+            </DCard>
+          )}
+        </div>
+      )}
+
+      {/* ===== 页面与文件夹 ===== */}
+      {tab === 'pages' && (
+        <div className="space-y-6">
+          <section className="space-y-3">
+            <div className="navm-section-head">
+              <div>
+                <h2 className="text-base font-semibold" style={{ color: T.text }}>顶部页面</h2>
+                <p className="text-xs mt-1" style={{ color: T.textSecondary }}>决定导航站顶部切换的页面分组；删除页面会一并删除页面内的文件夹与书签。</p>
+              </div>
+            </div>
+            {pages.length === 0 ? (
+              <DCard className="p-8 text-center space-y-3">
+                <div className="text-sm" style={{ color: T.textSecondary }}>还没有页面。</div>
+                <button type="button" className="admin-solid-btn" onClick={openNewPage}>＋ 新建页面</button>
+              </DCard>
+            ) : (
+              <div className="navm-page-grid">
+                {pages.map(p => (
+                  <DCard key={p.id} className="navm-page-card">
+                    <div className="navm-page-card-top">
+                      <div className="navm-favicon">
+                        <span>{p.name.slice(0, 1).toUpperCase() || '?'}</span>
+                        {p.src && <img src={p.src} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="navm-page-name" style={{ color: T.text }} title={p.name}>{p.name}</div>
+                        <div className="navm-page-meta">排序 {p.sort}</div>
+                      </div>
+                    </div>
+                    <div className="navm-page-counts">
+                      <div><strong>{pageLinkCount(p.id)}</strong><span>书签</span></div>
+                      <div><strong>{pageFolderCount(p.id)}</strong><span>文件夹</span></div>
+                    </div>
+                    <div className="navm-card-actions">
+                      <button type="button" className="navm-action-btn" onClick={() => { setPageFilter(p.id); setFolderFilter(''); setQuery(''); setTab('links'); }}>查看书签</button>
+                      <button type="button" className="navm-action-btn" onClick={() => openEditPage(p)} disabled={busy}>编辑</button>
+                      <button type="button" className="navm-action-btn is-danger" onClick={() => deletePage(p)} disabled={busy}>删除</button>
+                    </div>
+                  </DCard>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="space-y-3">
+            <div className="navm-section-head">
+              <div>
+                <h2 className="text-base font-semibold" style={{ color: T.text }}>文件夹</h2>
+                <p className="text-xs mt-1" style={{ color: T.textSecondary }}>书签可以放进文件夹归类；删除文件夹时，里面的内容会自动移到上一级。</p>
+              </div>
+              <div className="navm-inline-filter">
+                <label className="text-xs" style={{ color: T.textSecondary }}>按页面筛选</label>
+                <select value={folderPageFilter} onChange={(e) => setFolderPageFilter(e.target.value)} style={{ background: T.input, borderColor: T.border, color: T.text }}>
+                  <option value="">全部页面</option>
+                  {pages.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </div>
+            </div>
+            {folders.filter(f => !folderPageFilter || f.pageGroup === folderPageFilter).length === 0 ? (
+              <DCard className="p-8 text-center space-y-3">
+                <div className="text-sm" style={{ color: T.textSecondary }}>{pages.length === 0 ? '创建页面后再来添加文件夹。' : '当前筛选下没有文件夹。'}</div>
+                {pages.length > 0 && <button type="button" className="admin-outline-btn" onClick={() => openNewFolder(folderPageFilter || undefined)}>＋ 新建文件夹</button>}
+              </DCard>
+            ) : (
+              <DCard className="overflow-hidden">
+                <div className="navm-folder-list">
+                  {folders
+                    .filter(f => !folderPageFilter || f.pageGroup === folderPageFilter)
+                    .map(f => (
+                      <div key={f.id} className="navm-folder-row">
+                        <div className="navm-favicon is-folder"><span>夹</span></div>
+                        <div className="navm-link-main">
+                          <div className="navm-link-name" style={{ color: T.text }}>{f.name}</div>
+                          <div className="navm-link-url">{folderPageName(f)} / {f.pid && folderById.has(f.pid) ? `${folderPath(f.pid)} / ` : ''}排序 {f.sort}</div>
+                        </div>
+                        <div className="navm-folder-counts">{folderLinkCount(f.id)} 个书签{childFolderCount(f.id) > 0 ? ` · ${childFolderCount(f.id)} 个子文件夹` : ''}</div>
+                        <div className="navm-row-actions">
+                          <button type="button" className="navm-action-btn" onClick={() => { setPageFilter(f.pageGroup); setFolderFilter(f.id); setQuery(''); setTab('links'); }}>查看书签</button>
+                          <button type="button" className="navm-action-btn" onClick={() => openEditFolder(f)} disabled={busy}>编辑</button>
+                          <button type="button" className="navm-action-btn is-danger" onClick={() => deleteFolder(f)} disabled={busy}>删除</button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </DCard>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* ===== 站点信息 ===== */}
+      {tab === 'site' && (
+        <div className="grid gap-4 lg:grid-cols-5">
+          <DCard className="p-5 lg:col-span-3 space-y-4">
+            <div>
+              <div className="admin-kicker">NAV SITE</div>
+              <h2 className="text-base font-semibold mt-1" style={{ color: T.text }}>导航站标题与描述</h2>
+              <p className="text-xs mt-1" style={{ color: T.textSecondary }}>对应导航数据里的 site.title / site.description，保存后前台刷新即可看到。</p>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium" style={{ color: T.textSecondary }}>站点标题</label>
+              <DInput value={siteTitle} onChange={(e) => setSiteTitle(e.target.value)} maxLength={60} placeholder="例如：六分link" />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium" style={{ color: T.textSecondary }}>站点描述</label>
+              <DTextarea value={siteDesc} onChange={(e) => setSiteDesc(e.target.value)} maxLength={300} rows={4} placeholder="一句话介绍这个导航站" style={{ minHeight: 108 }} />
+            </div>
+            <div className="flex items-center gap-2 pt-1">
+              <button type="button" className="admin-solid-btn" onClick={saveSite} disabled={busy}>{busy ? '保存中…' : '保存站点信息'}</button>
+              <button type="button" className="admin-outline-btn" onClick={() => { setSiteTitle(data?.site.title || ''); setSiteDesc(data?.site.description || ''); }} disabled={busy}>还原</button>
+            </div>
+          </DCard>
+          <DCard className="p-5 lg:col-span-2 space-y-3">
+            <div className="admin-kicker">数据与备份</div>
+            <div className="space-y-2.5 text-sm" style={{ color: T.textSecondary }}>
+              <p>数据保存在站点的导航 JSON 文件中；每次在后台保存前，服务端都会自动把旧版本备份为 <code className="navm-code">all.json.bak</code>。</p>
+              <p>最近保存时间：<span style={{ color: T.text }}>{modifiedText}</span></p>
+              <p>导航页里的「组件」（如日历、番茄钟）和底部工具栏数据保持原样，只在这里统计，不会被书签管理覆盖。</p>
+              <p>失败时可直接把 <code className="navm-code">all.json.bak</code> 改名回 <code className="navm-code">all.json</code> 还原上一版。</p>
+            </div>
+          </DCard>
+        </div>
+      )}
+
+      {/* ===== 弹窗 ===== */}
+      {modal && (
+        <div className="navm-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setModal(null); }}>
+          <div className="navm-modal" style={{ background: T.card, borderColor: T.border }} role="dialog" aria-modal="true">
+            <div className="navm-modal-head" style={{ borderBottomColor: T.border }}>
+              <div>
+                <div className="admin-kicker">{modal.kind === 'link' ? 'BOOKMARK' : modal.kind === 'page' ? 'PAGE' : 'FOLDER'}</div>
+                <h2 className="text-base font-semibold mt-1" style={{ color: T.text }}>
+                  {modal.kind === 'link' ? (modal.id ? '编辑书签' : '添加书签') : modal.kind === 'page' ? (modal.id ? '编辑页面' : '新建页面') : (modal.id ? '编辑文件夹' : '新建文件夹')}
+                </h2>
+              </div>
+              <button type="button" className="navm-modal-close" onClick={() => setModal(null)} disabled={busy} aria-label="关闭">×</button>
+            </div>
+            <div className="navm-modal-body">
+              {modal.kind === 'link' && (
+                <>
+                  <div className="navm-form-grid">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium" style={{ color: T.textSecondary }}>书签名称 <b style={{ color: T.red }}>*</b></label>
+                      <DInput value={modal.name} onChange={(e) => setModal({ ...modal, name: e.target.value })} maxLength={80} placeholder="例如：GitHub" autoFocus />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium" style={{ color: T.textSecondary }}>链接地址 <b style={{ color: T.red }}>*</b></label>
+                      <DInput value={modal.url} onChange={(e) => setModal({ ...modal, url: e.target.value })} maxLength={1200} placeholder="https://…（也支持 tab://background 等）" />
+                    </div>
+                  </div>
+                  <div className="navm-form-grid">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium" style={{ color: T.textSecondary }}>所属页面 <b style={{ color: T.red }}>*</b></label>
+                      <select
+                        value={modal.pageGroup}
+                        onChange={(e) => setModal({ ...modal, pageGroup: e.target.value, pid: '' })}
+                        style={{ background: T.input, borderColor: T.border, color: T.text }}
+                      >
+                        {pages.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium" style={{ color: T.textSecondary }}>文件夹</label>
+                      <select
+                        value={modal.pid}
+                        onChange={(e) => setModal({ ...modal, pid: e.target.value })}
+                        style={{ background: T.input, borderColor: T.border, color: T.text }}
+                      >
+                        <option value="">不放入文件夹（页面根级）</option>
+                        {folderOptionsForModal.map(f => <option key={f.id} value={f.id}>{folderPath(f.id)}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="navm-form-grid">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium" style={{ color: T.textSecondary }}>图标地址（可选）</label>
+                      <DInput value={modal.src} onChange={(e) => setModal({ ...modal, src: e.target.value })} maxLength={600} placeholder="留空自动按名称匹配图标" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium" style={{ color: T.textSecondary }}>排序值（可选）</label>
+                      <DInput value={modal.sort} onChange={(e) => setModal({ ...modal, sort: e.target.value })} type="number" placeholder="留空自动排到最后" />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium" style={{ color: T.textSecondary }}>描述（可选）</label>
+                    <DInput value={modal.desc} onChange={(e) => setModal({ ...modal, desc: e.target.value })} maxLength={300} placeholder="一句话说明这个链接是做什么的" />
+                  </div>
+                </>
+              )}
+
+              {modal.kind === 'page' && (
+                <>
+                  <div className="navm-form-grid">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium" style={{ color: T.textSecondary }}>页面名称 <b style={{ color: T.red }}>*</b></label>
+                      <DInput value={modal.name} onChange={(e) => setModal({ ...modal, name: e.target.value })} maxLength={40} placeholder="例如：设计" autoFocus />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium" style={{ color: T.textSecondary }}>排序值</label>
+                      <DInput value={modal.sort} onChange={(e) => setModal({ ...modal, sort: e.target.value })} type="number" placeholder="越小越靠前，留空自动排到最后" />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium" style={{ color: T.textSecondary }}>页面图标地址</label>
+                    <DInput value={modal.src} onChange={(e) => setModal({ ...modal, src: e.target.value })} maxLength={600} placeholder="/navcathi/static/home.svg" />
+                  </div>
+                  <p className="text-xs" style={{ color: T.textMuted }}>新建页面默认使用 /navcathi/static/home.svg，可改成 /navcathi/static/ 下其他图标或图片地址。</p>
+                </>
+              )}
+
+              {modal.kind === 'folder' && (
+                <>
+                  <div className="navm-form-grid">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium" style={{ color: T.textSecondary }}>文件夹名称 <b style={{ color: T.red }}>*</b></label>
+                      <DInput value={modal.name} onChange={(e) => setModal({ ...modal, name: e.target.value })} maxLength={60} placeholder="例如：设计工具" autoFocus />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium" style={{ color: T.textSecondary }}>所属页面 <b style={{ color: T.red }}>*</b></label>
+                      <select
+                        value={modal.pageGroup}
+                        onChange={(e) => setModal({ ...modal, pageGroup: e.target.value, pid: '' })}
+                        style={{ background: T.input, borderColor: T.border, color: T.text }}
+                      >
+                        {pages.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="navm-form-grid">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium" style={{ color: T.textSecondary }}>上级文件夹（可选）</label>
+                      <select
+                        value={modal.pid}
+                        onChange={(e) => setModal({ ...modal, pid: e.target.value })}
+                        style={{ background: T.input, borderColor: T.border, color: T.text }}
+                      >
+                        <option value="">无（直接放在页面下）</option>
+                        {folderOptionsForModal.map(f => <option key={f.id} value={f.id}>{folderPath(f.id)}</option>)}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium" style={{ color: T.textSecondary }}>排序值（可选）</label>
+                      <DInput value={modal.sort} onChange={(e) => setModal({ ...modal, sort: e.target.value })} type="number" placeholder="留空自动排到最后" />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium" style={{ color: T.textSecondary }}>文件夹图标地址（可选）</label>
+                    <DInput value={modal.src} onChange={(e) => setModal({ ...modal, src: e.target.value })} maxLength={600} placeholder="留空使用默认文件夹图标" />
+                  </div>
+                  {modal.id && <p className="text-xs" style={{ color: T.textMuted }}>更换所属页面时，子文件夹和其中的书签会一起迁移到新页面。</p>}
+                </>
+              )}
+            </div>
+            <div className="navm-modal-foot" style={{ borderTopColor: T.border }}>
+              <button type="button" className="admin-outline-btn" onClick={() => setModal(null)} disabled={busy}>取消</button>
+              <button type="button" className="admin-solid-btn" onClick={submitModal} disabled={busy}>{busy ? '保存中…' : '保存'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -4203,6 +4897,7 @@ export default function AdminApp() {
     settings: <SettingsPage />,
     changelog: <ChangelogPage />,
     'nav-overview': <NavTemplateOverviewPage site={currentSite} />,
+    'nav-manage': <NavManagePage />,
   };
 
   const pageTitle = NAV_DEFS[safePage]?.label || '仪表盘';
