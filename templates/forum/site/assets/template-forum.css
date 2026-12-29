@@ -1274,48 +1274,232 @@ select.form-input { appearance: auto; }
 
 /* ---------- P2-4 经济系统：任务 / 装扮 / 商城 / 订单 / 投币 ---------- */
 .avatar { position: relative; }
-.avatar.has-accessory { overflow: visible; }
-.avatar-deco {
-  position: absolute;
-  top: -8px;
-  right: -7px;
-  font-size: 13px;
-  line-height: 1;
-  pointer-events: none;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
-  z-index: 2;
-}
-.avatar-sm .avatar-deco { font-size: 11px; top: -7px; right: -6px; }
-.avatar-lg .avatar-deco { font-size: 17px; top: -12px; right: -9px; }
-.name-card-deco {
+
+/* 称号：跟随昵称的文字徽章（旧站 head_accessory 槽位实际承载称号） */
+.title-badge {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 18px;
-  padding: 0 5px;
+  height: 19px;
+  padding: 0 7px;
   margin-left: 4px;
   border-radius: 999px;
-  font-size: 11px;
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  background: rgba(148, 163, 184, 0.16);
+  color: #e2e8f0;
+  font-size: 10.5px;
+  font-weight: 800;
   line-height: 1;
+  letter-spacing: 0.2px;
   vertical-align: 1px;
   white-space: nowrap;
-  opacity: 1;
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.34), rgba(59, 130, 246, 0.24));
-  border: 1px solid rgba(167, 139, 250, 0.5);
-  box-shadow: 0 0 10px rgba(139, 92, 246, 0.25);
 }
-.name-card-deco.nc-5 { background: linear-gradient(135deg, #1e1b4b, #4c1d95 55%, #312e81); border-color: #8b5cf6; color: #ede9fe; box-shadow: 0 0 12px rgba(139, 92, 246, 0.5); }
-.name-card-deco.nc-6 { background: linear-gradient(135deg, #fbcfe8, #f9a8d4); border-color: #f472b6; color: #831843; box-shadow: 0 0 10px rgba(244, 114, 182, 0.4); }
-.name-card-deco.nc-11 { background: linear-gradient(135deg, #0f766e, #22d3ee 45%, #8b5cf6); border-color: #67e8f9; color: #ecfeff; box-shadow: 0 0 12px rgba(34, 211, 238, 0.45); }
-.name-card-deco.nc-12 { background: linear-gradient(135deg, #0f172a, #be185d); border-color: #f472b6; color: #fdf2f8; box-shadow: 0 0 12px rgba(236, 72, 153, 0.45); }
-.name-card-deco.nc-14 { background: linear-gradient(135deg, #7c2d12, #f97316); border-color: #fdba74; color: #fff7ed; box-shadow: 0 0 10px rgba(249, 115, 22, 0.45); }
-.name-card-deco.nc-17 { background: linear-gradient(135deg, #312e81, #7c3aed 50%, #0ea5e9); border-color: #a5b4fc; color: #eef2ff; box-shadow: 0 0 12px rgba(124, 58, 237, 0.45); }
-.name-card-deco.nc-20 { background: linear-gradient(135deg, #052e16, #166534); border-color: #4ade80; color: #dcfce7; box-shadow: 0 0 10px rgba(74, 222, 128, 0.4); }
-.name-card-deco.nc-23 { background: linear-gradient(135deg, #ea580c, #1d4ed8); border-color: #93c5fd; color: #eff6ff; box-shadow: 0 0 10px rgba(37, 99, 235, 0.45); }
-.name-card-deco.nc-26 { background: linear-gradient(135deg, #083344, #0e7490); border-color: #22d3ee; color: #ecfeff; box-shadow: 0 0 10px rgba(34, 211, 238, 0.4); }
-.name-card-deco.nc-29 { background: linear-gradient(135deg, #111827, #1f2937); border-color: #34d399; color: #a7f3d0; box-shadow: 0 0 10px rgba(52, 211, 153, 0.4); }
-.name-card-deco.nc-32 { background: linear-gradient(135deg, #78350f, #b45309); border-color: #fcd34d; color: #fef3c7; box-shadow: 0 0 10px rgba(251, 191, 36, 0.4); }
+.title-badge.rarity-rare { background: rgba(59, 130, 246, 0.14); border-color: rgba(96, 165, 250, 0.42); color: #bfdbfe; }
+.title-badge.rarity-epic { background: rgba(139, 92, 246, 0.16); border-color: rgba(167, 139, 250, 0.46); color: #ddd6fe; }
+.title-badge.rarity-legendary { background: linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(253, 230, 138, 0.14)); border-color: rgba(245, 158, 11, 0.52); color: #fde68a; }
+.title-badge.tb-3 { background: rgba(236, 72, 153, 0.16); border-color: rgba(244, 114, 182, 0.46); color: #fbcfe8; }
+.title-badge.tb-4 { color: #fff; background: linear-gradient(90deg, #ef4444, #f59e0b 24%, #eab308 40%, #22c55e 58%, #3b82f6 78%, #a855f7); border-color: rgba(255, 255, 255, 0.36); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38); box-shadow: 0 1px 7px rgba(168, 85, 247, 0.35); }
+.title-badge.tb-8 { background: rgba(56, 189, 248, 0.16); border-color: rgba(125, 211, 252, 0.46); color: #bae6fd; }
+.title-badge.tb-9 { background: linear-gradient(135deg, rgba(250, 204, 21, 0.24), rgba(254, 240, 138, 0.16)); border-color: rgba(250, 204, 21, 0.55); color: #fef08a; }
+.title-badge.tb-10 { background: rgba(244, 114, 182, 0.16); border-color: rgba(249, 168, 212, 0.48); color: #fbcfe8; }
+html[data-theme="light"] .title-badge.rarity-rare { color: #1d4ed8; }
+html[data-theme="light"] .title-badge.rarity-epic { color: #6d28d9; }
+html[data-theme="light"] .title-badge.rarity-legendary { color: #b45309; }
+html[data-theme="light"] .title-badge.tb-3,
+html[data-theme="light"] .title-badge.tb-10 { color: #be185d; }
+html[data-theme="light"] .title-badge.tb-4 { color: #fff; }
+html[data-theme="light"] .title-badge.tb-8 { color: #0369a1; }
+html[data-theme="light"] .title-badge.tb-9 { color: #a16207; }
+
+/* 名片装扮：整张个人资料卡/我的卡片背景 */
+.user-card.has-name-card-bg,
+.profile-card.has-name-card-bg {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  background-color: #17153b;
+  background-size: cover;
+  background-position: center;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22) !important;
+}
+.user-card.has-name-card-bg > *,
+.profile-card.has-name-card-bg > * { position: relative; z-index: 1; }
+.profile-card.has-name-card-bg { padding: 16px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.18); }
+.user-card.has-name-card-bg .muted,
+.user-card.has-name-card-bg .small,
+.user-card.has-name-card-bg .me-tier,
+.profile-card.has-name-card-bg .muted,
+.profile-card.has-name-card-bg .small,
+.profile-card.has-name-card-bg .profile-bio,
+.profile-card.has-name-card-bg .profile-stat span { color: rgba(248, 250, 252, 0.78); }
+.user-card.has-name-card-bg .me-stats,
+.user-card.has-name-card-bg .me-economy,
+.profile-card.has-name-card-bg .profile-stat { background: rgba(255, 255, 255, 0.1) !important; border-color: rgba(255, 255, 255, 0.16) !important; }
+.user-card.has-name-card-bg .me-stats strong,
+.profile-card.has-name-card-bg .profile-stat strong { color: #fff; }
+.user-card.has-name-card-bg .btn-ghost,
+.profile-card.has-name-card-bg .btn-ghost { color: #fff; border-color: rgba(255, 255, 255, 0.32); }
+.user-card.has-name-card-bg .btn-ghost:hover,
+.profile-card.has-name-card-bg .btn-ghost:hover { background: rgba(255, 255, 255, 0.12); }
+
+/* 浅底名片：樱花 / 茶话，改为深色文字与浅色小片 */
+.user-card.has-name-card-bg[data-name-card="6"],
+.profile-card.has-name-card-bg[data-name-card="6"],
+.user-card.has-name-card-bg[data-name-card="32"],
+.profile-card.has-name-card-bg[data-name-card="32"] { color: #4a2033; border-color: rgba(190, 90, 120, 0.28) !important; box-shadow: 0 12px 28px rgba(180, 83, 110, 0.16); }
+.user-card.has-name-card-bg[data-name-card="6"] .muted,
+.user-card.has-name-card-bg[data-name-card="6"] .small,
+.user-card.has-name-card-bg[data-name-card="6"] .me-tier,
+.user-card.has-name-card-bg[data-name-card="6"] .me-coin,
+.user-card.has-name-card-bg[data-name-card="32"] .muted,
+.user-card.has-name-card-bg[data-name-card="32"] .small,
+.user-card.has-name-card-bg[data-name-card="32"] .me-tier,
+.user-card.has-name-card-bg[data-name-card="32"] .me-coin,
+.profile-card.has-name-card-bg[data-name-card="6"] .muted,
+.profile-card.has-name-card-bg[data-name-card="6"] .small,
+.profile-card.has-name-card-bg[data-name-card="6"] .profile-bio,
+.profile-card.has-name-card-bg[data-name-card="6"] .profile-stat span,
+.profile-card.has-name-card-bg[data-name-card="32"] .muted,
+.profile-card.has-name-card-bg[data-name-card="32"] .small,
+.profile-card.has-name-card-bg[data-name-card="32"] .profile-bio,
+.profile-card.has-name-card-bg[data-name-card="32"] .profile-stat span { color: rgba(74, 32, 51, 0.72); }
+.user-card.has-name-card-bg[data-name-card="6"] .me-stats,
+.user-card.has-name-card-bg[data-name-card="6"] .me-economy,
+.user-card.has-name-card-bg[data-name-card="32"] .me-stats,
+.user-card.has-name-card-bg[data-name-card="32"] .me-economy,
+.profile-card.has-name-card-bg[data-name-card="6"] .profile-stat,
+.profile-card.has-name-card-bg[data-name-card="32"] .profile-stat { background: rgba(255, 255, 255, 0.42) !important; border-color: rgba(190, 90, 120, 0.18) !important; }
+.user-card.has-name-card-bg[data-name-card="6"] .me-stats strong,
+.user-card.has-name-card-bg[data-name-card="32"] .me-stats strong,
+.profile-card.has-name-card-bg[data-name-card="6"] .profile-stat strong,
+.profile-card.has-name-card-bg[data-name-card="32"] .profile-stat strong { color: #4a2033; }
+.user-card.has-name-card-bg[data-name-card="6"] .btn-ghost,
+.user-card.has-name-card-bg[data-name-card="32"] .btn-ghost,
+.profile-card.has-name-card-bg[data-name-card="6"] .btn-ghost,
+.profile-card.has-name-card-bg[data-name-card="32"] .btn-ghost { color: #5b2638; border-color: rgba(91, 38, 56, 0.28); }
+
+/* 星空名片图 */
+.user-card.has-name-card-bg[data-name-card="5"],
+.profile-card.has-name-card-bg[data-name-card="5"] {
+  background-color: #141334;
+  background-image:
+    radial-gradient(1.4px 1.4px at 18% 22%, #fff 50%, transparent 51%),
+    radial-gradient(1.2px 1.2px at 78% 16%, #e0e7ff 50%, transparent 51%),
+    radial-gradient(1px 1px at 52% 44%, #fff 50%, transparent 51%),
+    radial-gradient(1.6px 1.6px at 88% 72%, #c4b5fd 50%, transparent 51%),
+    radial-gradient(1.2px 1.2px at 28% 78%, #fff 50%, transparent 51%),
+    radial-gradient(circle at 82% 12%, rgba(139, 92, 246, 0.55), transparent 42%),
+    radial-gradient(circle at 8% 90%, rgba(59, 130, 246, 0.38), transparent 45%),
+    linear-gradient(135deg, #0b1026 0%, #241553 52%, #121a46 100%);
+  background-size: 120px 120px, 150px 150px, 90px 90px, 170px 170px, 130px 130px, 100% 100%, 100% 100%, 100% 100%;
+}
+/* 樱花名片图 */
+.user-card.has-name-card-bg[data-name-card="6"],
+.profile-card.has-name-card-bg[data-name-card="6"] {
+  background-color: #ffe4ee;
+  background-image:
+    radial-gradient(circle at 18% 26%, rgba(255, 255, 255, 0.85) 0 5px, transparent 6px),
+    radial-gradient(circle at 78% 18%, rgba(244, 114, 182, 0.45) 0 7px, transparent 8px),
+    radial-gradient(circle at 64% 78%, rgba(251, 207, 232, 0.85) 0 6px, transparent 7px),
+    linear-gradient(135deg, #fff1f5 0%, #ffd6e4 55%, #ffc7da 100%);
+  background-size: 110px 110px, 160px 160px, 140px 140px, 100% 100%;
+}
+/* 极光名片图 */
+.user-card.has-name-card-bg[data-name-card="11"],
+.profile-card.has-name-card-bg[data-name-card="11"] {
+  background-color: #062c33;
+  background-image:
+    radial-gradient(ellipse at 18% 18%, rgba(45, 212, 191, 0.65), transparent 48%),
+    radial-gradient(ellipse at 82% 26%, rgba(129, 140, 248, 0.6), transparent 50%),
+    radial-gradient(ellipse at 50% 100%, rgba(34, 197, 94, 0.45), transparent 55%),
+    linear-gradient(135deg, #041e2b 0%, #0a3a45 50%, #1e1b4b 100%);
+  background-size: 100% 100%;
+}
+/* 赛博名片图 */
+.user-card.has-name-card-bg[data-name-card="12"],
+.profile-card.has-name-card-bg[data-name-card="12"] {
+  background-color: #0b0a1f;
+  background-image:
+    repeating-linear-gradient(0deg, transparent 0 22px, rgba(236, 72, 153, 0.28) 23px 24px),
+    repeating-linear-gradient(90deg, transparent 0 22px, rgba(34, 211, 238, 0.22) 23px 24px),
+    radial-gradient(circle at 85% 15%, rgba(236, 72, 153, 0.45), transparent 45%),
+    linear-gradient(135deg, #0b0a1f 0%, #210b3a 55%, #0a2540 100%);
+  background-size: 100% 100%;
+}
+/* 街机像素名片 */
+.user-card.has-name-card-bg[data-name-card="14"],
+.profile-card.has-name-card-bg[data-name-card="14"] {
+  background-color: #2a0f3d;
+  background-image:
+    radial-gradient(circle at 20% 30%, #fb923c 0 3px, transparent 4px),
+    radial-gradient(circle at 70% 70%, #facc15 0 2.5px, transparent 3.5px),
+    linear-gradient(135deg, #2a0f3d 0%, #4c1d95 55%, #5b1746 100%);
+  background-size: 64px 64px, 88px 88px, 100% 100%;
+}
+/* AI 创作名片 */
+.user-card.has-name-card-bg[data-name-card="17"],
+.profile-card.has-name-card-bg[data-name-card="17"] {
+  background-color: #10143a;
+  background-image:
+    radial-gradient(circle at 22% 24%, rgba(56, 189, 248, 0.5), transparent 42%),
+    radial-gradient(circle at 80% 30%, rgba(168, 85, 247, 0.55), transparent 46%),
+    radial-gradient(circle at 55% 88%, rgba(99, 102, 241, 0.45), transparent 50%),
+    linear-gradient(135deg, #090d24 0%, #1b174a 55%, #0b2a4a 100%);
+  background-size: 100% 100%;
+}
+/* 代码雨名片 */
+.user-card.has-name-card-bg[data-name-card="20"],
+.profile-card.has-name-card-bg[data-name-card="20"] {
+  background-color: #03140d;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(74, 222, 128, 0.16) 0 1px, transparent 1px 18px),
+    repeating-linear-gradient(180deg, rgba(74, 222, 128, 0.12) 0 1px, transparent 1px 18px),
+    linear-gradient(180deg, rgba(34, 197, 94, 0.25), transparent 40%),
+    linear-gradient(135deg, #03140d 0%, #052e1a 55%, #02120c 100%);
+  background-size: 100% 100%;
+}
+/* 三维视口名片 */
+.user-card.has-name-card-bg[data-name-card="23"],
+.profile-card.has-name-card-bg[data-name-card="23"] {
+  background-color: #121a2b;
+  background-image:
+    linear-gradient(rgba(251, 146, 60, 0.28) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(251, 146, 60, 0.28) 1px, transparent 1px),
+    radial-gradient(circle at 70% 20%, rgba(59, 130, 246, 0.5), transparent 50%),
+    linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #172554 100%);
+  background-size: 26px 26px, 26px 26px, 100% 100%, 100% 100%;
+}
+/* 电路暗纹名片 */
+.user-card.has-name-card-bg[data-name-card="26"],
+.profile-card.has-name-card-bg[data-name-card="26"] {
+  background-color: #062b36;
+  background-image:
+    repeating-linear-gradient(0deg, transparent 0 18px, rgba(34, 211, 238, 0.18) 19px 20px),
+    repeating-linear-gradient(90deg, transparent 0 18px, rgba(34, 211, 238, 0.12) 19px 20px),
+    radial-gradient(circle at 20% 30%, rgba(34, 211, 238, 0.35), transparent 45%),
+    linear-gradient(135deg, #04212a 0%, #083344 55%, #0f3a4a 100%);
+  background-size: 100% 100%;
+}
+/* 终端名片图 */
+.user-card.has-name-card-bg[data-name-card="29"],
+.profile-card.has-name-card-bg[data-name-card="29"] {
+  background-color: #07110d;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(52, 211, 153, 0.08) 0 1px, transparent 1px 4px),
+    linear-gradient(135deg, #050b09 0%, #0b1f17 55%, #07130d 100%);
+  background-size: 100% 100%;
+}
+/* 茶话名片图 */
+.user-card.has-name-card-bg[data-name-card="32"],
+.profile-card.has-name-card-bg[data-name-card="32"] {
+  background-color: #f6e7d3;
+  background-image:
+    radial-gradient(circle at 18% 26%, rgba(180, 83, 9, 0.16) 0 6px, transparent 7px),
+    radial-gradient(circle at 82% 72%, rgba(180, 83, 9, 0.12) 0 8px, transparent 9px),
+    linear-gradient(135deg, #fdf3e3 0%, #f5dfc3 55%, #edd0ad 100%);
+  background-size: 90px 90px, 130px 130px, 100% 100%;
+}
 .avatar.has-frame { box-shadow: 0 0 0 2px rgba(88, 214, 166, 0.4), 0 0 14px rgba(88, 214, 166, 0.22); }
 .avatar.avf-1 { border-color: #f5c542 !important; box-shadow: 0 0 0 2px rgba(245, 197, 66, 0.4), 0 0 16px rgba(245, 197, 66, 0.26); }
 .avatar.avf-2 { border-color: #cbd5df !important; box-shadow: 0 0 0 2px rgba(203, 213, 223, 0.28); }

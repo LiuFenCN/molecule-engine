@@ -119,34 +119,40 @@
     return { icon: '🌱', name: '新人', tier: 0 };
   }
 
-  function nameCardDecoMeta(user) {
-    const id = Number(user && user.equipped && user.equipped.name_card) || 0;
+  function equippedDecorMeta(user, slot) {
+    const id = Number(user && user.equipped && user.equipped[slot]) || 0;
     const d = id ? decorState.map[id] : null;
-    return d ? { id: id, asset: d.asset || '✨', name: d.name || '名片装扮' } : null;
+    return d ? { id: id, name: d.name || '', asset: d.asset || '', rarity: d.rarity || 'common' } : null;
   }
 
-  function nameCardDeco(user) {
-    const meta = nameCardDecoMeta(user);
-    return meta ? meta.asset : '';
-  }
-
-  function appendNameCardDeco(node, user) {
-    const meta = nameCardDecoMeta(user);
-    if (!meta) return;
-    const badge = el('span', 'name-card-deco nc-' + meta.id, meta.asset);
-    badge.title = meta.name;
+  // 旧站称号：head_accessory 槽位实际承载的是称号（如「彩虹守护者」），跟随昵称显示为文字徽章。
+  function appendTitleBadge(node, user) {
+    const meta = equippedDecorMeta(user, 'head_accessory');
+    if (!meta || !meta.name) return;
+    const badge = el('span', 'title-badge tb-' + meta.id + ' rarity-' + meta.rarity, meta.name);
+    badge.title = '称号：' + meta.name;
     node.appendChild(document.createTextNode(' '));
     node.appendChild(badge);
-    node.classList.add('has-name-card', 'nc-' + meta.id);
   }
 
-  function setNameWithDeco(node, text, user) {
+  function setNameWithTitle(node, text, user) {
     clear(node);
-    Array.from(node.classList).forEach(function (c) {
-      if (c === 'has-name-card' || /^nc-/.test(c)) node.classList.remove(c);
-    });
     node.appendChild(document.createTextNode(text || ''));
-    appendNameCardDeco(node, user);
+    appendTitleBadge(node, user);
+  }
+
+  // 名片装扮（name_card）是个人信息卡片的背景，不显示在昵称后面。
+  function applyNameCardBackground(node, user) {
+    if (!node) return;
+    const meta = equippedDecorMeta(user, 'name_card');
+    node.classList.toggle('has-name-card-bg', !!meta);
+    if (meta) {
+      node.dataset.nameCard = String(meta.id);
+      node.dataset.nameCardName = meta.name;
+    } else {
+      delete node.dataset.nameCard;
+      delete node.dataset.nameCardName;
+    }
   }
 
   function applyAvatarDecor(node, user) {
@@ -155,19 +161,8 @@
     });
     const eq = (user && user.equipped) || {};
     const frameId = Number(eq.avatar_frame) || 0;
-    const headId = Number(eq.head_accessory) || 0;
     if (frameId) {
       node.classList.add('avf-' + frameId, 'has-frame');
-    }
-    if (headId) {
-      node.classList.add('avh-' + headId, 'has-accessory');
-      const d = decorState.map[headId];
-      if (d) {
-        const badge = document.createElement('span');
-        badge.className = 'avatar-deco';
-        badge.textContent = d.asset || '✨';
-        node.appendChild(badge);
-      }
     }
   }
 
@@ -425,11 +420,13 @@
     if (!meAvatar || !meName || !meSub || !meLevel || !meActions) return;
 
     clear(meActions);
+    const meCard = meAvatar.closest('.user-card');
     if (authed) {
       const fu = state.me.forum_user || {};
       const u = state.me.user || {};
       setAvatar(meAvatar, fu);
-      setNameWithDeco(meName, fu.display_name || u.display_name || u.username, fu);
+      setNameWithTitle(meName, fu.display_name || u.display_name || u.username, fu);
+      applyNameCardBackground(meCard, fu);
       meSub.textContent = '@' + (fu.username || u.username) + ' · ' + (u.role_label || u.role || '成员');
       const ecoStats = (state.me.economy && state.me.economy.stats) || {};
       const lv = Number(ecoStats.level) || Number(fu.level) || 0;
@@ -450,7 +447,8 @@
       clear(meAvatar);
       meAvatar.className = 'avatar avatar-lg';
       meAvatar.textContent = '访';
-      setNameWithDeco(meName, '游客', null);
+      setNameWithTitle(meName, '游客', null);
+      applyNameCardBackground(meCard, null);
       meSub.textContent = '登录后发帖、回复与互动';
       meLevel.textContent = '游客';
       const btnLogin = el('button', 'btn btn-primary btn-sm', '登录');
@@ -1550,7 +1548,7 @@
     const author = el('div', 'feed-author');
     const userName = (d.user && (d.user.display_name || d.user.username)) || '匿名同好';
     const authorName = el('strong', '', userName);
-    appendNameCardDeco(authorName, d.user);
+    appendTitleBadge(authorName, d.user);
     author.appendChild(authorName);
     const sub = [];
     if (d.user && d.user.username) sub.push('@' + d.user.username);
@@ -1972,7 +1970,7 @@
       nameEl.title = '查看资料卡';
       nameEl.addEventListener('click', function () { openUserProfileModal(p.user.id); });
     }
-    appendNameCardDeco(nameEl, p.user);
+      appendTitleBadge(nameEl, p.user);
     author.appendChild(nameEl);
     appendIdentityChips(author, p.user);
     const sub = [];
@@ -2431,7 +2429,7 @@
       const metaAuthor = el('span', 'author author-link', (d.user && (d.user.display_name || d.user.username)) || '匿名同好');
       metaAuthor.title = '查看资料卡';
       if (d.user && d.user.id) metaAuthor.addEventListener('click', function () { openUserProfileModal(d.user.id); });
-      appendNameCardDeco(metaAuthor, d.user);
+      appendTitleBadge(metaAuthor, d.user);
       meta.appendChild(metaAuthor);
       appendIdentityChips(meta, d.user);
       if (d.user && d.user.id) meta.appendChild(createFollowButton(d.user.id));
@@ -2522,7 +2520,7 @@
 
   /* ---------------- 经济页面：任务 / 装扮 / 商城 / 订单（P2-4） ---------------- */
 
-  const DECOR_TYPE_LABEL = { avatar_frame: '头像框', head_accessory: '头环', name_card: '名片图' };
+  const DECOR_TYPE_LABEL = { avatar_frame: '头像框', head_accessory: '称号', name_card: '名片背景' };
   const RARITY_LABEL = { legendary: '传说', epic: '史诗', rare: '稀有', common: '普通' };
   const ORDER_STATUS_LABEL = { pending: '待付款', paid: '已付款待发货', shipped: '已发货', cancelled: '已取消' };
 
@@ -2848,7 +2846,7 @@
     w.appendChild(myHead);
     if (isAuthed()) {
       const slots = el('div', 'equip-slots');
-      [['avatar_frame', '头像框'], ['head_accessory', '头环'], ['name_card', '名片图']].forEach(function (pair) {
+      [['avatar_frame', '头像框'], ['head_accessory', '称号'], ['name_card', '名片背景']].forEach(function (pair) {
         const id = Number(equipped[pair[0]]) || 0;
         const deco = id ? decorState.map[id] : null;
         const card = el('div', 'card equip-slot' + (deco ? ' has-item' : ''));
@@ -2869,7 +2867,7 @@
 
     const filter = state.dressFilter || 'all';
     const tabs = el('div', 'cat-tabs');
-    [['all', '全部'], ['avatar_frame', '头像框'], ['head_accessory', '头环'], ['name_card', '名片图']].forEach(function (pair) {
+    [['all', '全部'], ['avatar_frame', '头像框'], ['head_accessory', '称号'], ['name_card', '名片背景']].forEach(function (pair) {
       const b = el('button', 'cat-tab' + (filter === pair[0] ? ' is-active' : ''), pair[1]);
       b.type = 'button';
       b.addEventListener('click', function () {
@@ -3869,12 +3867,15 @@ function renderPlainText(container, text) {
       const p = res.profile || {};
       const u = p.user || {};
       const card = el('div', 'profile-card');
+      applyNameCardBackground(card, u);
       const top = el('div', 'profile-top');
       const av = makeAvatar(u, 'avatar-lg');
       top.appendChild(av);
       const info = el('div', 'profile-info');
       const nameRow = el('div', 'profile-name-row');
-      nameRow.appendChild(el('strong', 'profile-name', u.display_name || u.username || '同好'));
+      const profileName = el('strong', 'profile-name', u.display_name || u.username || '同好');
+      appendTitleBadge(profileName, u);
+      nameRow.appendChild(profileName);
       nameRow.appendChild(el('span', 'muted small', '@' + (u.username || '')));
       if (Number(u.level) > 0) nameRow.appendChild(el('span', 'level-pill', 'Lv.' + u.level));
       info.appendChild(nameRow);
@@ -5373,7 +5374,7 @@ function renderPlainText(container, text) {
       const main = el('div', 'chat-msg-main');
       const meta = el('div', 'chat-msg-meta');
       const name = el('span', 'chat-msg-name', chatNameOf(m));
-      appendNameCardDeco(name, chatUser);
+      appendTitleBadge(name, chatUser);
       const time = el('span', 'chat-msg-time', chatTime(m.created_at));
       time.title = formatFull(m.created_at);
       meta.appendChild(name);
