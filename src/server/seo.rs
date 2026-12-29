@@ -655,7 +655,7 @@ pub(super) fn render_home_cards(cards: &[DiscussionCard]) -> String {
         }
         out.push_str(&format!(
             "<span class=\"metric\">{} 回复 · {} 浏览</span>",
-            d.comment_count, d.views
+            d.reply_count, d.views
         ));
         out.push_str("</div></article>\n");
     }
@@ -699,22 +699,49 @@ pub(super) fn render_topic_ssr(detail: &DiscussionDetail) -> (String, String, St
     }
     topic.push_str(&format!(
         "<span>{} 回复</span><span>{} 浏览</span>",
-        d.comment_count, d.views
+        d.reply_count, d.views
     ));
     topic.push_str("</div>");
     let excerpt_plain = clean_excerpt(&d.excerpt, 220);
-    if !excerpt_plain.is_empty() {
+    let first_post = detail
+        .posts
+        .iter()
+        .find(|p| p.is_first)
+        .or_else(|| detail.posts.iter().find(|p| p.number == 1))
+        .or_else(|| detail.posts.first());
+    let first_id = first_post.map(|p| p.id);
+    let mut first_text = String::new();
+    let mut main_body_shown = false;
+    if let Some(fp) = first_post {
+        let raw_html = fp.content_html.trim();
+        if !raw_html.is_empty() {
+            first_text = strip_html_text(raw_html);
+            topic.push_str(&format!(
+                "<div class=\"post-body topic-body\" id=\"post-{}\">{}</div>",
+                fp.id, raw_html
+            ));
+            main_body_shown = true;
+        }
+    }
+    if !main_body_shown && !excerpt_plain.is_empty() {
         topic.push_str(&format!("<p class=\"topic-excerpt\">{}</p>", html_escape(&excerpt_plain)));
     }
 
+    let reply_posts: Vec<_> = detail
+        .posts
+        .iter()
+        .filter(|p| Some(p.id) != first_id)
+        .collect();
     let mut posts = String::new();
-    let mut first_text = String::new();
-    for p in detail.posts.iter().take(10) {
+    if !reply_posts.is_empty() {
+        posts.push_str(&format!(
+            "<div class=\"posts-title\"><h2>全部回复（{}）</h2><span class=\"muted small\">按楼层顺序</span></div>",
+            d.reply_count
+        ));
+    }
+    for p in reply_posts.into_iter().take(10) {
         let text = strip_html_text(&p.content_html);
-        if p.is_first && first_text.is_empty() {
-            first_text = text.clone();
-        }
-        let display = truncate_chars(&text, if p.is_first { 6000 } else { 1200 });
+        let display = truncate_chars(&text, 1200);
         if display.is_empty() {
             continue;
         }
@@ -723,16 +750,10 @@ pub(super) fn render_topic_ssr(detail: &DiscussionDetail) -> (String, String, St
             if n.is_empty() { p.user.username.trim() } else { n }
         };
         let pname = html_escape(if pname.is_empty() { "匿名同好" } else { pname });
-        posts.push_str("<article class=\"card post-card");
-        if p.is_first {
-            posts.push_str(" post-first");
-        }
-        posts.push_str("\">");
+        posts.push_str("<article class=\"card post-card\">");
         posts.push_str(&format!(
-            "<div class=\"post-head\"><div class=\"post-author\"><strong>{}</strong></div><span class=\"floor-badge\">#{}{}</span></div>",
-            pname,
-            p.number,
-            if p.is_first { " · 楼主" } else { "" }
+            "<div class=\"post-head\"><div class=\"post-author\"><strong>{}</strong></div><span class=\"floor-badge\">#{}</span></div>",
+            pname, p.number
         ));
         posts.push_str(&format!("<div class=\"post-body\"><p>{}</p></div></article>\n", html_escape(&display)));
     }
@@ -779,12 +800,12 @@ pub(super) fn topic_jsonld(detail: &DiscussionDetail, canonical: &str) -> String
         "headline": d.title,
         "text": truncate_chars(&text, 1200),
         "author": { "@type": "Person", "name": if author_name.is_empty() { "匿名同好" } else { author_name } },
-        "commentCount": d.comment_count,
+        "commentCount": d.reply_count,
         "interactionStatistic": [
             {
                 "@type": "InteractionCounter",
                 "interactionType": "https://schema.org/CommentAction",
-                "userInteractionCount": d.comment_count
+                "userInteractionCount": d.reply_count
             },
             {
                 "@type": "InteractionCounter",

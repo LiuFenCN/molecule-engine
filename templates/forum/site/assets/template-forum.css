@@ -859,6 +859,12 @@ img { max-width: 100%; }
   color: var(--faint);
   font-size: 11.5px;
 }
+.topic-body {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.post-foot-main { justify-content: flex-end; }
 .info-card { padding: 16px 16px 12px; }
 .info-list { display: flex; flex-direction: column; }
 .info-row {
