@@ -2,41 +2,58 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { getSiteBoot } from '@/lib/site';
+import './admin.css';
 
 // ===== Design System =====
-// ===== Apple Liquid Glass Theme =====
+// 中性石墨底 + 按站点模板切换强调色（博客橙 / 论坛薄荷绿 / 导航蓝）
 const T_DARK = {
-  bg: '#000000', sidebar: 'rgba(28,28,30,0.65)', card: 'rgba(44,44,46,0.55)', cardHover: 'rgba(255,255,255,0.08)',
-  input: 'rgba(255,255,255,0.08)', inputFocus: 'rgba(255,255,255,0.12)',
-  border: 'rgba(255,255,255,0.1)', borderHover: 'rgba(255,255,255,0.16)', borderFocus: 'rgba(10,132,255,0.5)',
-  text: '#f5f5f7', textSecondary: '#98989d', textMuted: '#6e6e73', textDim: '#48484a',
-  red: '#ff453a', redLight: '#ff6961', redDark: '#ff3b30', redBg: 'rgba(255,59,48,0.12)',
+  bg: '#0b0e13', sidebar: '#11151c', topbar: 'rgba(17,21,28,0.86)', card: '#161b22', cardHover: '#1d232c',
+  input: '#0f141a', inputFocus: '#141a22',
+  border: 'rgba(255,255,255,0.08)', borderHover: 'rgba(255,255,255,0.15)', borderFocus: 'rgba(255,255,255,0.32)',
+  text: '#f2f5f8', textSecondary: '#9aa6b4', textMuted: '#6b7887', textDim: '#46515e',
+  red: '#e8632c', redLight: '#ff8a55', redDark: '#c94f1c', redBg: 'rgba(232,99,44,0.13)',
   green: '#30d158', greenBg: 'rgba(48,209,88,0.12)',
   yellow: '#ffd60a', yellowBg: 'rgba(255,214,10,0.12)',
-  blue: '#0a84ff', blueBg: 'rgba(10,132,255,0.12)',
+  blue: '#4c8dff', blueBg: 'rgba(76,141,255,0.13)',
   purple: '#bf5af2', purpleBg: 'rgba(191,90,242,0.12)',
   pink: '#ff375f', pinkBg: 'rgba(255,55,95,0.12)',
 };
 
 const T_LIGHT = {
-  bg: '#f5f5f7', sidebar: 'rgba(255,255,255,0.72)', card: 'rgba(255,255,255,0.72)', cardHover: 'rgba(0,0,0,0.03)',
-  input: 'rgba(0,0,0,0.06)', inputFocus: 'rgba(0,0,0,0.08)',
-  border: 'rgba(0,0,0,0.08)', borderHover: 'rgba(0,0,0,0.12)', borderFocus: 'rgba(0,113,227,0.5)',
-  text: '#1d1d1f', textSecondary: '#6e6e73', textMuted: '#86868b', textDim: '#aeaeb2',
-  red: '#ff3b30', redLight: '#ff6961', redDark: '#c0392b', redBg: 'rgba(255,59,48,0.08)',
-  green: '#34c759', greenBg: 'rgba(52,199,89,0.08)',
-  yellow: '#ffcc00', yellowBg: 'rgba(255,204,0,0.08)',
-  blue: '#0071e3', blueBg: 'rgba(0,113,227,0.08)',
-  purple: '#af52de', purpleBg: 'rgba(175,82,222,0.08)',
-  pink: '#ff2d55', pinkBg: 'rgba(255,45,85,0.08)',
+  bg: '#f3f5f8', sidebar: '#ffffff', topbar: 'rgba(255,255,255,0.88)', card: '#ffffff', cardHover: '#f8fafc',
+  input: '#f2f4f7', inputFocus: '#eef2f6',
+  border: 'rgba(15,23,42,0.09)', borderHover: 'rgba(15,23,42,0.16)', borderFocus: 'rgba(15,23,42,0.32)',
+  text: '#111827', textSecondary: '#5b6573', textMuted: '#8b95a3', textDim: '#b6bec9',
+  red: '#e8632c', redLight: '#ff8a55', redDark: '#c94f1c', redBg: 'rgba(232,99,44,0.10)',
+  green: '#1fa855', greenBg: 'rgba(31,168,85,0.10)',
+  yellow: '#c58b00', yellowBg: 'rgba(197,139,0,0.10)',
+  blue: '#3b77e8', blueBg: 'rgba(59,119,232,0.10)',
+  purple: '#9b45cf', purpleBg: 'rgba(155,69,207,0.10)',
+  pink: '#e63563', pinkBg: 'rgba(230,53,99,0.10)',
 };
 
-// Global theme state (shared across all components in admin)
+const TEMPLATE_ACCENTS: Record<string, { red: string; redLight: string; redDark: string; redBg: string }> = {
+  blog: { red: '#e8632c', redLight: '#ff8a55', redDark: '#c94f1c', redBg: 'rgba(232,99,44,0.13)' },
+  forum: { red: '#35c896', redLight: '#5fe0b1', redDark: '#239d73', redBg: 'rgba(53,200,150,0.13)' },
+  nav: { red: '#4c8dff', redLight: '#77a9ff', redDark: '#3570d9', redBg: 'rgba(76,141,255,0.13)' },
+};
+
 let _adminTheme: 'light' | 'dark' | 'auto' = (localStorage.getItem('admin_theme') as 'light' | 'dark' | 'auto') || 'dark';
+let _adminTemplate: string = (getSiteBoot().template || 'blog').toLowerCase();
 let _adminThemeListeners: Set<() => void> = new Set();
 
 function getAdminTheme(): 'light' | 'dark' { return _adminTheme === 'auto' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : _adminTheme; }
-function getT() { return getAdminTheme() === 'dark' ? T_DARK : T_LIGHT; }
+function getT() {
+  const base = getAdminTheme() === 'dark' ? T_DARK : T_LIGHT;
+  const accent = TEMPLATE_ACCENTS[_adminTemplate] || TEMPLATE_ACCENTS.blog;
+  return { ...base, ...accent };
+}
+function setAdminTemplate(template: string) {
+  const next = (template || 'blog').toLowerCase();
+  if (next === _adminTemplate) return;
+  _adminTemplate = next;
+  _adminThemeListeners.forEach(fn => fn());
+}
 function useAdminTheme() {
   const [, forceUpdate] = useState(0);
   useEffect(() => {
@@ -99,7 +116,7 @@ function DInput({ className = '', ...props }: React.InputHTMLAttributes<HTMLInpu
   return (
     <input
       {...props}
-      className={`w-full px-3 py-2 rounded-lg text-sm outline-none transition-all ${className}`}
+      className={`w-full px-3.5 py-2.5 rounded-[10px] text-sm outline-none transition-all ${className}`}
       style={{
         background: T.input,
         border: `1px solid ${T.border}`,
@@ -125,7 +142,7 @@ function DTextarea({ className = '', ...props }: React.TextareaHTMLAttributes<HT
   return (
     <textarea
       {...props}
-      className={`w-full px-3 py-2 rounded-lg text-sm outline-none transition-all resize-none ${className}`}
+      className={`w-full px-3.5 py-2.5 rounded-[10px] text-sm outline-none transition-all resize-none ${className}`}
       style={{
         background: T.input,
         border: `1px solid ${T.border}`,
@@ -151,13 +168,11 @@ function DCard({ children, className = '', hover = false, style, ...props }: Rea
   const [isHovered, setIsHovered] = useState(false);
   return (
     <div
-      className={`rounded-xl overflow-hidden transition-all duration-300 ${className}`}
+      className={`rounded-2xl transition-all duration-200 ${className}`}
       style={{
-        background: hover && isHovered ? 'rgba(255,255,255,0.08)' : T.card,
-        backdropFilter: 'blur(20px)',
-        WebkitBackdropFilter: 'blur(20px)',
+        background: hover && isHovered ? T.cardHover : T.card,
         border: `1px solid ${hover && isHovered ? T.borderHover : T.border}`,
-        boxShadow: hover && isHovered ? '0 4px 30px rgba(0,0,0,0.2)' : '0 1px 12px rgba(0,0,0,0.1)',
+        boxShadow: hover && isHovered ? '0 10px 30px rgba(0,0,0,0.12)' : '0 1px 2px rgba(0,0,0,0.06)',
         ...style,
       }}
       onMouseEnter={() => setIsHovered(true)}
@@ -171,12 +186,12 @@ function DCard({ children, className = '', hover = false, style, ...props }: Rea
 
 function DPageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between mb-6">
-      <div>
-        <h1 className="text-xl font-semibold" style={{ color: T.text, fontFamily: F.display }}>{title}</h1>
-        {subtitle && <p className="text-sm mt-1" style={{ color: T.textSecondary }}>{subtitle}</p>}
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between mb-6">
+      <div className="min-w-0">
+        <h1 className="text-2xl font-semibold tracking-tight" style={{ color: T.text, fontFamily: F.display }}>{title}</h1>
+        {subtitle && <p className="text-sm mt-1.5" style={{ color: T.textSecondary }}>{subtitle}</p>}
       </div>
-      {action}
+      {action && <div className="flex items-center gap-2 shrink-0">{action}</div>}
     </div>
   );
 }
@@ -429,25 +444,64 @@ function LoginPage({ onLogin }: { onLogin: (u: string, p: string) => Promise<boo
 }
 
 // ===== Navigation =====
-const NAV = [
-  { id: 'dashboard', label: '仪表盘', path: 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z' },
-  { id: 'posts', label: '文章', path: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8' },
-  { id: 'comments', label: '评论', path: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' },
-  { id: 'movies', label: '电影', path: 'M18 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM6 3v14 M22 7H2 M22 11H2 M22 15H2' },
-  { id: 'games', label: '游戏', path: 'M6 12h4M8 10v4M15 13h.01M18 11h.01 M2 6h20v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6z' },
-  { id: 'projects', label: '项目', path: 'M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0 M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5' },
-  { id: 'links', label: '友情链接', path: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71 M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' },
-  { id: 'products', label: '周边', path: 'M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z M3 6h18 M16 10a4 4 0 0 1-8 0' },
-  { id: 'diary', label: '日记', path: 'M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z' },
-  { id: 'media', label: '媒体', path: 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z' },
-  { id: 'tags', label: '标签', path: 'M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z M7 7h.01' },
-  { id: 'users', label: '用户', path: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M23 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75' },
-  { id: 'stats', label: '统计', path: 'M18 20V10 M12 20V4 M6 20v-6' },
-  { id: 'forum', label: '论坛运营', path: 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22V12h6v10' },
-  { id: 'backup', label: '备份', path: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3' },
-  { id: 'settings', label: '设置', path: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z' },
-  { id: 'changelog', label: '更新日志', path: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z' },
-];
+const NAV_DEFS: Record<string, { label: string; path: string }> = {
+  dashboard: { label: '仪表盘', path: 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z' },
+  posts: { label: '文章', path: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8' },
+  comments: { label: '评论', path: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' },
+  movies: { label: '电影', path: 'M18 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM6 3v14 M22 7H2 M22 11H2 M22 15H2' },
+  games: { label: '游戏', path: 'M6 12h4M8 10v4M15 13h.01M18 11h.01 M2 6h20v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6z' },
+  projects: { label: '项目', path: 'M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0 M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5' },
+  links: { label: '友情链接', path: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71 M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' },
+  products: { label: '周边', path: 'M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z M3 6h18 M16 10a4 4 0 0 1-8 0' },
+  diary: { label: '日记', path: 'M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z' },
+  media: { label: '媒体', path: 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z' },
+  tags: { label: '标签', path: 'M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z M7 7h.01' },
+  users: { label: '用户', path: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M23 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75' },
+  stats: { label: '统计', path: 'M18 20V10 M12 20V4 M6 20v-6' },
+  forum: { label: '论坛管理', path: 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22V12h6v10' },
+  backup: { label: '备份', path: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3' },
+  settings: { label: '站点基础设置', path: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z' },
+  changelog: { label: '更新日志', path: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z' },
+  'nav-overview': { label: '模板概览', path: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M16.24 7.76l-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z' },
+};
+
+type AdminNavGroup = { title: string; items: string[] };
+
+const TEMPLATE_META: Record<string, { name: string; desc: string }> = {
+  blog: { name: '博客站点', desc: '文章、评论、收藏与个人内容' },
+  forum: { name: '论坛社区', desc: '帖子、成员、商城装扮与论坛设置' },
+  nav: { name: '导航站点', desc: '导航目录展示与站点基础配置' },
+};
+
+const ADMIN_NAV: Record<string, AdminNavGroup[]> = {
+  blog: [
+    { title: '概览', items: ['dashboard', 'stats'] },
+    { title: '内容', items: ['posts', 'comments', 'diary', 'media', 'tags'] },
+    { title: '收藏与页面', items: ['movies', 'games', 'projects', 'links', 'products'] },
+    { title: '成员', items: ['users'] },
+    { title: '系统', items: ['backup', 'settings', 'changelog'] },
+  ],
+  forum: [
+    { title: '论坛', items: ['forum'] },
+    { title: '成员与资源', items: ['users', 'media'] },
+    { title: '系统', items: ['backup', 'settings', 'changelog'] },
+  ],
+  nav: [
+    { title: '导航站', items: ['nav-overview'] },
+    { title: '系统', items: ['backup', 'settings', 'changelog'] },
+  ],
+};
+
+function templateMeta(template?: string) {
+  return TEMPLATE_META[(template || 'blog').toLowerCase()] || { name: template || '未知模板', desc: '站点管理' };
+}
+
+function defaultPageForTemplate(template?: string) {
+  const tpl = (template || 'blog').toLowerCase();
+  if (tpl === 'forum') return 'forum';
+  if (tpl === 'nav') return 'nav-overview';
+  return 'dashboard';
+}
 
 // SVG 图标组件
 function Icon({ path, size = 18, color }: { path: string; size?: number; color?: string }) {
@@ -455,6 +509,63 @@ function Icon({ path, size = 18, color }: { path: string; size?: number; color?:
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color || 'currentColor'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
       <path d={path} />
     </svg>
+  );
+}
+
+// ===== 导航模板概览 =====
+function NavTemplateOverviewPage({ site }: { site?: { id: string; domain: string; title: string; template: string; default?: boolean } }) {
+  return (
+    <div className="admin-page">
+      <DPageHeader
+        title="导航站概览"
+        subtitle={`${site?.title || '当前导航站点'} · 导航模板（nav）只负责导航目录展示，不包含文章、评论、商城等博客/论坛功能`}
+        action={
+          <a href="/" target="_blank" rel="noreferrer" className="admin-outline-btn">打开导航站 ↗</a>
+        }
+      />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <DCard className="p-5 lg:col-span-2 space-y-4">
+          <div className="admin-kicker">TEMPLATE · NAV</div>
+          <div>
+            <h2 className="text-lg font-semibold" style={{ color: T.text }}>这个后台只管理导航站相关配置</h2>
+            <p className="text-sm mt-2 leading-relaxed" style={{ color: T.textSecondary }}>
+              后台菜单已按模板收窄：左侧只保留导航站概览和系统级配置，避免混入博客文章、评论、收藏、论坛商品等无关入口。
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="admin-info-tile">
+              <div className="admin-info-tile-title">站点标题</div>
+              <div className="admin-info-tile-value">{site?.title || '未命名导航站'}</div>
+            </div>
+            <div className="admin-info-tile">
+              <div className="admin-info-tile-title">绑定域名</div>
+              <div className="admin-info-tile-value font-mono text-[13px]">{site?.domain || window.location.host}</div>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button className="admin-solid-btn" onClick={() => (window as any).__adminNav?.('settings')}>前往站点基础设置</button>
+            <button className="admin-outline-btn" onClick={() => (window as any).__adminNav?.('backup')}>备份与迁移</button>
+          </div>
+        </DCard>
+        <DCard className="p-5 space-y-4">
+          <div className="admin-kicker">管理范围</div>
+          <div className="space-y-3 text-sm" style={{ color: T.textSecondary }}>
+            <div className="flex items-start gap-2.5">
+              <span className="admin-dot" />
+              <p><strong style={{ color: T.text }}>站点基础设置</strong>：站点标题、描述、域名、模板预设等基础信息。</p>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <span className="admin-dot" />
+              <p><strong style={{ color: T.text }}>备份与更新日志</strong>：整站备份、快照与版本记录。</p>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <span className="admin-dot" />
+              <p><strong style={{ color: T.text }}>导航数据</strong>：当前导航模板从站点静态数据读取分组与链接，不走文章/论坛数据库。</p>
+            </div>
+          </div>
+        </DCard>
+      </div>
+    </div>
   );
 }
 
@@ -3057,10 +3168,22 @@ function ChangelogPage() {
 function ForumOpsPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'orders' | 'quests' | 'products' | 'decorations' | 'reviews' | 'settings' | 'site'>('orders');
+  const [tab, setTab] = useState<'overview' | 'orders' | 'quests' | 'products' | 'decorations' | 'reviews' | 'settings' | 'site'>(() => {
+    try {
+      const saved = sessionStorage.getItem('admin_forum_tab') || '';
+      if (['overview', 'orders', 'quests', 'products', 'decorations', 'reviews', 'settings', 'site'].includes(saved)) {
+        return saved as any;
+      }
+    } catch { /* noop */ }
+    return 'overview';
+  });
   const [reviewTab, setReviewTab] = useState<'shop' | 'subject'>('shop');
   const [busy, setBusy] = useState('');
   const [shipDraft, setShipDraft] = useState<{ order_no: string; note: string } | null>(null);
+
+  useEffect(() => {
+    try { sessionStorage.setItem('admin_forum_tab', tab); } catch { /* noop */ }
+  }, [tab]);
 
   const [questForm, setQuestForm] = useState<any>(null);
   const [decorForm, setDecorForm] = useState<any>(null);
@@ -3142,12 +3265,13 @@ function ForumOpsPage() {
   const ratings: any[] = data.ratings || [];
 
   const tabs = [
+    { id: 'overview', label: '概览', count: null },
     { id: 'orders', label: '订单发货', count: orders.filter(o => o.status === 'paid').length },
-    { id: 'quests', label: '任务配置', count: quests.length },
     { id: 'products', label: '商城商品', count: products.length },
+    { id: 'quests', label: '任务配置', count: quests.length },
     { id: 'decorations', label: '装扮管理', count: decorations.length },
     { id: 'reviews', label: '评价管理', count: shopReviews.length + ratings.length },
-    { id: 'site', label: '站点设置', count: null },
+    { id: 'site', label: '论坛设置', count: null },
     { id: 'settings', label: '商城设置', count: null },
   ] as const;
 
@@ -3292,41 +3416,131 @@ function ForumOpsPage() {
 
   const saveSiteSettings = async () => {
     if (!siteForm) return;
-    await post('/admin/forum/site-settings/save/', siteForm, '站点设置已保存');
+    await post('/admin/forum/site-settings/save/', siteForm, '论坛设置已保存');
   };
 
   const setSiteFlag = (key: string, checked: boolean) => {
     setSiteForm(prev => ({ ...(prev || {}), [key]: checked ? '1' : '0' }));
   };
 
-  return (
-    <div className="p-6 space-y-5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold" style={{ color: T.text }}>论坛运营</h1>
-          <p className="text-sm mt-1" style={{ color: T.textSecondary }}>站点：{data.site_title || data.site_id} · 订单发货、任务、商品、装扮与评价集中管理</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <a href="/" target="_blank" rel="noreferrer" className="px-3 py-2 rounded-lg text-sm transition-colors" style={{ background: T.input, color: T.textSecondary }}>打开论坛 ↗</a>
-          <button onClick={load} disabled={loading} className="px-3 py-2 rounded-lg text-sm transition-colors" style={{ background: T.input, color: T.text }}>
-            {loading ? '刷新中…' : '刷新'}
-          </button>
-        </div>
-      </div>
+  const goTab = (id: string) => setTab(id as any);
+  const paidOrders = orders.filter(o => o.status === 'paid');
+  const pendingOrders = orders.filter(o => o.status === 'pending');
 
-      <div className="flex flex-wrap gap-2">
+  return (
+    <div className="admin-page">
+      <DPageHeader
+        title="论坛管理"
+        subtitle={`${data.site_title || data.site_id || '当前论坛'} · 订单、商城、装扮、评价与论坛设置`}
+        action={
+          <div className="flex items-center gap-2">
+            <a href="/" target="_blank" rel="noreferrer" className="admin-outline-btn">打开论坛 ↗</a>
+            <button onClick={load} disabled={loading} className="admin-outline-btn">{loading ? '刷新中…' : '刷新'}</button>
+          </div>
+        }
+      />
+
+      <div className="admin-tabs" role="tablist">
         {tabs.map(t => (
           <button
             key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
             onClick={() => setTab(t.id as any)}
-            className="px-3.5 py-2 rounded-lg text-sm flex items-center gap-2 transition-colors"
-            style={{ background: tab === t.id ? T.redBg : T.input, color: tab === t.id ? T.red : T.textSecondary, fontWeight: tab === t.id ? 600 : 400 }}
+            className={`admin-tab ${tab === t.id ? 'is-active' : ''}`}
           >
             {t.label}
-            {t.count !== null && <span className="text-[11px] px-1.5 py-0.5 rounded" style={{ background: tab === t.id ? T.red : T.border, color: tab === t.id ? '#fff' : T.textSecondary }}>{t.count}</span>}
+            {t.count !== null && <span className="admin-tab-count">{t.count}</span>}
           </button>
         ))}
       </div>
+
+      {/* ===== 概览 ===== */}
+      {tab === 'overview' && (
+        <div className="space-y-5">
+          <div className="admin-stat-grid">
+            <button type="button" className="admin-stat-card" onClick={() => goTab('orders')}>
+              <div className="admin-stat-label">待发货订单</div>
+              <div className="admin-stat-value" style={{ color: paidOrders.length ? '#e8632c' : T.text }}>{paidOrders.length}</div>
+              <div className="admin-stat-hint">待处理 {pendingOrders.length} · 全部 {orders.length}</div>
+            </button>
+            <button type="button" className="admin-stat-card" onClick={() => goTab('products')}>
+              <div className="admin-stat-label">商城商品</div>
+              <div className="admin-stat-value">{products.length}</div>
+              <div className="admin-stat-hint">{products.filter((p: any) => p.active !== false).length} 件上架中</div>
+            </button>
+            <button type="button" className="admin-stat-card" onClick={() => goTab('decorations')}>
+              <div className="admin-stat-label">装扮</div>
+              <div className="admin-stat-value">{decorations.length}</div>
+              <div className="admin-stat-hint">头像框、称号、名片等</div>
+            </button>
+            <button type="button" className="admin-stat-card" onClick={() => goTab('reviews')}>
+              <div className="admin-stat-label">待审评价</div>
+              <div className="admin-stat-value">{shopReviews.length + ratings.length}</div>
+              <div className="admin-stat-hint">商城评价与主题评分</div>
+            </button>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-5">
+            <DCard className="p-5 lg:col-span-3 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="admin-kicker">待处理</div>
+                  <h2 className="text-base font-semibold mt-1" style={{ color: T.text }}>待发货订单</h2>
+                </div>
+                <button type="button" className="admin-text-btn" onClick={() => goTab('orders')}>查看全部 →</button>
+              </div>
+              {paidOrders.length === 0 ? (
+                <div className="admin-empty-line">当前没有待发货订单</div>
+              ) : (
+                <div className="divide-y" style={{ borderColor: T.border }}>
+                  {paidOrders.slice(0, 5).map(o => (
+                    <div key={o.order_no} className="py-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-sm font-mono truncate" style={{ color: T.text }}>{o.order_no}</div>
+                        <div className="text-xs mt-0.5 truncate" style={{ color: T.textSecondary }}>{o.buyer} · {(o.items || []).map((it: any) => `${it.name_snapshot}×${it.qty}`).join('、') || '无商品明细'}</div>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="text-sm font-medium" style={{ color: T.text }}>¥{Number(o.total || 0).toFixed(2)}</span>
+                        <button type="button" className="admin-solid-btn admin-btn-sm" onClick={() => goTab('orders')}>去发货</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </DCard>
+
+            <DCard className="p-5 lg:col-span-2 space-y-3">
+              <div>
+                <div className="admin-kicker">快捷入口</div>
+                <h2 className="text-base font-semibold mt-1" style={{ color: T.text }}>常用配置</h2>
+              </div>
+              <div className="grid gap-2">
+                <button type="button" className="admin-quick-link" onClick={() => goTab('site')}>
+                  <span><strong>论坛设置</strong><small>首页模块、公告、分页排序、注册邮箱拦截、节日与节气装饰</small></span>
+                  <span className="admin-quick-arrow">→</span>
+                </button>
+                <button type="button" className="admin-quick-link" onClick={() => goTab('orders')}>
+                  <span><strong>订单发货</strong><small>处理已付款订单并填写发货内容</small></span>
+                  <span className="admin-quick-arrow">→</span>
+                </button>
+                <button type="button" className="admin-quick-link" onClick={() => goTab('products')}>
+                  <span><strong>商城商品</strong><small>编辑商品、库存、封面与发货链接</small></span>
+                  <span className="admin-quick-arrow">→</span>
+                </button>
+                <button type="button" className="admin-quick-link" onClick={() => goTab('decorations')}>
+                  <span><strong>装扮管理</strong><small>管理头像框、称号、名片等装扮</small></span>
+                  <span className="admin-quick-arrow">→</span>
+                </button>
+                <button type="button" className="admin-quick-link" onClick={() => goTab('settings')}>
+                  <span><strong>商城设置</strong><small>商城公告、支付说明等商城配置</small></span>
+                  <span className="admin-quick-arrow">→</span>
+                </button>
+              </div>
+            </DCard>
+          </div>
+        </div>
+      )}
 
       {/* ===== 订单发货 ===== */}
       {tab === 'orders' && (
@@ -3677,12 +3891,13 @@ function ForumOpsPage() {
         </div>
       )}
 
-      {/* ===== 站点设置 ===== */}
+      {/* ===== 论坛设置 ===== */}
       {tab === 'site' && siteForm && (
         <div className="space-y-4 max-w-4xl">
           <DCard className="p-5 space-y-5">
             <div>
-              <h2 className="text-base font-medium" style={{ color: T.text }}>站点设置</h2>
+              <h2 className="text-base font-medium" style={{ color: T.text }}>论坛设置</h2>
+              <p className="text-xs mt-1" style={{ color: T.textSecondary }}>只影响论坛前台展示与注册策略；站点标题、域名、模板在左侧「站点基础设置」里改。</p>
               <p className="text-xs mt-1" style={{ color: T.textSecondary }}>只保留新站日常运营需要改的项：刊头与首屏文案、首页模块开关、节日/节气装饰、注册邮箱防护。保存后前台刷新即生效。</p>
             </div>
 
@@ -3823,7 +4038,7 @@ function ForumOpsPage() {
             </div>
 
             <div className="border-t pt-4 flex gap-2" style={{ borderColor: T.border }}>
-              <button onClick={saveSiteSettings} disabled={busy === '/admin/forum/site-settings/save/'} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: T.red, color: '#fff' }}>{busy === '/admin/forum/site-settings/save/' ? '保存中…' : '保存站点设置'}</button>
+              <button onClick={saveSiteSettings} disabled={busy === '/admin/forum/site-settings/save/'} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: T.red, color: '#fff' }}>{busy === '/admin/forum/site-settings/save/' ? '保存中…' : '保存论坛设置'}</button>
               <button onClick={() => setSiteForm({ ...(data.site_settings || {}) })} className="px-4 py-2 rounded-lg text-sm" style={{ background: T.input, color: T.textSecondary }}>撤销修改</button>
             </div>
           </DCard>
@@ -3862,19 +4077,44 @@ function ForumOpsPage() {
 export default function AdminApp() {
   const { auth, loading, login, logout } = useAuth();
   useAdminThemeHook(); // Subscribe to theme changes - triggers re-render
-  const [page, setPage] = useState('dashboard');
+  const boot = getSiteBoot();
+  const [page, setPage] = useState<string>(() => initialAdminPage());
   const [bgTimestamp, setBgTimestamp] = useState(Date.now());
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   // 站点级管理：后台可切换管理目标站点（数据/内容/设置按站点隔离）
-  const [sites, setSites] = useState<Array<{ id: string; domain: string; title: string; template: string; default: boolean }>>([]);
+  const [sites, setSites] = useState<Array<{ id: string; domain: string; title: string; description?: string; template: string; default: boolean }>>([]);
   const [siteId, setSiteId] = useState<string>(() => localStorage.getItem('admin_site_id') || '');
+  const [currentSiteId, setCurrentSiteId] = useState<string>('');
 
-  const handleNav = useCallback((p: string) => setPage(p), []);
+  const currentSite = sites.find(s => s.id === currentSiteId) || sites.find(s => s.id === siteId) || sites.find(s => s.default) || sites[0];
+  const activeTemplate = (currentSite?.template || boot.template || 'blog').toLowerCase();
+  const navGroups = ADMIN_NAV[activeTemplate] || ADMIN_NAV.blog;
+  const allNavIds = navGroups.flatMap(g => g.items);
+  const allowedKey = allNavIds.join(',');
+  const safePage = allNavIds.includes(page) ? page : defaultPageForTemplate(activeTemplate);
+  const meta = templateMeta(activeTemplate);
+  const accent = (TEMPLATE_ACCENTS[activeTemplate] || TEMPLATE_ACCENTS.blog).red;
+  const siteTitle = currentSite?.title || boot.title || '分子引擎';
+  const siteDomain = currentSite?.domain || boot.domain || window.location.host;
+
+  const handleNav = useCallback((p: string) => {
+    setPage(p);
+    setSidebarOpen(false);
+    try {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${p}`);
+    } catch { /* noop */ }
+  }, []);
 
   useEffect(() => {
     (window as any).__adminNav = handleNav;
     return () => { delete (window as any).__adminNav; };
   }, [handleNav]);
+
+  // 应用当前模板强调色
+  useEffect(() => {
+    setAdminTemplate(activeTemplate);
+  }, [activeTemplate]);
 
   // 登录后拉取站点清单（站点切换器数据源）
   useEffect(() => {
@@ -3884,6 +4124,7 @@ export default function AdminApp() {
         if (!d?.success) return;
         const list = Array.isArray(d.sites) ? d.sites : [];
         setSites(list);
+        setCurrentSiteId(d.current || list.find((s: any) => s.default)?.id || '');
         const stored = localStorage.getItem('admin_site_id') || '';
         // 已选站点不再存在时清掉，回落到当前域名站点
         if (stored && !list.some((s: any) => s.id === stored)) {
@@ -3893,6 +4134,29 @@ export default function AdminApp() {
       })
       .catch(() => {});
   }, [auth?.ok]);
+
+  // 页面不在当前模板的管理范围时，自动回到该模板默认页
+  useEffect(() => {
+    if (!allNavIds.includes(page)) {
+      const target = defaultPageForTemplate(activeTemplate);
+      setPage(target);
+      try {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${target}`);
+      } catch { /* noop */ }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTemplate, page, allowedKey]);
+
+  // 支持浏览器前进/后退/手动改 hash
+  useEffect(() => {
+    const onHash = () => {
+      const h = window.location.hash.replace(/^#\/?/, '').split('?')[0];
+      if (h && allNavIds.includes(h)) setPage(h);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allowedKey]);
 
   // 点击空白处关闭用户菜单
   useEffect(() => {
@@ -3910,14 +4174,11 @@ export default function AdminApp() {
             className="h-8 w-8 mx-auto animate-spin rounded-full"
             style={{ border: `3px solid ${T.border}`, borderTopColor: T.red }}
           />
-          <p className="mt-3 text-sm" style={{ color: T.textSecondary }}>Loading...</p>
+          <p className="mt-3 text-sm" style={{ color: T.textSecondary }}>加载中…</p>
         </div>
       </div>
     );
   }
-
-  // 等待认证检查完成
-  if (loading) return <div style={{display:'flex',justifyContent:'center',alignItems:'center',height:'100vh',color:'#fff',background:'#000'}}>加载中...</div>;
 
   // 未登录直接在当前后台入口显示登录页，不再跳转 /login/：
   // 模板站点（如论坛）会接管 /login/，跳过去只会看到模板首页。
@@ -3941,147 +4202,199 @@ export default function AdminApp() {
     backup: <BackupPage />,
     settings: <SettingsPage />,
     changelog: <ChangelogPage />,
+    'nav-overview': <NavTemplateOverviewPage site={currentSite} />,
+  };
+
+  const pageTitle = NAV_DEFS[safePage]?.label || '仪表盘';
+  const groupTitle = navGroups.find(g => g.items.includes(safePage))?.title || meta.name;
+
+  const switchSite = (v: string) => {
+    if (v) localStorage.setItem('admin_site_id', v); else localStorage.removeItem('admin_site_id');
+    setSiteId(v);
+    window.location.reload();
   };
 
   return (
-    <div className="flex h-screen" style={{ background: T.bg, fontFamily: F.body }}>
+    <div
+      className="admin-shell"
+      style={{
+        ['--admin-accent' as any]: accent,
+        ['--admin-accent-soft' as any]: `${accent}1f`,
+        ['--admin-bg' as any]: T.bg,
+        ['--admin-card' as any]: T.card,
+        ['--admin-input' as any]: T.input,
+        ['--admin-border' as any]: T.border,
+        ['--admin-text' as any]: T.text,
+        ['--admin-text-secondary' as any]: T.textSecondary,
+        ['--admin-text-muted' as any]: T.textMuted,
+      }}
+    >
+      {sidebarOpen && <div className="admin-sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
       {/* Sidebar */}
-      <aside
-        className="w-[180px] flex flex-col py-4 shrink-0"
-        style={{ background: T.sidebar, borderRight: `1px solid ${T.border}`, backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)' }}
-      >
-        {/* Logo */}
-        <div className="px-4 mb-4 flex items-center gap-3">
-          <div
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-base font-bold shrink-0"
-            style={{ background: T.red, color: '#fff' }}
-          >
-            分
+      <aside className={`admin-sidebar ${sidebarOpen ? 'is-open' : ''}`} style={{ background: T.sidebar, borderRightColor: T.border }}>
+        <div className="admin-brand">
+          <div className="admin-brand-mark" style={{ background: accent }}>分</div>
+          <div className="min-w-0">
+            <div className="admin-brand-name" style={{ color: T.text }}>分子引擎</div>
+            <div className="admin-brand-sub" style={{ color: T.textMuted }}>管理后台</div>
           </div>
-          <span className="text-sm font-semibold" style={{ color: T.text }}>管理后台</span>
         </div>
 
-        {/* 站点切换器（一个引擎管理多个站点） */}
-        {sites.length > 1 && (
-          <div className="px-3 mb-3">
-            <label className="block mb-1" style={{ fontSize: 11, color: T.textMuted }}>管理站点</label>
+        {/* 当前站点卡片 + 站点切换器 */}
+        <div className="admin-site-card" style={{ background: T.input, borderColor: T.border }}>
+          <div className="admin-site-card-top">
+            <span className="admin-template-dot" style={{ background: accent }} />
+            <span className="admin-template-name" style={{ color: accent }}>{meta.name}</span>
+            <span className="admin-template-code" style={{ color: T.textMuted }}>{activeTemplate}</span>
+          </div>
+          {sites.length > 1 ? (
             <select
               value={siteId}
-              onChange={(e) => {
-                const v = e.target.value;
-                if (v) localStorage.setItem('admin_site_id', v); else localStorage.removeItem('admin_site_id');
-                setSiteId(v);
-                window.location.reload();
-              }}
-              className="w-full rounded-lg outline-none"
-              style={{ background: T.input, color: T.text, border: `1px solid ${T.border}`, padding: '6px 8px', fontSize: 12 }}
+              onChange={(e) => switchSite(e.target.value)}
+              className="admin-site-select"
+              style={{ background: T.card, color: T.text, borderColor: T.border }}
               title="切换要管理的站点（内容、媒体、设置按站点隔离）"
             >
-              <option value="">当前域名站点</option>
+              <option value="">当前域名站点：{siteTitle}</option>
               {sites.map(s => (
                 <option key={s.id} value={s.id}>{s.title}（{s.template}）</option>
               ))}
             </select>
-          </div>
-        )}
+          ) : (
+            <div className="admin-site-title" style={{ color: T.text }} title={siteTitle}>{siteTitle}</div>
+          )}
+          <div className="admin-site-domain" style={{ color: T.textMuted }} title={siteDomain}>{siteDomain}</div>
+        </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 flex flex-col gap-0.5 px-2 overflow-y-auto">
-          {NAV.map(n => (
-            <button
-              key={n.id}
-              onClick={() => handleNav(n.id)}
-              className="w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all text-left"
-              style={{
-                background: page === n.id ? T.redBg : 'transparent',
-                color: page === n.id ? T.red : T.textSecondary,
-              }}
-            >
-              <Icon path={n.path} size={18} color={page === n.id ? T.red : T.textSecondary} />
-              <span className="text-sm">{n.label}</span>
-            </button>
+        {/* Navigation：按模板裁剪 */}
+        <nav className="admin-nav" aria-label="后台导航">
+          {navGroups.map(group => (
+            <div className="admin-nav-group" key={group.title}>
+              <div className="admin-nav-group-title" style={{ color: T.textMuted }}>{group.title}</div>
+              {group.items.map(id => {
+                const item = NAV_DEFS[id];
+                if (!item) return null;
+                const active = safePage === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleNav(id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`admin-nav-item ${active ? 'is-active' : ''}`}
+                    style={{
+                      background: active ? `${accent}1f` : 'transparent',
+                      color: active ? accent : T.textSecondary,
+                    }}
+                  >
+                    <Icon path={item.path} size={17} color={active ? accent : T.textSecondary} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           ))}
         </nav>
 
-        {/* Theme Toggle */}
-        <div className="px-2 mt-auto">
+        {/* 底部：打开站点 + 主题切换 */}
+        <div className="admin-sidebar-foot" style={{ borderTopColor: T.border }}>
+          <a href="/" target="_blank" rel="noreferrer" className="admin-side-link" style={{ color: T.textSecondary }}>
+            <span>打开站点</span><span>↗</span>
+          </a>
           <button
+            type="button"
             onClick={cycleAdminTheme}
-            className="w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all text-left hover:bg-white/[0.05]"
+            className="admin-side-link"
             style={{ color: T.textSecondary }}
             title={_adminTheme === 'light' ? '日间模式' : _adminTheme === 'dark' ? '夜间模式' : '跟随系统'}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
               {_adminTheme === 'dark' ? (
-                <>
-                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                </>
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
               ) : _adminTheme === 'light' ? (
                 <>
                   <circle cx="12" cy="12" r="5" />
-                  <line x1="12" y1="1" x2="12" y2="3" />
-                  <line x1="12" y1="21" x2="12" y2="23" />
-                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-                  <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-                  <line x1="1" y1="12" x2="3" y2="12" />
-                  <line x1="21" y1="12" x2="23" y2="12" />
-                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-                  <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+                  <line x1="12" y1="1" x2="12" y2="3" /><line x1="12" y1="21" x2="12" y2="23" />
+                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" /><line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                  <line x1="1" y1="12" x2="3" y2="12" /><line x1="21" y1="12" x2="23" y2="12" />
+                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" /><line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
                 </>
               ) : (
                 <>
                   <circle cx="12" cy="12" r="4" />
-                  <line x1="12" y1="2" x2="12" y2="4" />
-                  <line x1="12" y1="20" x2="12" y2="22" />
-                  <line x1="2" y1="12" x2="4" y2="12" />
-                  <line x1="20" y1="12" x2="22" y2="12" />
+                  <line x1="12" y1="2" x2="12" y2="4" /><line x1="12" y1="20" x2="12" y2="22" />
+                  <line x1="2" y1="12" x2="4" y2="12" /><line x1="20" y1="12" x2="22" y2="12" />
                 </>
               )}
             </svg>
-            <span className="text-sm">{_adminTheme === 'light' ? '日间' : _adminTheme === 'dark' ? '夜间' : '自动'}</span>
+            <span>{_adminTheme === 'light' ? '日间模式' : _adminTheme === 'dark' ? '夜间模式' : '跟随系统'}</span>
           </button>
         </div>
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Header */}
-        <header
-          className="h-14 flex items-center justify-end px-6 shrink-0"
-          style={{ borderBottom: `1px solid ${T.border}`, paddingTop: '8px', paddingBottom: '8px' }}
-        >
-          <div className="flex items-center gap-3 relative">
-            <span className="text-sm" style={{ color: T.textSecondary }}>{auth.username}</span>
-            <button
-              className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold cursor-pointer transition-transform hover:scale-110"
-              style={{ background: T.red, color: '#fff' }}
-              onClick={(e) => { e.stopPropagation(); setShowUserMenu(!showUserMenu); }}
-            >
-              {auth.username[0]?.toUpperCase()}
+      <div className="admin-content-wrap">
+        <header className="admin-topbar" style={{ background: T.topbar, borderBottomColor: T.border }}>
+          <div className="admin-topbar-left">
+            <button type="button" className="admin-menu-btn" onClick={() => setSidebarOpen(true)} aria-label="打开导航">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" /></svg>
             </button>
-            {showUserMenu && (
-              <div className="absolute top-full right-0 mt-2 w-36 rounded-lg shadow-xl z-50"
-                style={{ background: T.card, border: `1px solid ${T.border}`, backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)' }}>
-                <div className="px-3 py-2" style={{ borderBottom: `1px solid ${T.border}` }}>
-                  <p className="text-sm font-medium" style={{ color: T.text }}>{auth.username}</p>
+            <div className="min-w-0">
+              <div className="admin-crumb" style={{ color: T.textMuted }}>{meta.name} <span>/</span> {groupTitle}</div>
+              <h1 className="admin-topbar-title" style={{ color: T.text }}>{pageTitle}</h1>
+            </div>
+          </div>
+          <div className="admin-topbar-right">
+            <a href="/" target="_blank" rel="noreferrer" className="admin-topbar-site" style={{ color: T.textSecondary, borderColor: T.border }} title={`打开站点 ${siteDomain}`}>
+              <span className="admin-online-dot" style={{ background: accent }} />
+              <span className="admin-topbar-site-name">{siteTitle}</span>
+              <span>↗</span>
+            </a>
+            <div className="flex items-center gap-3 relative">
+              <span className="admin-topbar-user" style={{ color: T.textSecondary }}>{auth.username}</span>
+              <button
+                type="button"
+                className="admin-avatar"
+                style={{ background: accent, color: '#fff' }}
+                onClick={(e) => { e.stopPropagation(); setShowUserMenu(!showUserMenu); }}
+                aria-label="账户菜单"
+              >
+                {auth.username[0]?.toUpperCase()}
+              </button>
+              {showUserMenu && (
+                <div className="admin-user-menu" style={{ background: T.card, borderColor: T.border }}>
+                  <div className="admin-user-menu-head" style={{ borderBottomColor: T.border }}>
+                    <p className="text-sm font-medium" style={{ color: T.text }}>{auth.username}</p>
+                    <p className="text-xs mt-0.5" style={{ color: T.textMuted }}>{meta.name} · 管理员</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { logout(); setShowUserMenu(false); }}
+                    className="admin-user-menu-item"
+                    style={{ color: T.textSecondary }}
+                  >
+                    退出登录
+                  </button>
                 </div>
-                <button
-                  onClick={() => { logout(); setShowUserMenu(false); }}
-                  className="w-full px-3 py-2 text-left text-sm transition-colors hover:bg-white/[0.05]"
-                  style={{ color: T.textSecondary }}
-                >
-                  退出登录
-                </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 overflow-y-auto p-6">
-          {pages[page] || <DashboardPage bgTimestamp={bgTimestamp} onBgUpdate={() => setBgTimestamp(Date.now())} />}
+        <main className="admin-main">
+          {pages[safePage] || <DashboardPage bgTimestamp={bgTimestamp} onBgUpdate={() => setBgTimestamp(Date.now())} />}
         </main>
       </div>
     </div>
   );
+}
+
+function initialAdminPage(): string {
+  const tpl = (getSiteBoot().template || 'blog').toLowerCase();
+  const groups = ADMIN_NAV[tpl] || ADMIN_NAV.blog;
+  const allowed = groups.flatMap(g => g.items);
+  const hash = (typeof window !== 'undefined' ? window.location.hash : '').replace(/^#\/?/, '').split('?')[0];
+  if (hash && allowed.includes(hash)) return hash;
+  return defaultPageForTemplate(tpl);
 }
