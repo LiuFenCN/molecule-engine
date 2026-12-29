@@ -449,6 +449,7 @@ impl Server {
             .route("/forum/shop-review/delete/", post(handle_admin_forum_shop_review_delete))
             .route("/forum/rating/delete/", post(handle_admin_forum_rating_delete))
             .route("/forum/settings/save/", post(handle_admin_forum_settings_save))
+            .route("/forum/site-settings/save/", post(handle_admin_forum_site_settings_save))
             .route("/seo/push/", post(handle_seo_push))
             .route("/scheduler/trigger/", post(handle_scheduler_trigger))
             .layer(middleware::from_fn(require_admin_role));

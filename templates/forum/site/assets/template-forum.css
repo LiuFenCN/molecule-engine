@@ -3151,10 +3151,41 @@ html[data-theme="light"] .hljs-meta, html[data-theme="light"] .hljs-punctuation 
   background: var(--fest-accent);
   box-shadow: 0 0 8px var(--fest-accent);
 }
+
+/* 二十四节气：更克制的季节色晕 + 右下角竖排节气大字 */
+.festival-decor--term .festival-wash {
+  background:
+    radial-gradient(95% 56% at 86% 0%, var(--fest-glow), transparent 64%),
+    radial-gradient(72% 54% at 4% 100%, var(--fest-glow-soft), transparent 74%),
+    linear-gradient(118deg, transparent 44%, var(--fest-glow-soft) 50%, transparent 56%);
+}
+.festival-term-mark {
+  position: absolute;
+  right: clamp(10px, 3.6vw, 58px);
+  bottom: clamp(54px, 10vh, 112px);
+  writing-mode: vertical-rl;
+  font-family: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", serif;
+  font-size: clamp(92px, 14vw, 208px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  color: color-mix(in srgb, var(--fest-accent) 13%, transparent);
+  -webkit-text-stroke: 1px color-mix(in srgb, var(--fest-accent) 12%, transparent);
+  user-select: none;
+}
+.festival-decor--term .festival-badge {
+  border-color: color-mix(in srgb, var(--fest-accent) 28%, transparent);
+}
 @media (max-width: 720px) {
   .festival-particle:nth-child(n + 11) { display: none; }
   .festival-moon { top: 74px; right: 14px; width: 52px; height: 52px; }
   .festival-badge { left: 12px; bottom: 12px; padding: 5px 10px; font-size: 12px; }
+  .festival-term-mark {
+    right: 2px;
+    bottom: 62px;
+    font-size: clamp(64px, 22vw, 108px);
+    color: color-mix(in srgb, var(--fest-accent) 10%, transparent);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .festival-particle { animation: none; display: none; }

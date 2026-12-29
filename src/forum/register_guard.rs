@@ -419,19 +419,43 @@ fn matches_blocked(domain: &str, blocked: &str) -> bool {
 
 /// 判断邮箱是否属于一次性/临时邮箱域名（含子域名后缀匹配）。
 pub fn is_disposable_email(email: &str) -> bool {
+    is_blocked_email(email, "")
+}
+
+/// 在内置一次性邮箱域名之外，叠加后台配置的额外拦截域名（逗号/分号/空白分隔）。
+pub fn is_blocked_email(email: &str, extra_domains: &str) -> bool {
     let domain = domain_of(email);
     if domain.is_empty() {
         return false;
     }
-    OBSERVED_DISPOSABLE_DOMAINS
+    if OBSERVED_DISPOSABLE_DOMAINS
         .iter()
         .chain(COMMON_DISPOSABLE_DOMAINS.iter())
         .any(|blocked| matches_blocked(&domain, blocked))
+    {
+        return true;
+    }
+    for raw in extra_domains.split(|c: char| {
+        c.is_whitespace() || matches!(c, ',' | ';' | '，' | '；' | '|' | '、')
+    }) {
+        let mut token = raw.trim().to_ascii_lowercase();
+        while let Some(rest) = token.strip_prefix("*.") {
+            token = rest.to_string();
+        }
+        while let Some(rest) = token.strip_prefix('@') {
+            token = rest.to_string();
+        }
+        let token = token.trim_end_matches('.');
+        if !token.is_empty() && matches_blocked(&domain, token) {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_disposable_email;
+    use super::{is_blocked_email, is_disposable_email};
 
     #[test]
     fn blocks_observed_and_common_domains() {
@@ -439,6 +463,14 @@ mod tests {
         assert!(is_disposable_email("USER@Pentec.XYZ"));
         assert!(is_disposable_email("x@sub.mailinator.com"));
         assert!(is_disposable_email("x@yopmail.com"));
+    }
+
+    #[test]
+    fn blocks_extra_admin_domains() {
+        assert!(is_blocked_email("x@spam.example.com", "spam.example.com"));
+        assert!(is_blocked_email("x@a.sub.spam.example.com", "*.spam.example.com"));
+        assert!(!is_blocked_email("x@qq.com", "spam.example.com"));
+        assert!(!is_blocked_email("x@notspam.example.com", "spam.example.com"));
     }
 
     #[test]

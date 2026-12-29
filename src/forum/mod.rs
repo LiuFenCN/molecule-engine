@@ -20,6 +20,7 @@ pub mod flarum;
 pub mod flarum_users;
 pub mod history;
 pub mod register_guard;
+pub mod site_settings;
 pub mod social;
 pub use economy::{
     AchievementQuest, BuyResult, ClaimResult, DailyQuests, Decoration, EconomyImportSummary,
@@ -2812,6 +2813,10 @@ async fn init_schema(pool: &SqlitePool) -> crate::Result<()> {
             is_pinned INTEGER NOT NULL DEFAULT 0,
             pinned_at TEXT NOT NULL DEFAULT '',
             is_deleted INTEGER NOT NULL DEFAULT 0
+        )",
+        "CREATE TABLE IF NOT EXISTS forum_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL DEFAULT ''
         )",
         "CREATE TABLE IF NOT EXISTS forum_discussion_tags (
             discussion_id INTEGER NOT NULL,

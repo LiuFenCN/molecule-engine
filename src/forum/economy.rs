@@ -1805,6 +1805,37 @@ impl ForumStore {
         }
         Ok(out)
     }
+
+    pub async fn forum_settings(&self) -> Result<HashMap<String, String>, WriteError> {
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let rows = sqlx::query("SELECT key, value FROM forum_settings")
+            .fetch_all(pool)
+            .await?;
+        let mut out = HashMap::new();
+        for r in rows {
+            let k: String = r.try_get("key").unwrap_or_default();
+            let v: String = r.try_get("value").unwrap_or_default();
+            out.insert(k, v);
+        }
+        Ok(out)
+    }
+
+    pub async fn save_forum_settings(
+        &self,
+        updates: &[(String, String)],
+    ) -> Result<HashMap<String, String>, WriteError> {
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        for (key, value) in updates {
+            sqlx::query("INSERT OR REPLACE INTO forum_settings (key, value) VALUES (?, ?)")
+                .bind(key)
+                .bind(value)
+                .execute(pool)
+                .await?;
+        }
+        self.forum_settings().await
+    }
 }
 
 /* ---------------- 离线经济数据导入 ---------------- */

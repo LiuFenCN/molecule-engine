@@ -3057,7 +3057,7 @@ function ChangelogPage() {
 function ForumOpsPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'orders' | 'quests' | 'products' | 'decorations' | 'reviews' | 'settings'>('orders');
+  const [tab, setTab] = useState<'orders' | 'quests' | 'products' | 'decorations' | 'reviews' | 'settings' | 'site'>('orders');
   const [reviewTab, setReviewTab] = useState<'shop' | 'subject'>('shop');
   const [busy, setBusy] = useState('');
   const [shipDraft, setShipDraft] = useState<{ order_no: string; note: string } | null>(null);
@@ -3066,6 +3066,7 @@ function ForumOpsPage() {
   const [decorForm, setDecorForm] = useState<any>(null);
   const [productForm, setProductForm] = useState<any>(null);
   const [settingsForm, setSettingsForm] = useState<{ notice: string; pay_name: string } | null>(null);
+  const [siteForm, setSiteForm] = useState<Record<string, string> | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -3075,6 +3076,7 @@ function ForumOpsPage() {
           setData(res.data);
           const s = res.data?.settings || {};
           setSettingsForm({ notice: s.notice || '', pay_name: s.pay_name || '' });
+          setSiteForm({ ...(res.data?.site_settings || {}) });
         } else {
           toast.error(res?.error || '加载论坛数据失败');
         }
@@ -3145,6 +3147,7 @@ function ForumOpsPage() {
     { id: 'products', label: '商城商品', count: products.length },
     { id: 'decorations', label: '装扮管理', count: decorations.length },
     { id: 'reviews', label: '评价管理', count: shopReviews.length + ratings.length },
+    { id: 'site', label: '站点设置', count: null },
     { id: 'settings', label: '商城设置', count: null },
   ] as const;
 
@@ -3166,6 +3169,16 @@ function ForumOpsPage() {
       <span className={labelCls} style={fieldLabelStyle}>{label}</span>
       {children}
       {hint && <span className="block text-[11px] mt-1" style={{ color: T.textMuted }}>{hint}</span>}
+    </label>
+  );
+
+  const CheckRow = ({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) => (
+    <label className="flex items-start gap-2.5 cursor-pointer select-none py-1">
+      <input type="checkbox" className="mt-0.5" checked={checked} onChange={e => onChange(e.target.checked)} />
+      <span className="min-w-0">
+        <span className="block text-sm" style={{ color: T.text }}>{label}</span>
+        {hint && <span className="block text-[11px] mt-0.5" style={{ color: T.textMuted }}>{hint}</span>}
+      </span>
     </label>
   );
 
@@ -3275,6 +3288,15 @@ function ForumOpsPage() {
   const saveSettings = async () => {
     if (!settingsForm) return;
     await post('/admin/forum/settings/save/', settingsForm, '商城设置已保存');
+  };
+
+  const saveSiteSettings = async () => {
+    if (!siteForm) return;
+    await post('/admin/forum/site-settings/save/', siteForm, '站点设置已保存');
+  };
+
+  const setSiteFlag = (key: string, checked: boolean) => {
+    setSiteForm(prev => ({ ...(prev || {}), [key]: checked ? '1' : '0' }));
   };
 
   return (
@@ -3652,6 +3674,101 @@ function ForumOpsPage() {
               </DCard>
             ))
           )}
+        </div>
+      )}
+
+      {/* ===== 站点设置 ===== */}
+      {tab === 'site' && siteForm && (
+        <div className="space-y-4 max-w-4xl">
+          <DCard className="p-5 space-y-5">
+            <div>
+              <h2 className="text-base font-medium" style={{ color: T.text }}>站点设置</h2>
+              <p className="text-xs mt-1" style={{ color: T.textSecondary }}>只保留新站日常运营需要改的项：刊头与首屏文案、首页模块开关、节日/节气装饰、注册邮箱防护。保存后前台刷新即生效。</p>
+            </div>
+
+            <div className="space-y-3">
+              <div className="text-sm font-medium" style={{ color: T.text }}>顶部刊头与页脚</div>
+              <div className="grid md:grid-cols-2 gap-3">
+                <Field label="刊头左侧（品牌/期数）" hint="留空恢复默认文案，最多 60 字">
+                  <DInput value={siteForm.topbar_brand || ''} onChange={e => setSiteForm({ ...siteForm, topbar_brand: e.target.value })} />
+                </Field>
+                <Field label="刊头中间（本期主题）" hint="最多 100 字">
+                  <DInput value={siteForm.topbar_mid || ''} onChange={e => setSiteForm({ ...siteForm, topbar_mid: e.target.value })} />
+                </Field>
+                <Field label="刊头右侧（补充说明）" hint="最多 80 字">
+                  <DInput value={siteForm.topbar_right || ''} onChange={e => setSiteForm({ ...siteForm, topbar_right: e.target.value })} />
+                </Field>
+                <Field label="页脚右侧状态文案" hint="显示在页脚「Powered by」右边，最多 80 字">
+                  <DInput value={siteForm.footer_note || ''} onChange={e => setSiteForm({ ...siteForm, footer_note: e.target.value })} />
+                </Field>
+              </div>
+              <div className="flex flex-wrap gap-x-8 gap-y-1">
+                <CheckRow checked={siteForm.show_topbar === '1'} onChange={v => setSiteFlag('show_topbar', v)} label="显示顶部刊头条" />
+                <CheckRow checked={siteForm.show_ticker === '1'} onChange={v => setSiteFlag('show_ticker', v)} label="显示「社区动态」滚动条" />
+              </div>
+            </div>
+
+            <div className="border-t pt-4 space-y-3" style={{ borderColor: T.border }}>
+              <div className="text-sm font-medium" style={{ color: T.text }}>首页首屏与模块</div>
+              <div className="grid md:grid-cols-2 gap-3">
+                <Field label="首屏小标题（英文 eyebrow）" hint="最多 80 字">
+                  <DInput value={siteForm.hero_eyebrow || ''} onChange={e => setSiteForm({ ...siteForm, hero_eyebrow: e.target.value })} />
+                </Field>
+                <Field label="首屏简介" hint="留空则使用站点配置里的描述；最多 200 字">
+                  <DInput value={siteForm.hero_desc || ''} onChange={e => setSiteForm({ ...siteForm, hero_desc: e.target.value })} placeholder="留空使用站点描述" />
+                </Field>
+              </div>
+              <div className="grid md:grid-cols-2 gap-x-8 gap-y-1">
+                <CheckRow checked={siteForm.show_hero === '1'} onChange={v => setSiteFlag('show_hero', v)} label="显示首屏 Hero 区" />
+                <CheckRow checked={siteForm.show_hero_stats === '1'} onChange={v => setSiteFlag('show_hero_stats', v)} label="显示首屏统计数字" />
+                <CheckRow checked={siteForm.show_popular_bar === '1'} onChange={v => setSiteFlag('show_popular_bar', v)} label="显示「常逛话题」条" />
+                <CheckRow checked={siteForm.show_hot_card === '1'} onChange={v => setSiteFlag('show_hot_card', v)} label="显示热门帖子卡片" hint="含首页右侧与帖子详情页右侧" />
+                <CheckRow checked={siteForm.show_hot_news_card === '1'} onChange={v => setSiteFlag('show_hot_news_card', v)} label="显示「今日热榜」卡片" />
+                <CheckRow checked={siteForm.show_recent_users_card === '1'} onChange={v => setSiteFlag('show_recent_users_card', v)} label="显示「新成员」卡片" />
+              </div>
+            </div>
+
+            <div className="border-t pt-4 space-y-3" style={{ borderColor: T.border }}>
+              <div className="text-sm font-medium" style={{ color: T.text }}>节日与二十四节气装饰</div>
+              <Field label="装饰模式" hint="氛围色晕 + 飘落粒子 + 左下角角标；同一天既有节日又有节气时，节日优先">
+                <select
+                  value={siteForm.festival_mode || 'auto'}
+                  onChange={e => setSiteForm({ ...siteForm, festival_mode: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg text-sm outline-none"
+                  style={inputStyle}
+                >
+                  <option value="auto">自动（节日优先，节气兜底）</option>
+                  <option value="festival">只显示传统/公历节日</option>
+                  <option value="terms">只显示二十四节气</option>
+                  <option value="off">全部关闭</option>
+                </select>
+              </Field>
+              <p className="text-[11px]" style={{ color: T.textMuted }}>临时预览可在论坛地址后加参数：节日用 ?festival=spring，节气用 ?festival=lichun、?festival=qingming 等，?festival=off 临时关闭。</p>
+            </div>
+
+            <div className="border-t pt-4 space-y-3" style={{ borderColor: T.border }}>
+              <div className="text-sm font-medium" style={{ color: T.text }}>注册邮箱守门</div>
+              <CheckRow
+                checked={siteForm.register_email_guard_enabled === '1'}
+                onChange={v => setSiteFlag('register_email_guard_enabled', v)}
+                label="拦截一次性 / 临时邮箱注册"
+                hint="内置约 300 个常见一次性邮箱域名（含子域名）；关闭后仅保留下面的自定义域名校验"
+              />
+              <Field label="额外拦截域名（每行一个，或用逗号/空格分隔）" hint="只需填写域名，如 example.com；自动匹配其子域名；最多 200 个">
+                <DTextarea
+                  rows={4}
+                  value={siteForm.register_blocked_domains || ''}
+                  onChange={e => setSiteForm({ ...siteForm, register_blocked_domains: e.target.value })}
+                  placeholder={'spam.example.com\n*.temp-mail.example.org'}
+                />
+              </Field>
+            </div>
+
+            <div className="border-t pt-4 flex gap-2" style={{ borderColor: T.border }}>
+              <button onClick={saveSiteSettings} disabled={busy === '/admin/forum/site-settings/save/'} className="px-4 py-2 rounded-lg text-sm font-medium" style={{ background: T.red, color: '#fff' }}>{busy === '/admin/forum/site-settings/save/' ? '保存中…' : '保存站点设置'}</button>
+              <button onClick={() => setSiteForm({ ...(data.site_settings || {}) })} className="px-4 py-2 rounded-lg text-sm" style={{ background: T.input, color: T.textSecondary }}>撤销修改</button>
+            </div>
+          </DCard>
         </div>
       )}
 

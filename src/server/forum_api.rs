@@ -547,11 +547,28 @@ pub(super) async fn handle_api_register(
     if email.is_empty() || !email.contains('@') || email.len() > 120 {
         return json_error(StatusCode::BAD_REQUEST, "请填写有效的邮箱地址");
     }
-    if crate::forum::register_guard::is_disposable_email(&email) {
-        return json_error(
-            StatusCode::BAD_REQUEST,
-            "该邮箱域名被判定为临时/一次性邮箱，无法用于注册。请换用常用邮箱（QQ、163、Gmail、Outlook 等）。如果这是你自己的企业邮箱被误判，请联系站长。",
-        );
+    // 注册邮箱守门：默认开启内置一次性邮箱域名库，可在后台「站点设置」关闭或追加域名。
+    let reg_host = host_of(&headers);
+    let reg_settings = state
+        .forum_store(&reg_host)
+        .forum_settings()
+        .await
+        .unwrap_or_default();
+    let guard_enabled = reg_settings
+        .get("register_email_guard_enabled")
+        .map(|v| !matches!(v.trim(), "0" | "false" | "off"))
+        .unwrap_or(true);
+    if guard_enabled {
+        let extra = reg_settings
+            .get("register_blocked_domains")
+            .map(String::as_str)
+            .unwrap_or("");
+        if crate::forum::register_guard::is_blocked_email(&email, extra) {
+            return json_error(
+                StatusCode::BAD_REQUEST,
+                "该邮箱域名被判定为临时/一次性邮箱，无法用于注册。请换用常用邮箱（QQ、163、Gmail、Outlook 等）。如果这是你自己的企业邮箱被误判，请联系站长。",
+            );
+        }
     }
     if state.user_store.get_user_by_username(&username).await.is_some() {
         return json_error(StatusCode::CONFLICT, "用户名已被占用");
@@ -613,6 +630,9 @@ pub(super) async fn handle_forum_overview(
     let tags = store.tag_tree().await.unwrap_or_default();
     let popular_tags = store.popular_tags(10).await.unwrap_or_default();
     let hot = store.hot_discussions(8).await.unwrap_or_default();
+    let site_settings = crate::forum::site_settings::public_json(
+        &store.forum_settings().await.unwrap_or_default(),
+    );
     Json(serde_json::json!({
         "ok": true,
         "site": {
@@ -625,6 +645,7 @@ pub(super) async fn handle_forum_overview(
         "tags": tags,
         "popular_tags": popular_tags,
         "hot": hot,
+        "settings": site_settings,
     }))
     .into_response()
 }

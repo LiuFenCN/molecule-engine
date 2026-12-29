@@ -1547,6 +1547,8 @@ pub(super) async fn handle_admin_forum_overview(
         Err(e) => return admin_forum_error(e),
     };
     let settings = store.shop_settings().await.unwrap_or_default();
+    let site_settings_raw = store.forum_settings().await.unwrap_or_default();
+    let site_settings = crate::forum::site_settings::admin_json(&site_settings_raw);
     Json(serde_json::json!({
         "success": true,
         "data": {
@@ -1564,6 +1566,7 @@ pub(super) async fn handle_admin_forum_overview(
                 "notice": settings.get("cathi_shop_notice").cloned().unwrap_or_default(),
                 "pay_name": settings.get("cathi_shop_pay_name").cloned().unwrap_or_default(),
             },
+            "site_settings": site_settings,
         }
     }))
     .into_response()
@@ -1763,6 +1766,34 @@ pub(super) async fn handle_admin_forum_settings_save(
             "data": {
                 "notice": map.get("cathi_shop_notice").cloned().unwrap_or_default(),
                 "pay_name": map.get("cathi_shop_pay_name").cloned().unwrap_or_default(),
+            }
+        }))
+        .into_response(),
+        Err(e) => admin_forum_error(e),
+    }
+}
+
+pub(super) async fn handle_admin_forum_site_settings_save(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let (site, store) = admin_forum_site(&state, &headers);
+    if site.template != "forum" {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "当前站点不是论坛站点"}))).into_response();
+    }
+    let existing = store.forum_settings().await.unwrap_or_default();
+    let updates = match crate::forum::site_settings::sanitize_updates(&body, &existing) {
+        Ok(v) => v,
+        Err(msg) => {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": msg}))).into_response();
+        }
+    };
+    match store.save_forum_settings(&updates).await {
+        Ok(map) => Json(serde_json::json!({
+            "success": true,
+            "data": {
+                "settings": crate::forum::site_settings::admin_json(&map),
             }
         }))
         .into_response(),

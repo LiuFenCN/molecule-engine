@@ -64,6 +64,7 @@
     shopQuery: '',
     shopSettings: null,
     shopCart: {},
+    siteSettings: null,
     adminOrderStatus: '',
     replyTarget: null,
     emojiCache: null,
@@ -111,7 +112,7 @@
     applyTheme(next);
   }
 
-  /* ---------------- 节日氛围装饰（自研，可用 ?festival=key 预览 / off 关闭） ---------------- */
+  /* ---------------- 节日 / 二十四节气氛围装饰（自研，?festival=key 预览 / off 关闭） ---------------- */
   const FESTIVALS = {
     spring:    { name: '春节',   emoji: '🧧', accent: '#d8392c', particles: ['🧧', '✨', '🌸'] },
     lantern:   { name: '元宵节', emoji: '🏮', accent: '#e8453c', particles: ['🏮', '✨', '🏮'] },
@@ -126,6 +127,42 @@
     halloween: { name: '万圣节', emoji: '🎃', accent: '#ff7518', particles: ['🎃', '🦇', '✨'] },
     christmas: { name: '圣诞节', emoji: '🎄', accent: '#0a7d3c', particles: ['❄', '✨', '🎄'] }
   };
+  const SOLAR_TERMS = {
+    xiaohan:    { name: '小寒', emoji: '❄️', accent: '#4c7da6', particles: ['❄️', '🌨️', '✨'] },
+    dahan:      { name: '大寒', emoji: '🧊', accent: '#3f6f96', particles: ['❄️', '🧊', '✨'] },
+    lichun:     { name: '立春', emoji: '🌱', accent: '#4f9d68', particles: ['🌱', '🌸', '✨'] },
+    yushui:     { name: '雨水', emoji: '🌧️', accent: '#4a8fa8', particles: ['🌧️', '💧', '🌿'] },
+    jingzhe:    { name: '惊蛰', emoji: '🦋', accent: '#6aa84f', particles: ['🌿', '🦋', '✨'] },
+    chunfen:    { name: '春分', emoji: '🌸', accent: '#d97a98', particles: ['🌸', '🌿', '✨'] },
+    qingming:   { name: '清明', emoji: '🌿', accent: '#5c9b7a', particles: ['🌿', '🍃', '🌧️'] },
+    guyu:       { name: '谷雨', emoji: '🌾', accent: '#7a9e4f', particles: ['🌾', '🌧️', '🌿'] },
+    lixia:      { name: '立夏', emoji: '☀️', accent: '#2f9e7d', particles: ['🌿', '☀️', '✨'] },
+    xiaoman:    { name: '小满', emoji: '🌾', accent: '#6a9e4f', particles: ['🌾', '🌿', '✨'] },
+    mangzhong:  { name: '芒种', emoji: '🌾', accent: '#d9a441', particles: ['🌾', '🌿', '☀️'] },
+    xiazhi:     { name: '夏至', emoji: '☀️', accent: '#e08a3a', particles: ['☀️', '🌿', '✨'] },
+    xiaoshu:    { name: '小暑', emoji: '🍉', accent: '#e0664a', particles: ['🍉', '☀️', '✨'] },
+    dashu:      { name: '大暑', emoji: '🌻', accent: '#d9822b', particles: ['🌻', '☀️', '✨'] },
+    liqiu:      { name: '立秋', emoji: '🍃', accent: '#b8863b', particles: ['🍃', '🍂', '✨'] },
+    chushu:     { name: '处暑', emoji: '🌾', accent: '#b39a52', particles: ['🌾', '🍃', '✨'] },
+    bailu:      { name: '白露', emoji: '💧', accent: '#6fa3b8', particles: ['💧', '🌾', '✨'] },
+    qiufen:     { name: '秋分', emoji: '🍂', accent: '#c47a3a', particles: ['🍂', '🌾', '✨'] },
+    hanlu:      { name: '寒露', emoji: '🍁', accent: '#b85c3a', particles: ['🍁', '🍂', '✨'] },
+    shuangjiang:{ name: '霜降', emoji: '🌫️', accent: '#8b8fa8', particles: ['🌫️', '🍂', '✨'] },
+    lidong:     { name: '立冬', emoji: '🍲', accent: '#6f7fa8', particles: ['🍂', '❄️', '✨'] },
+    xiaoxue:    { name: '小雪', emoji: '🌨️', accent: '#6b8fb5', particles: ['❄️', '🌨️', '✨'] },
+    daxue:      { name: '大雪', emoji: '❄️', accent: '#4f7fac', particles: ['❄️', '🌨️', '✨'] },
+    dongzhi:    { name: '冬至', emoji: '🥟', accent: '#d97b4a', particles: ['🥟', '❄️', '✨'] }
+  };
+  const SOLAR_TERM_KEYS = [
+    'xiaohan', 'dahan', 'lichun', 'yushui', 'jingzhe', 'chunfen',
+    'qingming', 'guyu', 'lixia', 'xiaoman', 'mangzhong', 'xiazhi',
+    'xiaoshu', 'dashu', 'liqiu', 'chushu', 'bailu', 'qiufen',
+    'hanlu', 'shuangjiang', 'lidong', 'xiaoxue', 'daxue', 'dongzhi'
+  ];
+  const SOLAR_TERM_INFO = [
+    0, 21208, 42467, 63836, 85337, 107014, 128867, 150921, 173149, 195551, 218072, 240693,
+    263343, 285989, 308563, 331033, 353350, 375494, 397447, 419210, 440795, 462224, 483532, 504758
+  ];
   const FESTIVAL_LUNAR_DATES = {
     '2024-2-10': 'spring', '2024-2-24': 'lantern', '2024-6-10': 'dragon', '2024-8-10': 'qixi', '2024-9-17': 'midautumn', '2024-10-11': 'chongyang',
     '2025-1-29': 'spring', '2025-2-12': 'lantern', '2025-5-31': 'dragon', '2025-8-29': 'qixi', '2025-10-6': 'midautumn', '2025-10-29': 'chongyang',
@@ -148,6 +185,9 @@
     halloween: [10, 31],
     christmas: [12, 25]
   };
+  let festivalDecorMode = 'auto';
+  let festivalDecorKey = '';
+
   function detectFestival(date) {
     const key = date.getFullYear() + '-' + (date.getMonth() + 1) + '-' + date.getDate();
     if (FESTIVAL_LUNAR_DATES[key]) return FESTIVAL_LUNAR_DATES[key];
@@ -161,23 +201,76 @@
     });
     return hit;
   }
-  function initFestivalDecor() {
+
+  // 经典二十四节气日期公式（1900-2100 足够准确，误差最多 1 天）。
+  function solarTermDay(year, idx) {
+    const ms = 31556925974.7 * (year - 1900) + SOLAR_TERM_INFO[idx] * 60000 + Date.UTC(1900, 0, 6, 2, 5);
+    return new Date(ms).getUTCDate();
+  }
+
+  function detectSolarTerm(date) {
+    const year = date.getFullYear();
+    if (year < 1900 || year > 2100) return null;
+    const idx = (date.getMonth()) * 2;
+    const day = date.getDate();
+    if (day === solarTermDay(year, idx)) return SOLAR_TERM_KEYS[idx];
+    if (day === solarTermDay(year, idx + 1)) return SOLAR_TERM_KEYS[idx + 1];
+    return null;
+  }
+
+  function resolveFestivalKey(date, mode) {
+    const m = mode || 'auto';
+    if (m === 'off') return null;
+    const festival = detectFestival(date);
+    const term = detectSolarTerm(date);
+    if (m === 'festival') return festival;
+    if (m === 'terms') return term;
+    // 自动模式：同一天既有节日又有节气时，节日优先。
+    return festival || term;
+  }
+
+  function removeFestivalDecor() {
+    const existing = document.querySelector('.festival-decor');
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    document.documentElement.removeAttribute('data-festival');
+    document.documentElement.removeAttribute('data-festival-kind');
+    festivalDecorKey = '';
+  }
+
+  function initFestivalDecor(mode) {
     try {
+      if (typeof mode === 'string' && mode) festivalDecorMode = mode;
       const forced = new URLSearchParams(location.search).get('festival');
-      if (forced === 'off') return;
-      const id = (forced && FESTIVALS[forced]) ? forced : detectFestival(new Date());
-      if (!id) return;
-      if (document.querySelector('.festival-decor')) return;
-      const f = FESTIVALS[id];
+      if (forced === 'off') {
+        removeFestivalDecor();
+        return;
+      }
+      let id = '';
+      if (forced && (FESTIVALS[forced] || SOLAR_TERMS[forced])) {
+        id = forced;
+      } else {
+        id = resolveFestivalKey(new Date(), festivalDecorMode) || '';
+      }
+      if (!id) {
+        removeFestivalDecor();
+        return;
+      }
+      // 同一装饰已渲染时无需重建，避免多次拉 overview 时闪烁。
+      if (festivalDecorKey === id && document.querySelector('.festival-decor')) return;
+      removeFestivalDecor();
+      festivalDecorKey = id;
+      const isTerm = !!SOLAR_TERMS[id];
+      const f = isTerm ? SOLAR_TERMS[id] : FESTIVALS[id];
       const hex = f.accent.replace('#', '');
       const rgb = parseInt(hex.substr(0, 2), 16) + ',' + parseInt(hex.substr(2, 2), 16) + ',' + parseInt(hex.substr(4, 2), 16);
       const layer = document.createElement('div');
-      layer.className = 'festival-decor';
+      layer.className = 'festival-decor ' + (isTerm ? 'festival-decor--term' : 'festival-decor--festival');
       layer.setAttribute('aria-hidden', 'true');
       layer.style.setProperty('--fest-accent', f.accent);
       layer.style.setProperty('--fest-glow', 'rgba(' + rgb + ', 0.16)');
       layer.style.setProperty('--fest-glow-soft', 'rgba(' + rgb + ', 0.07)');
       document.documentElement.setAttribute('data-festival', id);
+      document.documentElement.setAttribute('data-festival-kind', isTerm ? 'term' : 'festival');
 
       const wash = document.createElement('div');
       wash.className = 'festival-wash';
@@ -204,12 +297,19 @@
       }
       layer.appendChild(particles);
 
+      if (isTerm) {
+        const mark = document.createElement('div');
+        mark.className = 'festival-term-mark';
+        mark.textContent = f.name;
+        layer.appendChild(mark);
+      }
+
       const badge = document.createElement('div');
       badge.className = 'festival-badge';
       const dot = document.createElement('span');
       dot.className = 'festival-badge-dot';
       badge.appendChild(dot);
-      badge.appendChild(document.createTextNode(f.emoji + ' ' + f.name));
+      badge.appendChild(document.createTextNode(f.emoji + ' ' + f.name + (isTerm ? ' · 节气' : '')));
       layer.appendChild(badge);
       document.body.appendChild(layer);
     } catch (e) { /* 装饰失败不影响论坛功能 */ }
@@ -428,6 +528,92 @@
     document.getElementById('brand-mark').textContent = firstChar(title);
     document.getElementById('hero-title').textContent = title;
     document.getElementById('hero-desc').textContent = desc;
+  }
+
+  /* ---------------- 后台可自定义的站点设置（由 /api/forum/overview 下发） ---------------- */
+  const SITE_SETTING_DEFAULTS = {
+    show_topbar: '1',
+    topbar_brand: '猫HI 同好志 · 第 01 期',
+    topbar_mid: '2026 秋季特辑 / 爱好者与他们的造物',
+    topbar_right: '定价：免费 · 用爱发电',
+    show_ticker: '1',
+    show_hero: '1',
+    hero_eyebrow: 'COMMUNITY · OPEN',
+    hero_desc: '',
+    show_hero_stats: '1',
+    show_popular_bar: '1',
+    show_hot_card: '1',
+    show_hot_news_card: '1',
+    show_recent_users_card: '1',
+    festival_mode: 'auto',
+    footer_note: '开放社区'
+  };
+  function siteSettingOn(key) {
+    const merged = Object.assign({}, SITE_SETTING_DEFAULTS, state.siteSettings || {});
+    const v = merged[key];
+    return !(v === '0' || v === 'false' || v === 'off');
+  }
+  function applyForumSettings(incoming) {
+    if (incoming && typeof incoming === 'object') {
+      state.siteSettings = Object.assign({}, SITE_SETTING_DEFAULTS, incoming);
+    }
+    const s = Object.assign({}, SITE_SETTING_DEFAULTS, state.siteSettings || {});
+    const flag = function (key) {
+      const v = s[key];
+      return !(v === '0' || v === 'false' || v === 'off');
+    };
+
+    const topbar = document.querySelector('.topbar');
+    if (topbar) topbar.hidden = !flag('show_topbar');
+    const brand = document.getElementById('topbar-brand');
+    if (brand) {
+      brand.textContent = s.topbar_brand || SITE_SETTING_DEFAULTS.topbar_brand;
+      brand.hidden = !brand.textContent;
+    }
+    const mid = document.querySelector('.topbar-mid');
+    if (mid) {
+      mid.textContent = s.topbar_mid || '';
+      mid.hidden = !mid.textContent;
+    }
+    const right = document.querySelector('.topbar-right');
+    if (right) {
+      right.textContent = s.topbar_right || '';
+      right.hidden = !right.textContent;
+    }
+    const ticker = document.querySelector('.ticker');
+    if (ticker) ticker.hidden = !flag('show_ticker');
+
+    const hero = document.querySelector('.hero');
+    if (hero) hero.hidden = !flag('show_hero');
+    const eyebrow = document.getElementById('hero-eyebrow');
+    if (eyebrow) eyebrow.textContent = s.hero_eyebrow || SITE_SETTING_DEFAULTS.hero_eyebrow;
+    const heroDesc = document.getElementById('hero-desc');
+    if (heroDesc) {
+      const fallback = (state.overview && state.overview.site && state.overview.site.description)
+        || (site.description || '').trim()
+        || '聊作品、串门子、求同好。所有发帖都在这儿，不用跳走。';
+      heroDesc.textContent = (s.hero_desc || '').trim() || fallback;
+    }
+    const statStrip = document.getElementById('stat-strip');
+    if (statStrip) statStrip.hidden = !flag('show_hero_stats');
+    const popularBar = document.querySelector('.popular-bar');
+    if (popularBar) popularBar.hidden = !flag('show_popular_bar');
+    const showHot = flag('show_hot_card');
+    document.querySelectorAll('.hot-card:not(.news-card)').forEach(function (card) {
+      card.hidden = !showHot;
+    });
+    if (!flag('show_hot_news_card') && hotNewsCard) hotNewsCard.hidden = true;
+    if (!flag('show_recent_users_card') && recentUsersCard) recentUsersCard.hidden = true;
+
+    const footerState = document.getElementById('footer-state');
+    if (footerState) {
+      const note = (s.footer_note || '').trim();
+      footerState.textContent = note;
+      footerState.hidden = !note;
+    }
+
+    const fm = ['auto', 'festival', 'terms', 'off'].indexOf(s.festival_mode) >= 0 ? s.festival_mode : 'auto';
+    initFestivalDecor(fm);
   }
 
   /* ---------------- 登录态与用户卡 ---------------- */
@@ -1353,6 +1539,7 @@
       const ov = await api('/api/forum/overview');
       if (ov.popular_tags) renderPopularTags(ov.popular_tags);
       if (ov.stats) renderStats(ov.stats, ov.hot || []);
+      applyForumSettings(ov.settings || {});
       if (state.overview) state.overview.tags = state.tagTree;
     } catch (e) { /* 侧栏统计刷新失败不影响版块树 */ }
   }
@@ -1656,7 +1843,10 @@
     parts.push('欢迎来到 ' + siteTitle);
     setTickerText(parts.join('   ·   '));
     const footer = document.getElementById('footer-state');
-    if (footer) footer.textContent = '开放社区 · 共 ' + (s.discussions || 0) + ' 个话题';
+    if (footer) {
+      const note = ((state.siteSettings && state.siteSettings.footer_note) || '开放社区').trim();
+      footer.textContent = (note ? note + ' · ' : '') + '共 ' + (s.discussions || 0) + ' 个话题';
+    }
     renderMeStats();
   }
 
@@ -2149,6 +2339,10 @@
 
   async function loadRecentUsersWidget() {
     if (!recentUsersCard || !recentUsersList) return;
+    if (!siteSettingOn('show_recent_users_card')) {
+      recentUsersCard.hidden = true;
+      return;
+    }
     try {
       const res = await api('/api/forum/recent-users?limit=8');
       const items = res.items || [];
@@ -2178,6 +2372,10 @@
 
   async function loadHotNewsWidget() {
     if (!hotNewsCard || !hotNewsList) return;
+    if (!siteSettingOn('show_hot_news_card')) {
+      hotNewsCard.hidden = true;
+      return;
+    }
     try {
       const res = await api('/api/forum/hot-news');
       const items = (res.items || []).slice(0, 12);
@@ -2245,6 +2443,7 @@
     try {
       const overview = await api('/api/forum/overview');
       state.overview = overview;
+      applyForumSettings(overview.settings || {});
       if (overview.site && overview.site.title) {
         document.getElementById('hero-title').textContent = overview.site.title;
       }
@@ -2854,6 +3053,7 @@
       const overview = results[1];
       if (overview) {
         state.overview = overview;
+        applyForumSettings(overview.settings || {});
         if (overview.tags) state.tagTree = overview.tags;
         if (overview.stats) renderStats(overview.stats, overview.hot || []);
       }
@@ -3078,6 +3278,7 @@
         const ov = await api('/api/forum/overview');
         if (ov) {
           state.overview = ov;
+          applyForumSettings(ov.settings || {});
           if (ov.stats) renderStats(ov.stats, ov.hot || []);
         }
       } catch (e) { /* 顶栏动态加载失败不阻塞页面 */ }
