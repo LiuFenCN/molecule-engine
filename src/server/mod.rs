@@ -582,7 +582,10 @@ impl Server {
                 "/api/forum/collections/{cid}/items/{did}",
                 axum::routing::delete(handle_forum_collection_remove_item),
             )
-            .route("/api/forum/users/{id}", get(handle_forum_user_profile))
+            .route(
+                "/api/forum/users/{id}",
+                get(handle_forum_user_profile).delete(handle_forum_delete_user),
+            )
             .route("/api/forum/users/{id}/connections", get(handle_forum_user_connections))
             .route("/api/forum/users/{id}/collections", get(handle_forum_user_collections))
             .route("/api/forum/users/{id}/follow", post(handle_forum_user_follow))

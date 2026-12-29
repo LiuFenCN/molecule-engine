@@ -290,7 +290,12 @@ pub async fn import_from_flarum(base_url: &str, store: &ForumStore) -> crate::Re
         let number = opt_i64(&a, "number").max(1);
         let user_id = rel_id(raw, "user");
         let created_at = opt_str(&a, "createdAt");
-        let html = sanitize_html(&opt_str(&a, "contentHtml"));
+        let raw_html = opt_str(&a, "contentHtml");
+        // 旧站系统事件（改标签/改名/置顶/锁定）没有正文，导入时跳过，避免出现空白楼层。
+        if raw_html.trim().is_empty() {
+            continue;
+        }
+        let html = sanitize_html(&raw_html);
         let text = html_to_text(&html);
         *post_counts.entry(discussion_id).or_insert(0) += 1;
         if number == 1 {

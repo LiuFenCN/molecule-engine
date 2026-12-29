@@ -1938,6 +1938,28 @@ pub(super) async fn handle_forum_user_profile(
     }
 }
 
+pub(super) async fn handle_forum_delete_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    if !actor.role.can_manage_users() {
+        return json_error(StatusCode::FORBIDDEN, "仅管理员可删除用户");
+    }
+    let Ok(target_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid user id");
+    };
+    let store = state.forum_store(&host_of(&headers));
+    match store.delete_forum_user(actor.forum_user.id, target_id).await {
+        Ok(()) => Json(serde_json::json!({ "ok": true, "deleted_user_id": target_id })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
 pub(super) async fn handle_forum_user_connections(
     State(state): State<AppState>,
     headers: HeaderMap,

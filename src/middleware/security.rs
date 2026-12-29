@@ -47,6 +47,7 @@ impl SecurityHeaders {
                  font-src 'self' data:; \
                  connect-src 'self' https:; \
                  media-src 'self' blob: https:; \
+                 frame-src 'self' https://player.bilibili.com https://www.acfun.cn https://v.qq.com https://music.163.com https://www.ixigua.com https://ixigua.com; \
                  object-src 'none'; \
                  base-uri 'self'; \
                  frame-ancestors 'self'; \

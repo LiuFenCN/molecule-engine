@@ -1612,6 +1612,68 @@ impl ForumStore {
         Ok(())
     }
 
+    /// 管理员删除论坛用户：匿名化账号并解绑登录身份，保留历史帖子/回复。
+    pub async fn delete_forum_user(
+        &self,
+        actor_user_id: i64,
+        target_user_id: i64,
+    ) -> Result<(), WriteError> {
+        if actor_user_id == target_user_id {
+            return Err(WriteError::Forbidden("不能删除自己的账号".into()));
+        }
+        if target_user_id == 1 {
+            return Err(WriteError::Forbidden("不能删除站点创始管理员".into()));
+        }
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let row = sqlx::query(
+            "SELECT username, display_name FROM forum_users WHERE id = ?",
+        )
+        .bind(target_user_id)
+        .fetch_optional(pool)
+        .await?;
+        let Some(row) = row else {
+            return Err(WriteError::NotFound("用户不存在".into()));
+        };
+        let username: String = row.try_get("username").unwrap_or_default();
+        let display_name: String = row.try_get("display_name").unwrap_or_default();
+        if display_name == "已删除用户" || username.starts_with("deleted_") {
+            return Err(WriteError::Conflict("该用户已删除".into()));
+        }
+        let mut tx = pool.begin().await?;
+        for sql in [
+            "DELETE FROM forum_user_decorations WHERE user_id = ?",
+            "DELETE FROM forum_user_equipped WHERE user_id = ?",
+            "DELETE FROM forum_user_badges WHERE user_id = ?",
+            "DELETE FROM forum_legacy_profiles WHERE user_id = ?",
+            "DELETE FROM forum_user_stats WHERE user_id = ?",
+            "DELETE FROM forum_user_quests WHERE user_id = ?",
+            "DELETE FROM forum_learn_progress WHERE user_id = ?",
+            "DELETE FROM forum_tag_follows WHERE user_id = ?",
+            "DELETE FROM forum_follows WHERE follower_id = ?",
+            "DELETE FROM forum_follows WHERE followee_id = ?",
+            "DELETE FROM forum_notifications WHERE user_id = ?",
+            "DELETE FROM forum_notifications WHERE actor_user_id = ?",
+        ] {
+            sqlx::query(sql)
+                .bind(target_user_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::query(
+            "UPDATE forum_users SET
+               username = ?, display_name = '已删除用户', avatar_url = '', bio = '',
+               points = 0, level = 0, exp = 0, catcoins = 0, auth_user_id = NULL
+             WHERE id = ?",
+        )
+        .bind(format!("deleted_{}", target_user_id))
+        .bind(target_user_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn moderate_discussion(
         &self,
         discussion_id: i64,

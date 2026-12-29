@@ -4285,6 +4285,38 @@ function renderPlainText(container, text) {
       card.appendChild(stats);
       const actions = el('div', 'profile-actions');
       if (!p.is_self) actions.appendChild(createFollowButton(userId));
+      if (isAuthed() && state.me.user && state.me.user.role === 'admin' && !p.is_self && Number(u.id) !== 1 && u.display_name !== '已删除用户') {
+        const delUser = el('button', 'btn btn-danger btn-sm', '删除用户');
+        delUser.type = 'button';
+        let armed = false;
+        let armTimer = null;
+        delUser.addEventListener('click', async function () {
+          if (!armed) {
+            armed = true;
+            delUser.textContent = '确认删除？此操作不可撤销';
+            armTimer = setTimeout(function () {
+              armed = false;
+              delUser.textContent = '删除用户';
+            }, 5000);
+            return;
+          }
+          if (armTimer) clearTimeout(armTimer);
+          delUser.disabled = true;
+          delUser.textContent = '正在删除…';
+          try {
+            await apiRequest('DELETE', '/api/forum/users/' + userId);
+            showToast('用户已删除');
+            closeModal();
+            setTimeout(function () { location.reload(); }, 250);
+          } catch (err) {
+            delUser.disabled = false;
+            armed = false;
+            delUser.textContent = '删除用户';
+            showToast(err.message || '删除用户失败', true);
+          }
+        });
+        actions.appendChild(delUser);
+      }
       if (p.is_self) {
         const fa = el('a', 'btn btn-ghost btn-sm', '我的收藏与合集');
         fa.href = '/favorites'; fa.dataset.nav = 'favorites';
@@ -4371,12 +4403,175 @@ function renderPlainText(container, text) {
     slot.appendChild(box);
   }
 
+  function buildMediaEmbed(href) {
+    var url;
+    try { url = new URL(href, location.origin); } catch (e) { return null; }
+    if (!/^https?:$/.test(url.protocol)) return null;
+    var host = url.hostname.toLowerCase().replace(/^www\./, '');
+    var wrap = document.createElement('span');
+    var iframe = document.createElement('iframe');
+    iframe.loading = 'lazy';
+    iframe.allowFullscreen = true;
+    iframe.setAttribute('allowfullscreen', '');
+    iframe.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture');
+    iframe.setAttribute('referrerpolicy', 'no-referrer');
+    iframe.setAttribute('frameborder', '0');
+    wrap.className = 'media-embed';
+    wrap.appendChild(iframe);
+
+    if (host === 'bilibili.com' || host.endsWith('.bilibili.com')) {
+      var vm = /^\/video\/(BV[0-9A-Za-z]+|av\d+)/i.exec(url.pathname || '');
+      if (!vm) return null;
+      var bvid = vm[1];
+      var src = 'https://player.bilibili.com/player.html?';
+      if (/^av/i.test(bvid)) src += 'aid=' + encodeURIComponent(bvid.slice(2));
+      else {
+        if (!/^BV/.test(bvid)) bvid = 'BV' + bvid;
+        src += 'bvid=' + encodeURIComponent(bvid);
+      }
+      src += '&autoplay=0&danmaku=0&high_quality=1';
+      var page = url.searchParams.get('p');
+      if (page && /^\d+$/.test(page)) src += '&p=' + page;
+      iframe.src = src;
+      wrap.classList.add('media-embed-video');
+      return wrap;
+    }
+    if (host === 'acfun.cn' || host.endsWith('.acfun.cn')) {
+      var am = /^\/v\/ac(\d+)/i.exec(url.pathname || '');
+      if (!am) return null;
+      iframe.src = 'https://www.acfun.cn/player/ac' + am[1];
+      wrap.classList.add('media-embed-video');
+      return wrap;
+    }
+    if (host === 'v.qq.com') {
+      var vid = '';
+      var tm = /^\/x\/cover\/[^/]+\/([A-Za-z0-9]+)\.html/.exec(url.pathname || '')
+        || /^\/x\/page\/([A-Za-z0-9]+)\.html/.exec(url.pathname || '')
+        || /^\/cover\/[^/]+\/[^/]+\/([A-Za-z0-9]+)\.html/.exec(url.pathname || '')
+        || /^\/page\/[^/]+\/[^/]+\/[^/]+\/([A-Za-z0-9]+)\.html/.exec(url.pathname || '');
+      if (tm) vid = tm[1];
+      if (!vid) vid = url.searchParams.get('vid') || '';
+      if (!/^[A-Za-z0-9]+$/.test(vid)) return null;
+      iframe.src = 'https://v.qq.com/txp/iframe/player.html?vid=' + encodeURIComponent(vid) + '&tiny=0&auto=0';
+      wrap.classList.add('media-embed-video');
+      return wrap;
+    }
+    if (host === 'music.163.com') {
+      var hashPath = (url.hash || '').replace(/^#/, '');
+      var mm = /^\/?(song|album|playlist)(?:\/|[?/]|$)/i.exec(url.pathname || '')
+        || /^\/?(song|album|playlist)(?:\/|[?/]|$)/i.exec(hashPath);
+      var mode = mm ? mm[1].toLowerCase() : '';
+      if (!mode) return null;
+      var hashQuery = hashPath.indexOf('?') >= 0 ? new URLSearchParams(hashPath.split('?')[1]) : new URLSearchParams();
+      var mid = url.searchParams.get('id') || hashQuery.get('id') || '';
+      if (!mid) {
+        var idm = /\/(song|album|playlist)\/(\d+)/i.exec((url.pathname || '') + '/' + hashPath);
+        if (idm) mid = idm[2];
+      }
+      if (!/^\d+$/.test(mid)) return null;
+      var type = mode === 'song' ? 2 : (mode === 'album' ? 1 : 0);
+      var playerH = type === 2 ? 66 : 450;
+      iframe.src = 'https://music.163.com/outchain/player?type=' + type + '&id=' + mid + '&auto=0&height=' + playerH;
+      if (type === 2) wrap.classList.add('media-embed-audio');
+      else wrap.classList.add('media-embed-album');
+      return wrap;
+    }
+    if (host === 'ixigua.com') {
+      var im = /^\/(?:iframe\/)?(\d{6,})/.exec(url.pathname || '');
+      if (!im) return null;
+      iframe.src = 'https://www.ixigua.com/iframe/' + im[1] + '?autoPlay=0';
+      wrap.classList.add('media-embed-video');
+      return wrap;
+    }
+    return null;
+  }
+
+  function hydrateMediaEmbeds(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('a[href]').forEach(function (a) {
+      if (a.closest('pre, code')) return;
+      var href = (a.getAttribute('href') || '').trim();
+      var label = (a.textContent || '').trim();
+      if (!href || !label) return;
+      if (label !== href && label !== href.replace(/\/$/, '')) return;
+      var media = buildMediaEmbed(href);
+      if (!media) return;
+      var para = a.closest('p');
+      if (para && para.textContent.trim() === label) {
+        para.parentNode.replaceChild(media, para);
+      } else if (a.parentNode) {
+        a.parentNode.replaceChild(media, a);
+      }
+    });
+  }
+
+  function linkifyPlainUrls(root) {
+    if (!root || !root.ownerDocument) return;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (node) {
+        var par = node.parentNode;
+        while (par && par !== root) {
+          if (/^(A|CODE|PRE|SCRIPT|STYLE|IFRAME)$/.test(par.nodeName)) return NodeFilter.FILTER_REJECT;
+          par = par.parentNode;
+        }
+        return node.nodeValue && /https?:\/\//i.test(node.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      }
+    });
+    var nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(function (node) {
+      var text = node.nodeValue || '';
+      var re = /https?:\/\/[^\s<>"']+/gi;
+      var frag = document.createDocumentFragment();
+      var last = 0;
+      var m;
+      while ((m = re.exec(text))) {
+        var raw = m[0];
+        var trail = '';
+        while (raw.length && /[.,;:!?，。；：！？、）】》」』]$/.test(raw)) {
+          trail = raw.slice(-1) + trail;
+          raw = raw.slice(0, -1);
+        }
+        while (raw.slice(-1) === ')' && ((raw.match(/\(/g) || []).length < (raw.match(/\)/g) || []).length)) {
+          trail = ')' + trail;
+          raw = raw.slice(0, -1);
+        }
+        if (!raw) continue;
+        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        var a = document.createElement('a');
+        a.href = raw;
+        a.textContent = raw;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer nofollow';
+        frag.appendChild(a);
+        if (trail) frag.appendChild(document.createTextNode(trail));
+        last = m.index + m[0].length;
+      }
+      if (!frag.childNodes.length) return;
+      if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+      if (node.parentNode) node.parentNode.replaceChild(frag, node);
+    });
+  }
+
   function hydratePostContent(root) {
     if (!root || !root.querySelectorAll) return;
     root.querySelectorAll('img[src*="/forum-emojis/"]').forEach(function (img) {
       img.classList.add('inline-emoji-img');
       img.loading = 'lazy';
     });
+    root.querySelectorAll('img:not(.inline-emoji-img)').forEach(function (img) {
+      img.classList.add('post-img');
+      img.loading = 'lazy';
+    });
+    root.querySelectorAll('a.user-mention[data-user-id]').forEach(function (a) {
+      a.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        var uid = Number(a.getAttribute('data-user-id'));
+        if (uid > 0) openUserProfileModal(uid);
+      });
+    });
+    linkifyPlainUrls(root);
+    hydrateMediaEmbeds(root);
     // 把正文里的 [poll=ID] 文本节点替换成投票容器
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const matches = [];
