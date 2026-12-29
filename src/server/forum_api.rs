@@ -940,12 +940,118 @@ pub(super) async fn handle_forum_moderate(
         .moderate_discussion(
             discussion_id,
             body.get("is_sticky").and_then(|v| v.as_bool()),
+            body.get("tag_sticky").and_then(|v| v.as_bool()),
             body.get("is_locked").and_then(|v| v.as_bool()),
             body.get("has_best_answer").and_then(|v| v.as_bool()),
         )
         .await
     {
         Ok(()) => Json(serde_json::json!({ "ok": true, "discussion_id": discussion_id })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_pin_post(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    if !actor.role.can_moderate() {
+        return json_error(StatusCode::FORBIDDEN, "该操作需要管理员或编辑权限");
+    }
+    let Ok(post_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid post id");
+    };
+    let pinned = body.get("pinned").and_then(|v| v.as_bool()).unwrap_or(true);
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store.set_post_pinned(post_id, pinned).await {
+        Ok(discussion_id) => Json(serde_json::json!({
+            "ok": true,
+            "post_id": post_id,
+            "pinned": pinned,
+            "discussion_id": discussion_id
+        }))
+        .into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_tag_create(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    if !actor.role.can_moderate() {
+        return json_error(StatusCode::FORBIDDEN, "该操作需要管理员或编辑权限");
+    }
+    let raw_name = body_str(&body, "name").trim();
+    let parent_id = body_i64(&body, "parent_id");
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store.create_tag_path(parent_id, raw_name).await {
+        Ok(tags) => {
+            let tag = tags.last().cloned().unwrap_or_default();
+            Json(serde_json::json!({ "ok": true, "tags": tags, "tag": tag })).into_response()
+        }
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_tag_update(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    if !actor.role.can_moderate() {
+        return json_error(StatusCode::FORBIDDEN, "该操作需要管理员或编辑权限");
+    }
+    let Ok(tag_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid tag id");
+    };
+    let name = body.get("name").and_then(|v| v.as_str());
+    let color = body.get("color").and_then(|v| v.as_str());
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store.update_tag(tag_id, name, color).await {
+        Ok(tag) => Json(serde_json::json!({ "ok": true, "tag": tag })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_tag_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    if !actor.role.can_moderate() {
+        return json_error(StatusCode::FORBIDDEN, "该操作需要管理员或编辑权限");
+    }
+    let Ok(tag_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid tag id");
+    };
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    match store.delete_tag(tag_id).await {
+        Ok(()) => Json(serde_json::json!({ "ok": true, "tag_id": tag_id })).into_response(),
         Err(e) => write_error(e),
     }
 }
@@ -2267,6 +2373,23 @@ pub(super) async fn handle_forum_shop_review_create(
         .await
     {
         Ok(review) => Json(serde_json::json!({ "ok": true, "review": review })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+pub(super) async fn handle_forum_polls_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let store = state.forum_store(&host_of(&headers));
+    match store.list_polls(opt_viewer_id(&actor), 30).await {
+        Ok(items) => Json(serde_json::json!({
+            "ok": true,
+            "items": items,
+            "total": items.len()
+        }))
+        .into_response(),
         Err(e) => write_error(e),
     }
 }

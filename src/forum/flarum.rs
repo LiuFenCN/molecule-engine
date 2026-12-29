@@ -377,6 +377,7 @@ pub async fn import_from_flarum(base_url: &str, store: &ForumStore) -> crate::Re
             votes: opt_i64(&a, "votes"),
             views: 0,
             is_sticky: a.get("isSticky").and_then(Value::as_bool).unwrap_or(false),
+            tag_sticky: a.get("tagSticky").and_then(Value::as_bool).unwrap_or(false),
             is_locked: a.get("isLocked").and_then(Value::as_bool).unwrap_or(false),
             has_best_answer: a
                 .get("hasBestAnswer")

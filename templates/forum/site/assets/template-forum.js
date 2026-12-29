@@ -97,7 +97,13 @@
   }
   function initTheme() {
     const saved = safeStorageGet('forum_theme');
-    applyTheme(saved === 'dark' ? 'dark' : 'light');
+    if (saved === 'dark' || saved === 'light') {
+      applyTheme(saved);
+      return;
+    }
+    // 与旧站 cathi-auto-theme 一致：未手动切换过时，7:00-19:00 日间、其余时间夜间。
+    const hour = new Date().getHours();
+    applyTheme(hour >= 19 || hour < 7 ? 'dark' : 'light');
   }
   function toggleTheme() {
     const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
@@ -1178,52 +1184,271 @@
   function buildTagPicker(selectedIds) {
     const selected = new Set((selectedIds || []).map(Number));
     const box = el('div', 'tag-picker');
-    const leaves = flattenLeafTags();
-    if (!leaves.length) {
-      box.appendChild(el('div', 'muted small', '版块尚未加载，请刷新页面重试'));
-      return { node: box, selected: function () { return Array.from(selected); } };
-    }
-    const groups = new Map();
-    leaves.forEach(function (item) {
-      if (!groups.has(item.group)) groups.set(item.group, []);
-      groups.get(item.group).push(item.tag);
-    });
-    groups.forEach(function (tags, groupName) {
-      const groupEl = el('div', 'tag-picker-group');
-      groupEl.appendChild(el('div', 'tag-picker-title', groupName));
-      const chips = el('div', 'tag-picker-chips');
-      tags.forEach(function (t) {
-        const label = el('label', 'tag-option');
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.value = String(t.id);
-        cb.checked = selected.has(Number(t.id));
-        cb.addEventListener('change', function () {
-          if (cb.checked) {
-            if (selected.size >= 5) {
-              cb.checked = false;
-              showToast('最多选择 5 个版块', true);
-              return;
+    function render() {
+      clear(box);
+      const leaves = flattenLeafTags();
+      if (!leaves.length) {
+        box.appendChild(el('div', 'muted small', '版块尚未加载，请刷新页面重试'));
+        return;
+      }
+      const groups = new Map();
+      leaves.forEach(function (item) {
+        if (!groups.has(item.group)) groups.set(item.group, []);
+        groups.get(item.group).push(item.tag);
+      });
+      groups.forEach(function (tags, groupName) {
+        const groupEl = el('div', 'tag-picker-group');
+        groupEl.appendChild(el('div', 'tag-picker-title', groupName));
+        const chips = el('div', 'tag-picker-chips');
+        tags.forEach(function (t) {
+          const label = el('label', 'tag-option');
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.value = String(t.id);
+          cb.checked = selected.has(Number(t.id));
+          cb.addEventListener('change', function () {
+            if (cb.checked) {
+              if (selected.size >= 5) {
+                cb.checked = false;
+                showToast('最多选择 5 个版块', true);
+                return;
+              }
+              selected.add(Number(t.id));
+            } else {
+              selected.delete(Number(t.id));
             }
-            selected.add(Number(t.id));
-          } else {
-            selected.delete(Number(t.id));
-          }
+            label.classList.toggle('is-checked', cb.checked);
+          });
           label.classList.toggle('is-checked', cb.checked);
+          label.appendChild(cb);
+          const dot = el('span', 'tag-dot', firstChar(t.name));
+          dot.style.background = tagColor(t);
+          label.appendChild(dot);
+          label.appendChild(el('span', '', t.name));
+          if (t.description) label.title = t.description;
+          chips.appendChild(label);
         });
-        label.classList.toggle('is-checked', cb.checked);
-        label.appendChild(cb);
+        groupEl.appendChild(chips);
+        box.appendChild(groupEl);
+      });
+    }
+    render();
+    return {
+      node: box,
+      selected: function () { return Array.from(selected); },
+      refresh: render,
+      addSelected: function (id) { selected.add(Number(id)); render(); },
+    };
+  }
+
+  async function reloadTagTree() {
+    const res = await api('/api/forum/tags');
+    state.tagTree = res.tags || [];
+    renderTagTree(state.tagTree);
+    try {
+      const ov = await api('/api/forum/overview');
+      if (ov.popular_tags) renderPopularTags(ov.popular_tags);
+      if (ov.stats) renderStats(ov.stats, ov.hot || []);
+      if (state.overview) state.overview.tags = state.tagTree;
+    } catch (e) { /* 侧栏统计刷新失败不影响版块树 */ }
+  }
+
+  async function quickCreateTag(raw, picker) {
+    const name = String(raw || '').trim();
+    if (!name) {
+      showToast('请输入版块名，例如：技术 / 编程', true);
+      return;
+    }
+    try {
+      const res = await apiRequest('POST', '/api/forum/tags', { name: name });
+      await reloadTagTree();
+      if (picker) {
+        if (picker.refresh) picker.refresh();
+        if (res.tag && res.tag.id) picker.addSelected(res.tag.id);
+      }
+      showToast('版块「' + ((res.tag && res.tag.name) || name) + '」已就绪并选中');
+    } catch (e) {
+      showToast(e.message || '新建版块失败', true);
+    }
+  }
+
+  function makeQuickTagCreateRow(picker) {
+    if (!canModerate()) return null;
+    const row = el('div', 'quick-tag-row');
+    const input = makeInput('quick_tag', 'text', '快速新建版块：父/子/孙（最多 3 级）');
+    const btn = el('button', 'btn btn-ghost btn-sm', '＋ 新建并选中');
+    btn.type = 'button';
+    let busy = false;
+    async function submit() {
+      if (busy) return;
+      busy = true;
+      btn.disabled = true;
+      try { await quickCreateTag(input.value, picker); input.value = ''; }
+      finally { busy = false; btn.disabled = false; }
+    }
+    btn.addEventListener('click', submit);
+    input.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        submit();
+      }
+    });
+    row.appendChild(input);
+    row.appendChild(btn);
+    return row;
+  }
+
+  async function openTagManagerModal() {
+    if (!canModerate()) {
+      showToast('仅管理员或编辑可以管理版块', true);
+      return;
+    }
+    openModal('版块管理', el('div', 'state small', '正在加载版块…'));
+    try {
+      const res = await api('/api/forum/tags');
+      renderTagManager(res.tags || []);
+    } catch (e) {
+      openModal('版块管理', el('div', 'state small', e.message || '版块加载失败'));
+    }
+  }
+
+  function renderTagManager(tags) {
+    const box = el('div', 'tag-manage');
+    let total = 0;
+    function countAll(list) {
+      (list || []).forEach(function (t) {
+        total++;
+        if (t.children && t.children.length) countAll(t.children);
+      });
+    }
+    countAll(tags);
+    const top = el('div', 'tag-manage-top');
+    const note = el('div', 'tag-manage-note');
+    note.appendChild(el('strong', '', '版块管理'));
+    note.appendChild(el('span', 'muted small', ' 共 ' + total + ' 个版块，最多 3 级；删除版块会移除话题与该版块的关联。'));
+    top.appendChild(note);
+    const addRoot = el('button', 'btn btn-primary btn-sm', '＋ 新建一级版块');
+    addRoot.type = 'button';
+    addRoot.addEventListener('click', function () { openTagEditorModal(null, null); });
+    top.appendChild(addRoot);
+    box.appendChild(top);
+
+    const list = el('div', 'tag-manage-list');
+    if (!tags.length) {
+      list.appendChild(el('div', 'state small', '还没有版块，先新建一个吧。'));
+    }
+    function walk(nodes, depth) {
+      (nodes || []).forEach(function (t) {
+        const row = el('div', 'tag-manage-row');
+        row.style.paddingLeft = (10 + depth * 20) + 'px';
         const dot = el('span', 'tag-dot', firstChar(t.name));
         dot.style.background = tagColor(t);
-        label.appendChild(dot);
-        label.appendChild(el('span', '', t.name));
-        if (t.description) label.title = t.description;
-        chips.appendChild(label);
+        row.appendChild(dot);
+        const info = el('span', 'tag-manage-info');
+        info.appendChild(el('strong', '', t.name));
+        const meta = ['#' + t.id];
+        if (depth === 0) meta.push('一级');
+        else if (depth === 1) meta.push('二级');
+        else meta.push('三级');
+        meta.push((Number(t.discussion_count) || 0) + ' 个话题');
+        info.appendChild(el('span', 'muted small', meta.join(' · ')));
+        row.appendChild(info);
+        const ops = el('div', 'tag-manage-ops');
+        if (depth < 2) {
+          const addChild = el('button', 'btn-mini', '＋ 子版块');
+          addChild.type = 'button';
+          addChild.addEventListener('click', function () { openTagEditorModal(null, t); });
+          ops.appendChild(addChild);
+        }
+        const editBtn = el('button', 'btn-mini', '编辑');
+        editBtn.type = 'button';
+        editBtn.addEventListener('click', function () { openTagEditorModal(t, null); });
+        ops.appendChild(editBtn);
+        const delBtn = el('button', 'btn-mini btn-mini-danger', '删除');
+        delBtn.type = 'button';
+        delBtn.addEventListener('click', function () {
+          openConfirmModal('删除版块', '确定删除版块「' + t.name + '」吗？' + ((t.children || []).length ? '请先删除它的子版块。' : '删除后，该版块下的话题将不再归属此版块（话题本身保留）。'), '确认删除', async function () {
+            try {
+              await apiRequest('DELETE', '/api/forum/tags/' + t.id);
+              closeModal();
+              if (state.activeTag === t.id) {
+                state.activeTag = null;
+                state.activeTagName = '';
+              }
+              await reloadTagTree();
+              showToast('已删除版块「' + t.name + '」');
+              if (!state.economyPage && !state.currentDetailId) loadFeed();
+              await openTagManagerModal();
+            } catch (e) {
+              showToast(e.message || '删除版块失败', true);
+              throw e;
+            }
+          });
+        });
+        ops.appendChild(delBtn);
+        row.appendChild(ops);
+        list.appendChild(row);
+        if (t.children && t.children.length) walk(t.children, depth + 1);
       });
-      groupEl.appendChild(chips);
-      box.appendChild(groupEl);
+    }
+    walk(tags, 0);
+    box.appendChild(list);
+    openModal('版块管理', box);
+  }
+
+  function openTagEditorModal(tag, parent) {
+    const isEdit = !!tag;
+    const form = el('form', 'modal-form');
+    const err = el('div', 'form-error');
+    err.hidden = true;
+    form.appendChild(err);
+    if (parent) form.appendChild(el('p', 'form-hint form-hint-top', '新建「' + parent.name + '」的子版块'));
+    else if (isEdit && tag.parent_id) form.appendChild(el('p', 'form-hint form-hint-top', '编辑版块 #' + tag.id));
+    else if (isEdit) form.appendChild(el('p', 'form-hint form-hint-top', '编辑一级版块 #' + tag.id));
+    else form.appendChild(el('p', 'form-hint form-hint-top', '新建一级版块（如需一次建多级，可在名称里用 / 分隔）'));
+    const nameInput = makeInput('name', 'text', isEdit ? '版块名称' : (parent ? '子版块名称' : '版块名称，例如：技术 / 编程'), isEdit ? (tag.name || '') : '');
+    nameInput.maxLength = 30;
+    form.appendChild(makeField('版块名称', nameInput));
+    let colorInput = null;
+    if (isEdit) {
+      const colorRow = el('div', 'tag-color-row');
+      colorInput = document.createElement('input');
+      colorInput.type = 'color';
+      colorInput.name = 'color';
+      const c = /^#[0-9a-fA-F]{6}$/.test(tag.color || '') ? tag.color : '#e7662e';
+      colorInput.value = c;
+      colorRow.appendChild(colorInput);
+      colorRow.appendChild(el('span', 'muted small', '版块主题色'));
+      form.appendChild(makeField('主题色', colorRow));
+    }
+    const submit = modalFormButtons(form, isEdit ? '保存修改' : '创建版块');
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      formError(form, '');
+      const name = nameInput.value.trim();
+      if (!name) { formError(form, '请输入版块名称'); return; }
+      submit.disabled = true;
+      submit.textContent = isEdit ? '保存中…' : '创建中…';
+      try {
+        if (isEdit) {
+          await apiRequest('PATCH', '/api/forum/tags/' + tag.id, { name: name, color: colorInput ? colorInput.value : undefined });
+          showToast('版块已更新');
+        } else {
+          const payload = { name: name };
+          if (parent) payload.parent_id = parent.id;
+          const res = await apiRequest('POST', '/api/forum/tags', payload);
+          showToast('已新建版块「' + ((res.tag && res.tag.name) || name) + '」');
+        }
+        await reloadTagTree();
+        await openTagManagerModal();
+        if (!state.economyPage && !state.currentDetailId) loadFeed();
+      } catch (e2) {
+        formError(form, e2.message || '保存失败');
+        submit.disabled = false;
+        submit.textContent = isEdit ? '保存修改' : '创建版块';
+      }
     });
-    return { node: box, selected: function () { return Array.from(selected); } };
+    openModal(isEdit ? '编辑版块' : '新建版块', form);
   }
 
   function openComposerModal(preTagId) {
@@ -1236,6 +1461,8 @@
     form.appendChild(makeField('标题', titleInput));
     const picker = buildTagPicker(preTagId ? [preTagId] : []);
     form.appendChild(makeField('发布到版块（必选 1–5 个）', picker.node));
+    const quickRow = makeQuickTagCreateRow(picker);
+    if (quickRow) form.appendChild(quickRow);
     const contentArea = makeTextarea('content', '写下正文… 支持 Markdown：**加粗**、列表、链接、代码块', '', 10);
     form.appendChild(makeField('正文', contentArea, 'Markdown 语法；原始 HTML 不会被执行'));
 
@@ -1443,7 +1670,17 @@
       const children = t.children || [];
       if (children.length) {
         const box = el('div', 'tag-children');
-        children.forEach(function (c) { box.appendChild(makeTagRow(c, true)); });
+        function appendLevel(nodes, parentBox, depth) {
+          (nodes || []).forEach(function (c) {
+            parentBox.appendChild(makeTagRow(c, true));
+            if (c.children && c.children.length) {
+              const sub = el('div', 'tag-children tag-children-deep');
+              appendLevel(c.children, sub, depth + 1);
+              parentBox.appendChild(sub);
+            }
+          });
+        }
+        appendLevel(children, box, 1);
         group.appendChild(box);
         const caret = row.querySelector('.tag-caret');
         const syncCaret = function () {
@@ -1540,6 +1777,67 @@
     btn.disabled = false;
   }
 
+  async function copyShareText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* fall through */ }
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  async function shareDiscussion(d) {
+    if (!d || !d.id) return;
+    const url = location.origin + '/d/' + d.id;
+    const ok = await copyShareText(url);
+    showToast(ok ? '话题链接已复制，可以分享给朋友了' : '复制失败，请从地址栏复制链接', !ok);
+  }
+
+  function openTipModal(d) {
+    if (!d || !d.id) return;
+    if (!isAuthed()) {
+      openAuthModal('login', '登录后即可给帖子投币');
+      return;
+    }
+    const wrap = el('div', 'tip-modal');
+    wrap.appendChild(el('p', 'tip-modal-title', '给「' + (d.title || '这个话题') + '」投币'));
+    const meId = currentForumUserId();
+    if (meId && d.user && Number(d.user.id) === Number(meId)) {
+      wrap.appendChild(el('p', 'muted small', '不能给自己的帖子投币哦。'));
+      openModal('投币', wrap);
+      return;
+    }
+    wrap.appendChild(el('p', 'muted small', '投币会从你的猫猫币余额扣除，直接转给作者；每条帖子每天最多投 3 次。'));
+    const group = el('div', 'tip-actions');
+    [1, 3, 5].forEach(function (amount) {
+      const b = el('button', 'tip-btn', '投 ' + amount + ' 🐱');
+      b.type = 'button';
+      b.addEventListener('click', async function () {
+        group.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+        try {
+          const res = await apiRequest('POST', '/api/forum/shop/tip', { discussionId: d.id, amount: amount });
+          showToast('投币成功！作者收到 ' + res.amount + ' 枚，你还有 ' + res.left + ' 猫猫币');
+          closeModal();
+          await loadMe();
+        } catch (e) {
+          showToast(e.message || '投币失败', true);
+          group.querySelectorAll('button').forEach(function (x) { x.disabled = false; });
+        }
+      });
+      group.appendChild(b);
+    });
+    wrap.appendChild(group);
+    openModal('给帖子投币', wrap);
+  }
+
   function buildFeedCard(d) {
     const card = el('article', 'card feed-card');
 
@@ -1560,6 +1858,7 @@
 
     const tags = el('div', 'feed-tags');
     if (d.is_sticky) tags.appendChild(el('span', 'badge badge-pin', '置顶'));
+    if (d.tag_sticky) tags.appendChild(el('span', 'badge badge-sub-pin', '版内置顶'));
     if (d.is_locked) tags.appendChild(el('span', 'badge badge-lock', '已锁定'));
     if (d.has_best_answer) tags.appendChild(el('span', 'badge badge-best', '最佳答案'));
     (d.tags || []).slice(0, 2).forEach(function (t) {
@@ -1589,6 +1888,18 @@
     bmBtn.setAttribute('aria-pressed', d.bookmarked ? 'true' : 'false');
     bmBtn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); toggleFeedBookmark(d, bmBtn); });
     footer.appendChild(bmBtn);
+    const tipBtn = el('button', 'metric feed-act-btn feed-tip-btn', '🐱 投币');
+    tipBtn.type = 'button';
+    tipBtn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); openTipModal(d); });
+    footer.appendChild(tipBtn);
+    const collectBtn = el('button', 'metric feed-act-btn feed-collect-btn', '归类');
+    collectBtn.type = 'button';
+    collectBtn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); openAddToCollectionModal(d.id, d.title); });
+    footer.appendChild(collectBtn);
+    const shareBtn = el('button', 'metric feed-act-btn feed-share-btn', '分享');
+    shareBtn.type = 'button';
+    shareBtn.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); shareDiscussion(d); });
+    footer.appendChild(shareBtn);
     if (d.views > 0) footer.appendChild(el('span', 'metric', '◉ ' + compactNumber(d.views) + ' 浏览'));
     const lastUser = d.last_user && (d.last_user.display_name || d.last_user.username);
     const last = el('span', 'last-reply');
@@ -1871,15 +2182,16 @@
 
   function findTag(id) {
     if (!id) return null;
-    for (let i = 0; i < state.tagTree.length; i++) {
-      const t = state.tagTree[i];
-      if (t.id === id) return t;
-      const kids = t.children || [];
-      for (let j = 0; j < kids.length; j++) {
-        if (kids[j].id === id) return kids[j];
-      }
+    let found = null;
+    function walk(nodes) {
+      (nodes || []).forEach(function (t) {
+        if (found) return;
+        if (Number(t.id) === Number(id)) { found = t; return; }
+        if (t.children && t.children.length) walk(t.children);
+      });
     }
-    return null;
+    walk(state.tagTree);
+    return found;
   }
 
   /* ---------------- 帖子详情 ---------------- */
@@ -1932,6 +2244,8 @@
     const selected = (d.tags || []).map(function (t) { return t.id; });
     const picker = buildTagPicker(selected);
     form.appendChild(makeField('发布到版块（必选 1–5 个）', picker.node));
+    const quickRow = makeQuickTagCreateRow(picker);
+    if (quickRow) form.appendChild(quickRow);
     const submit = modalFormButtons(form, '保存修改');
     form.addEventListener('submit', async function (ev) {
       ev.preventDefault();
@@ -1960,6 +2274,7 @@
     const d = (state.currentDetail && state.currentDetail.discussion) || {};
     const card = el('article', 'card post-card');
     if (p.is_first) card.classList.add('post-first');
+    if (p.is_pinned && !p.is_first) card.classList.add('is-pinned');
     if (p.id) card.id = 'post-' + p.id;
     const head = el('div', 'post-head');
     head.appendChild(makeAvatar(p.user, 'avatar-sm'));
@@ -1991,6 +2306,11 @@
     }
     head.appendChild(author);
     const isOp = p.is_first || p.number === 1 || (topicAuthorId && p.user && p.user.id === topicAuthorId);
+    if (p.is_pinned && !p.is_first) {
+      const pinBadge = el('span', 'badge badge-pin post-pin-badge', '📌 置顶回复');
+      pinBadge.title = '管理员已把这条回复置顶到回复区最上方';
+      head.appendChild(pinBadge);
+    }
     const floor = el('span', 'floor-badge' + (isOp ? ' op' : ''), isOp ? ('#' + (p.number || 1) + ' · 楼主') : ('#' + (p.number || index + 1)));
     head.appendChild(floor);
     card.appendChild(head);
@@ -2005,6 +2325,14 @@
     return card;
   }
 
+  function highlightCodeBlocks(root) {
+    if (!root || !window.hljs) return;
+    root.querySelectorAll('pre code').forEach(function (block) {
+      if (block.getAttribute('data-highlighted')) return;
+      try { window.hljs.highlightElement(block); } catch (e) { /* 高亮失败不影响正文 */ }
+    });
+  }
+
   function fillPostBody(container, p) {
     const html = (p && typeof p.content_html === 'string') ? p.content_html.trim() : '';
     if (!html) return false;
@@ -2017,6 +2345,7 @@
       }
     });
     hydratePostContent(container);
+    highlightCodeBlocks(container);
     return true;
   }
 
@@ -2060,6 +2389,23 @@
       editBtn.type = 'button';
       editBtn.addEventListener('click', function () { openEditPostModal(p); });
       actions.appendChild(editBtn);
+    }
+    if (mod && !isMain && !p.is_first && !p.is_deleted) {
+      const pinBtn = el('button', 'btn-mini', p.is_pinned ? '取消置顶' : '置顶回复');
+      pinBtn.type = 'button';
+      pinBtn.title = p.is_pinned ? '取消这条回复的置顶' : '把这条回复置顶到回复区最上方';
+      pinBtn.addEventListener('click', async function () {
+        pinBtn.disabled = true;
+        try {
+          await apiRequest('POST', '/api/forum/posts/' + p.id + '/pin', { pinned: !p.is_pinned });
+          showToast(p.is_pinned ? '已取消楼层置顶' : '已将该回复置顶');
+          if (state.currentDetailId) await loadDetail(state.currentDetailId);
+        } catch (e2) {
+          showToast(e2.message || '置顶操作失败', true);
+          pinBtn.disabled = false;
+        }
+      });
+      actions.appendChild(pinBtn);
     }
     if (canDelete) {
       const delBtn = el('button', 'btn-mini btn-mini-danger', '删除');
@@ -2108,6 +2454,7 @@
     row('最后回复', formatFull(d.last_posted_at) || '未知');
     const status = [];
     if (d.is_sticky) status.push('置顶');
+    if (d.tag_sticky) status.push('版块内置顶');
     if (d.is_locked) status.push('已锁定');
     if (d.has_best_answer) status.push('有最佳答案');
     row('状态', status.length ? status.join(' / ') : '正常讨论');
@@ -2147,7 +2494,8 @@
       };
     }
     if (mod) {
-      addBtn(d.is_sticky ? '取消置顶' : '置顶话题', d.is_sticky ? '' : 'is-accent', moderate({ is_sticky: !d.is_sticky }, d.is_sticky ? '已取消置顶' : '话题已置顶'));
+      addBtn(d.is_sticky ? '取消置顶' : '置顶话题', d.is_sticky ? '' : 'is-accent', moderate({ is_sticky: !d.is_sticky }, d.is_sticky ? '已取消置顶' : '话题已全局置顶'));
+      addBtn(d.tag_sticky ? '取消版块内置顶' : '版块内置顶', d.tag_sticky ? '' : '', moderate({ tag_sticky: !d.tag_sticky }, d.tag_sticky ? '已取消版块内置顶' : '话题已在本版块内置顶（仅版块页生效）'));
       addBtn(d.is_locked ? '解锁话题' : '锁定话题', d.is_locked ? 'is-accent' : '', moderate({ is_locked: !d.is_locked }, d.is_locked ? '话题已解锁' : '话题已锁定'));
       addBtn(d.has_best_answer ? '取消最佳答案' : '标记最佳答案', d.has_best_answer ? '' : 'is-accent', moderate({ has_best_answer: !d.has_best_answer }, d.has_best_answer ? '已取消最佳答案' : '已标记最佳答案'));
     }
@@ -2417,6 +2765,7 @@
       clear(topicCardEl);
       const chips = el('div', 'topic-chips');
       if (d.is_sticky) chips.appendChild(el('span', 'badge badge-pin', '置顶'));
+      if (d.tag_sticky) chips.appendChild(el('span', 'badge badge-sub-pin', '版内置顶'));
       if (d.is_locked) chips.appendChild(el('span', 'badge badge-lock', '已锁定'));
       if (d.has_best_answer) chips.appendChild(el('span', 'badge badge-best', '最佳答案'));
       (d.tags || []).forEach(function (t) { chips.appendChild(el('span', 'tag-chip', t.name)); });
@@ -2457,6 +2806,16 @@
         bmBtn.disabled = false;
       });
       meta.appendChild(bmBtn);
+      const detailCollectBtn = el('button', 'vote-btn detail-collect-btn', '归类');
+      detailCollectBtn.type = 'button';
+      detailCollectBtn.title = '把话题加入我的合集';
+      detailCollectBtn.addEventListener('click', function () { openAddToCollectionModal(d.id, d.title); });
+      meta.appendChild(detailCollectBtn);
+      const detailShareBtn = el('button', 'vote-btn detail-share-btn', '分享');
+      detailShareBtn.type = 'button';
+      detailShareBtn.title = '复制话题链接';
+      detailShareBtn.addEventListener('click', function () { shareDiscussion(d); });
+      meta.appendChild(detailShareBtn);
       topicCardEl.appendChild(meta);
       const tipBox = el('div', 'tip-bar');
       tipBox.hidden = true;
@@ -3704,6 +4063,12 @@
     } else if (action === 'reports') {
       ev.preventDefault();
       openReportsModal();
+    } else if (action === 'polls') {
+      ev.preventDefault();
+      openPollsStation();
+    } else if (action === 'manage-tags') {
+      ev.preventDefault();
+      openTagManagerModal();
     } else if (action === 'toggle-theme') {
       ev.preventDefault();
       toggleTheme();
@@ -3856,6 +4221,20 @@ function renderPlainText(container, text) {
     }
   }
 
+  function plainBioText(raw) {
+    let s = String(raw || '');
+    s = s.replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|li|t|r)>/gi, '\n')
+      .replace(/<[^>]*>/g, '');
+    s = s.replace(/&nbsp;/gi, ' ')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&amp;/gi, '&');
+    return s.replace(/\n{3,}/g, '\n\n').trim();
+  }
+
   async function openUserProfileModal(userId) {
     if (!userId) return;
     openModal('资料卡', el('div', 'state small', '正在加载…'));
@@ -3885,7 +4264,10 @@ function renderPlainText(container, text) {
       info.appendChild(honors);
       top.appendChild(info);
       card.appendChild(top);
-      if (u.bio) card.appendChild(el('p', 'profile-bio', u.bio));
+      if (u.bio) {
+        const bioText = plainBioText(u.bio);
+        if (bioText) card.appendChild(el('p', 'profile-bio', bioText));
+      }
       const stats = el('div', 'profile-stats');
       function stat(n, label, onClick) {
         const node = el(onClick ? 'button' : 'div', 'profile-stat');
@@ -4019,6 +4401,40 @@ function renderPlainText(container, text) {
     root.querySelectorAll('.inline-poll-slot').forEach(function (slot) {
       loadInlinePoll(slot, Number(slot.dataset.pollId));
     });
+  }
+
+  async function openPollsStation() {
+    openModal('投票站 · POLLS', el('div', 'state small', '正在汇总投票…'));
+    try {
+      const res = await api('/api/forum/polls');
+      const items = res.items || [];
+      const box = el('div', 'poll-station');
+      if (!items.length) {
+        box.appendChild(el('div', 'state small', '暂时没有进行中的投票。\n帖子里的投票会自动汇总到这里。'));
+        openModal('投票站 · POLLS', box);
+        return;
+      }
+      box.appendChild(el('p', 'muted small', '这里汇总帖子里所有进行中的投票，点选项即可直接投或改投。'));
+      items.forEach(function (poll) {
+        const item = el('div', 'poll-station-item');
+        const head = el('div', 'poll-station-head');
+        if (poll.discussion_id) {
+          const link = el('button', 'poll-station-topic', '来自话题：' + (poll.discussion_title || ('#' + poll.discussion_id)) + ' →');
+          link.type = 'button';
+          link.addEventListener('click', function () { closeModal(); go('/d/' + poll.discussion_id); });
+          head.appendChild(link);
+        }
+        item.appendChild(head);
+        const slot = el('div', 'poll-station-slot');
+        renderInlinePoll(slot, poll);
+        item.appendChild(slot);
+        box.appendChild(item);
+      });
+      openModal('投票站 · POLLS', box);
+    } catch (e) {
+      const box = el('div', 'state small', '投票站加载失败：' + (e.message || '请稍后再试'));
+      openModal('投票站 · POLLS', box);
+    }
   }
 
   /* ----- 学习中心 ----- */

@@ -328,6 +328,10 @@ pub struct Poll {
     #[serde(default)]
     pub my_vote: Option<i64>,
     pub created_at: String,
+    #[serde(default)]
+    pub discussion_id: Option<i64>,
+    #[serde(default)]
+    pub discussion_title: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -2378,6 +2382,8 @@ impl ForumStore {
             options: cleaned,
             my_vote: None,
             created_at: now,
+            discussion_id: None,
+            discussion_title: String::new(),
         })
     }
 
@@ -2428,6 +2434,8 @@ impl ForumStore {
             total,
             my_vote,
             created_at: row.try_get("created_at").unwrap_or_default(),
+            discussion_id: None,
+            discussion_title: String::new(),
         })
     }
 

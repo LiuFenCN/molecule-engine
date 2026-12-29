@@ -2996,3 +2996,62 @@ html[data-theme="light"] .chat-emoji-panel { box-shadow: 0 12px 30px rgba(87, 60
   .chat-panel.is-minimized { height: auto; }
   .chat-msg-name { max-width: 52vw; }
 }
+
+/* ---------- P2-7 功能对齐：版块管理 / 版块内置顶 / 楼层置顶 / 投票站 / 卡片操作 ---------- */
+.side-tag-manage { margin-left: auto; }
+.badge-sub-pin { background: rgba(240, 175, 70, 0.15); color: #e7a63c; border: 1px solid rgba(240, 175, 70, 0.34); }
+html[data-theme="light"] .badge-sub-pin { background: #fff2dd; color: #a55a00; border-color: #f0c98a; }
+.post-card.is-pinned { border-color: var(--accent-border); box-shadow: inset 3px 0 0 var(--accent); }
+.post-pin-badge { flex-shrink: 0; font-size: 11px; padding: 3px 8px; }
+.quick-tag-row { display: flex; align-items: center; gap: 8px; margin: -2px 0 12px; }
+.quick-tag-row .form-input { flex: 1; min-width: 0; }
+.tag-manage { display: flex; flex-direction: column; gap: 10px; }
+.tag-manage-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.tag-manage-note { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tag-manage-list { display: flex; flex-direction: column; gap: 4px; max-height: 60vh; overflow-y: auto; padding-right: 2px; }
+.tag-manage-row { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 10px; background: rgba(255, 255, 255, 0.025); }
+html[data-theme="light"] .tag-manage-row { background: #fffdfa; }
+.tag-manage-info { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.tag-manage-info strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-manage-info .small { font-size: 10.5px; color: var(--faint); }
+.tag-manage-ops { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.tag-color-row { display: flex; align-items: center; gap: 10px; }
+.tag-color-row input[type="color"] { width: 46px; height: 30px; border: 1px solid var(--border-strong); border-radius: 8px; background: transparent; padding: 2px; }
+.tip-modal { display: flex; flex-direction: column; gap: 8px; }
+.tip-modal-title { margin: 0; font-weight: 700; color: var(--text); }
+.poll-station { display: flex; flex-direction: column; gap: 12px; }
+.poll-station-item { display: flex; flex-direction: column; gap: 7px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: rgba(255, 255, 255, 0.025); }
+html[data-theme="light"] .poll-station-item { background: #fffdfa; }
+.poll-station-head { min-width: 0; }
+.poll-station-topic { border: 0; background: transparent; color: var(--accent); font-size: 12px; padding: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.poll-station-topic:hover { text-decoration: underline; }
+.poll-station-slot .inline-poll { border: 0; padding: 0; background: transparent; }
+@media (max-width: 720px) {
+  .quick-tag-row { flex-wrap: wrap; }
+  .tag-manage-ops { flex-wrap: wrap; justify-content: flex-end; }
+}
+
+/* ---------- 代码高亮（本地 highlight.js，延续旧站 cathi-highlight） ---------- */
+.post-body pre code.hljs { display: block; color: #cfe8da; }
+.hljs-comment, .hljs-quote { color: #7d8c93; font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-doctag, .hljs-formula { color: #ff7b72; }
+.hljs-title, .hljs-title.function_, .hljs-title.class_, .hljs-section, .hljs-name { color: #d2a8ff; }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute, .hljs-meta .hljs-string { color: #a5d6ff; }
+.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-variable, .hljs-template-variable, .hljs-link { color: #79c0ff; }
+.hljs-type, .hljs-built_in, .hljs-class .hljs-title { color: #ffa657; }
+.hljs-tag, .hljs-selector-class, .hljs-selector-id { color: #7ee787; }
+.hljs-meta, .hljs-punctuation { color: #8b949e; }
+.hljs-deletion { color: #ffa198; background: rgba(248, 81, 73, 0.12); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 700; }
+html[data-theme="light"] .post-body pre code.hljs { color: #24292f; }
+html[data-theme="light"] .hljs-comment, html[data-theme="light"] .hljs-quote { color: #6e7781; }
+html[data-theme="light"] .hljs-keyword, html[data-theme="light"] .hljs-selector-tag, html[data-theme="light"] .hljs-literal, html[data-theme="light"] .hljs-doctag, html[data-theme="light"] .hljs-formula { color: #cf222e; }
+html[data-theme="light"] .hljs-title, html[data-theme="light"] .hljs-title.function_, html[data-theme="light"] .hljs-title.class_, html[data-theme="light"] .hljs-section, html[data-theme="light"] .hljs-name { color: #8250df; }
+html[data-theme="light"] .hljs-string, html[data-theme="light"] .hljs-regexp, html[data-theme="light"] .hljs-addition, html[data-theme="light"] .hljs-attribute, html[data-theme="light"] .hljs-meta .hljs-string { color: #0a3069; }
+html[data-theme="light"] .hljs-number, html[data-theme="light"] .hljs-symbol, html[data-theme="light"] .hljs-bullet, html[data-theme="light"] .hljs-variable, html[data-theme="light"] .hljs-template-variable, html[data-theme="light"] .hljs-link { color: #0550ae; }
+html[data-theme="light"] .hljs-type, html[data-theme="light"] .hljs-built_in, html[data-theme="light"] .hljs-class .hljs-title { color: #953800; }
+html[data-theme="light"] .hljs-tag, html[data-theme="light"] .hljs-selector-class, html[data-theme="light"] .hljs-selector-id { color: #116329; }
+html[data-theme="light"] .hljs-meta, html[data-theme="light"] .hljs-punctuation { color: #57606a; }
+.tag-children .tag-children.tag-children-deep { padding-left: 12px; margin: 0 0 2px; }
+.tag-children .tag-children.tag-children-deep .tag-row { padding: 5px 7px; font-size: 12px; }

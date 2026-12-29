@@ -163,6 +163,9 @@ pub struct DiscussionCard {
     pub views: i64,
     #[serde(default)]
     pub is_sticky: bool,
+    /// 仅在其所属版块页置顶；与全局 is_sticky 互斥，对应旧站 cathi-tag-sticky。
+    #[serde(default)]
+    pub tag_sticky: bool,
     #[serde(default)]
     pub is_locked: bool,
     #[serde(default)]
@@ -198,6 +201,11 @@ pub struct ForumPost {
     pub is_first: bool,
     #[serde(default)]
     pub updated_at: String,
+    /// 楼层置顶：讨论内单条回复钉到回复区顶部（对应旧站 cathi-reply-pin）。
+    #[serde(default)]
+    pub is_pinned: bool,
+    #[serde(default)]
+    pub pinned_at: String,
     /// 当前查看者是否已给这层楼点赞。
     #[serde(default)]
     pub voted: bool,
@@ -326,6 +334,7 @@ pub struct SnapshotDiscussion {
     pub votes: i64,
     pub views: i64,
     pub is_sticky: bool,
+    pub tag_sticky: bool,
     pub is_locked: bool,
     pub has_best_answer: bool,
 }
@@ -597,10 +606,17 @@ impl ForumStore {
             .try_get("n")
             .unwrap_or(0);
 
+        // 旧站 cathi-tag-sticky：仅当筛选单个标签页（非关注流/非搜索）且使用默认排序时，
+        // 版块内置顶（tag_sticky）排在全局置顶之后、普通话题之前；全站首页不参与。
+        let tag_sticky_order = if tag_id.is_some() && followed_by.is_none() && keyword.is_none() {
+            "d.tag_sticky DESC, "
+        } else {
+            ""
+        };
         let order_sql = match sort {
-            "newest" => "d.is_sticky DESC, d.created_at_ts DESC, d.id DESC",
-            "hot" => "(d.comment_count * 3 + d.votes * 5) DESC, d.last_posted_ts DESC, d.id DESC",
-            _ => "d.is_sticky DESC, d.last_posted_ts DESC, d.id DESC",
+            "newest" => "d.is_sticky DESC, d.created_at_ts DESC, d.id DESC".to_string(),
+            "hot" => "(d.comment_count * 3 + d.votes * 5) DESC, d.last_posted_ts DESC, d.id DESC".to_string(),
+            _ => format!("d.is_sticky DESC, {tag_sticky_order}d.last_posted_ts DESC, d.id DESC"),
         };
         let page = page.max(1);
         let limit = page_size.clamp(1, 50);
@@ -849,7 +865,9 @@ impl ForumStore {
              FROM forum_posts p
              LEFT JOIN forum_users u ON u.id = p.user_id
              WHERE p.discussion_id = ? AND p.is_deleted = 0
-             ORDER BY p.number ASC, p.id ASC",
+             ORDER BY p.is_first DESC, p.is_pinned DESC,
+                      CASE WHEN p.is_pinned = 1 THEN p.pinned_at END DESC,
+                      p.number ASC, p.id ASC",
         )
         .bind(id)
         .fetch_all(pool)
@@ -868,6 +886,8 @@ impl ForumStore {
                     voted: post_voted.contains(&pid),
                     is_first: row.try_get::<i64, _>("is_first").unwrap_or(0) != 0,
                     updated_at: row.try_get("updated_at").unwrap_or_default(),
+                    is_pinned: row.try_get::<i64, _>("is_pinned").unwrap_or(0) != 0,
+                    pinned_at: row.try_get("pinned_at").unwrap_or_default(),
                     user: row_to_user(row, "u"),
                     reply_to_post_id: None,
                     reply_to_number: None,
@@ -955,6 +975,7 @@ impl ForumStore {
             bookmarked: false,
             views: row.try_get("views").unwrap_or(0),
             is_sticky: row.try_get::<i64, _>("is_sticky").unwrap_or(0) != 0,
+            tag_sticky: row.try_get::<i64, _>("tag_sticky").unwrap_or(0) != 0,
             is_locked: row.try_get::<i64, _>("is_locked").unwrap_or(0) != 0,
             has_best_answer: row.try_get::<i64, _>("has_best_answer").unwrap_or(0) != 0,
             user: row_to_user(row, "u"),
@@ -1595,13 +1616,14 @@ impl ForumStore {
         &self,
         discussion_id: i64,
         is_sticky: Option<bool>,
+        tag_sticky: Option<bool>,
         is_locked: Option<bool>,
         has_best_answer: Option<bool>,
     ) -> Result<(), WriteError> {
         let __pool = self.pool().await?;
         let pool = &__pool;
         let row = sqlx::query(
-            "SELECT is_sticky, is_locked, has_best_answer FROM forum_discussions
+            "SELECT is_sticky, tag_sticky, is_locked, has_best_answer FROM forum_discussions
              WHERE id = ? AND is_deleted = 0",
         )
         .bind(discussion_id)
@@ -1610,20 +1632,313 @@ impl ForumStore {
         let Some(row) = row else {
             return Err(WriteError::NotFound("话题不存在".into()));
         };
-        let sticky = is_sticky.unwrap_or(row.try_get::<i64, _>("is_sticky").unwrap_or(0) != 0);
+        let mut sticky = is_sticky.unwrap_or(row.try_get::<i64, _>("is_sticky").unwrap_or(0) != 0);
+        let mut tag_sticky_val =
+            tag_sticky.unwrap_or(row.try_get::<i64, _>("tag_sticky").unwrap_or(0) != 0);
+        // 全局置顶与版块内置顶互斥：打开任意一个会撤销另一个。
+        if is_sticky == Some(true) {
+            tag_sticky_val = false;
+        }
+        if tag_sticky == Some(true) {
+            sticky = false;
+        }
         let locked = is_locked.unwrap_or(row.try_get::<i64, _>("is_locked").unwrap_or(0) != 0);
         let best = has_best_answer
             .unwrap_or(row.try_get::<i64, _>("has_best_answer").unwrap_or(0) != 0);
         sqlx::query(
-            "UPDATE forum_discussions SET is_sticky = ?, is_locked = ?, has_best_answer = ? WHERE id = ?",
+            "UPDATE forum_discussions SET is_sticky = ?, tag_sticky = ?, is_locked = ?, has_best_answer = ? WHERE id = ?",
         )
         .bind(sticky as i64)
+        .bind(tag_sticky_val as i64)
         .bind(locked as i64)
         .bind(best as i64)
         .bind(discussion_id)
         .execute(pool)
         .await?;
         Ok(())
+    }
+
+    /// 楼层置顶 / 取消置顶（对应旧站 cathi-reply-pin）。
+    pub async fn set_post_pinned(&self, post_id: i64, pinned: bool) -> Result<i64, WriteError> {
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let row = sqlx::query(
+            "SELECT discussion_id, is_first, is_deleted FROM forum_posts WHERE id = ?",
+        )
+        .bind(post_id)
+        .fetch_optional(pool)
+        .await?;
+        let Some(row) = row else {
+            return Err(WriteError::NotFound("该楼层不存在或已被删除".into()));
+        };
+        if row.try_get::<i64, _>("is_deleted").unwrap_or(0) != 0 {
+            return Err(WriteError::NotFound("该楼层不存在或已被删除".into()));
+        }
+        if row.try_get::<i64, _>("is_first").unwrap_or(0) != 0 {
+            return Err(WriteError::BadRequest("主题正文不能置顶为回复".into()));
+        }
+        let discussion_id: i64 = row.try_get("discussion_id").unwrap_or(0);
+        let pinned_at = if pinned { now_iso() } else { String::new() };
+        sqlx::query("UPDATE forum_posts SET is_pinned = ?, pinned_at = ? WHERE id = ?")
+            .bind(pinned as i64)
+            .bind(&pinned_at)
+            .bind(post_id)
+            .execute(pool)
+            .await?;
+        Ok(discussion_id)
+    }
+
+    /* ---------------- 版块快速创建 / 管理（对应旧站 cathi-tagcreate） ---------------- */
+
+    pub async fn create_tag_path(
+        &self,
+        parent_id: Option<i64>,
+        raw: &str,
+    ) -> Result<Vec<ForumTag>, WriteError> {
+        let raw = raw.trim();
+        if raw.is_empty() {
+            return Err(WriteError::BadRequest("版块名不能为空".into()));
+        }
+        let parts: Vec<String> = raw
+            .split(|c| c == '/' || c == '／' || c == '\\')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if parts.is_empty() {
+            return Err(WriteError::BadRequest("版块名不能为空".into()));
+        }
+        if parts.len() > 3 {
+            return Err(WriteError::BadRequest("版块层级最多 3 级".into()));
+        }
+        for part in &parts {
+            validate_tag_name(part)?;
+        }
+
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let palette = [
+            "#e7662e", "#ff8040", "#0080c0", "#3776AB", "#74ba43", "#d3748b",
+            "#8a6fd4", "#3e9e8f", "#c9973f", "#5b8ac9", "#c9482f", "#207971",
+        ];
+
+        let mut current_parent = parent_id;
+        let mut parent_color = String::new();
+        if let Some(pid) = current_parent {
+            let prow = sqlx::query("SELECT color FROM forum_tags WHERE id = ?")
+                .bind(pid)
+                .fetch_optional(pool)
+                .await?;
+            let Some(prow) = prow else {
+                return Err(WriteError::NotFound("父级版块不存在".into()));
+            };
+            parent_color = prow.try_get("color").unwrap_or_default();
+        }
+
+        let mut chain = Vec::new();
+        for name in &parts {
+            let base_slug = tag_slug_base(name);
+            let existing = sqlx::query(
+                "SELECT id, name, slug, description, color, icon, parent_id, position, discussion_count
+                 FROM forum_tags
+                 WHERE parent_id IS ? AND (name = ? OR slug = ?)
+                 LIMIT 1",
+            )
+            .bind(current_parent)
+            .bind(name)
+            .bind(&base_slug)
+            .fetch_optional(pool)
+            .await?;
+            let tag = if let Some(row) = existing {
+                row_to_tag(&row)
+            } else {
+                let color = if !parent_color.is_empty() {
+                    parent_color.clone()
+                } else {
+                    let count: i64 = sqlx::query("SELECT COUNT(*) AS n FROM forum_tags")
+                        .fetch_one(pool)
+                        .await?
+                        .try_get("n")
+                        .unwrap_or(0);
+                    palette[(count.max(0) as usize) % palette.len()].to_string()
+                };
+                let slug = unique_tag_slug(pool, &base_slug, None).await?;
+                let pos: i64 = sqlx::query(
+                    "SELECT COALESCE(MAX(position), 0) + 1 AS p FROM forum_tags WHERE parent_id IS ?",
+                )
+                .bind(current_parent)
+                .fetch_one(pool)
+                .await?
+                .try_get("p")
+                .unwrap_or(1);
+                let res = sqlx::query(
+                    "INSERT INTO forum_tags (name, slug, description, color, icon, parent_id, position, discussion_count)
+                     VALUES (?, ?, '', ?, '', ?, ?, 0)",
+                )
+                .bind(name)
+                .bind(&slug)
+                .bind(&color)
+                .bind(current_parent)
+                .bind(pos)
+                .execute(pool)
+                .await?;
+                let id = res.last_insert_rowid();
+                ForumTag {
+                    id,
+                    name: name.clone(),
+                    slug,
+                    description: String::new(),
+                    color,
+                    icon: String::new(),
+                    parent_id: current_parent,
+                    position: pos,
+                    discussion_count: 0,
+                    children: Vec::new(),
+                }
+            };
+            parent_color = tag.color.clone();
+            current_parent = Some(tag.id);
+            chain.push(tag);
+        }
+        Ok(chain)
+    }
+
+    pub async fn update_tag(
+        &self,
+        tag_id: i64,
+        name: Option<&str>,
+        color: Option<&str>,
+    ) -> Result<ForumTag, WriteError> {
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let row = sqlx::query(
+            "SELECT id, name, slug, description, color, icon, parent_id, position, discussion_count
+             FROM forum_tags WHERE id = ?",
+        )
+        .bind(tag_id)
+        .fetch_optional(pool)
+        .await?;
+        let Some(row) = row else {
+            return Err(WriteError::NotFound("版块不存在".into()));
+        };
+        let mut tag = row_to_tag(&row);
+        if let Some(raw_name) = name {
+            let new_name = raw_name.trim();
+            validate_tag_name(new_name)?;
+            if new_name != tag.name {
+                let dup = sqlx::query(
+                    "SELECT 1 FROM forum_tags WHERE parent_id IS ? AND name = ? AND id <> ? LIMIT 1",
+                )
+                .bind(tag.parent_id)
+                .bind(new_name)
+                .bind(tag_id)
+                .fetch_optional(pool)
+                .await?;
+                if dup.is_some() {
+                    return Err(WriteError::Conflict("同一层级下已存在同名版块".into()));
+                }
+                let slug = unique_tag_slug(pool, &tag_slug_base(new_name), Some(tag_id)).await?;
+                tag.name = new_name.to_string();
+                tag.slug = slug;
+            }
+        }
+        if let Some(raw_color) = color {
+            let c = raw_color.trim();
+            if !c.is_empty() && !c.starts_with('#') {
+                return Err(WriteError::BadRequest("颜色需为十六进制色值".into()));
+            }
+            if !c.is_empty() {
+                tag.color = c.to_string();
+            }
+        }
+        sqlx::query("UPDATE forum_tags SET name = ?, slug = ?, color = ? WHERE id = ?")
+            .bind(&tag.name)
+            .bind(&tag.slug)
+            .bind(&tag.color)
+            .bind(tag_id)
+            .execute(pool)
+            .await?;
+        Ok(tag)
+    }
+
+    pub async fn delete_tag(&self, tag_id: i64) -> Result<(), WriteError> {
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let exists = sqlx::query("SELECT 1 FROM forum_tags WHERE id = ?")
+            .bind(tag_id)
+            .fetch_optional(pool)
+            .await?;
+        if exists.is_none() {
+            return Err(WriteError::NotFound("版块不存在".into()));
+        }
+        let has_child = sqlx::query("SELECT 1 FROM forum_tags WHERE parent_id = ? LIMIT 1")
+            .bind(tag_id)
+            .fetch_optional(pool)
+            .await?
+            .is_some();
+        if has_child {
+            return Err(WriteError::Conflict("该版块下还有子版块，请先删除子版块".into()));
+        }
+        let mut tx = pool.begin().await?;
+        sqlx::query("DELETE FROM forum_discussion_tags WHERE tag_id = ?")
+            .bind(tag_id)
+            .execute(&mut *tx)
+            .await?;
+        let _ = sqlx::query("DELETE FROM forum_tag_follows WHERE tag_id = ?")
+            .bind(tag_id)
+            .execute(&mut *tx)
+            .await;
+        let _ = sqlx::query("DELETE FROM forum_tag_dress WHERE tag_id = ?")
+            .bind(tag_id)
+            .execute(&mut *tx)
+            .await;
+        sqlx::query("DELETE FROM forum_tags WHERE id = ?")
+            .bind(tag_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /* ---------------- 投票站列表（对应旧站 POLLS · 投票站） ---------------- */
+
+    pub async fn list_polls(
+        &self,
+        viewer_id: Option<i64>,
+        limit: i64,
+    ) -> Result<Vec<social::Poll>, WriteError> {
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let rows = sqlx::query(
+            "SELECT p.id AS poll_id,
+                    MIN(fp.discussion_id) AS discussion_id,
+                    COALESCE(MIN(d.title), '') AS discussion_title
+             FROM forum_inline_polls p
+             JOIN forum_posts fp
+               ON fp.is_deleted = 0
+              AND (fp.content_source LIKE '%' || '[poll=' || p.id || ']' || '%'
+                   OR fp.content_html LIKE '%' || '[poll=' || p.id || ']' || '%')
+             JOIN forum_discussions d
+               ON d.id = fp.discussion_id AND d.is_deleted = 0
+             GROUP BY p.id
+             ORDER BY p.id DESC
+             LIMIT ?",
+        )
+        .bind(limit.clamp(1, 50))
+        .fetch_all(pool)
+        .await?;
+        let mut out = Vec::new();
+        for row in rows {
+            let poll_id: i64 = row.try_get("poll_id").unwrap_or(0);
+            if poll_id <= 0 {
+                continue;
+            }
+            if let Ok(mut poll) = self.get_poll(viewer_id, poll_id).await {
+                poll.discussion_id = row.try_get("discussion_id").ok();
+                poll.discussion_title = row.try_get("discussion_title").unwrap_or_default();
+                out.push(poll);
+            }
+        }
+        Ok(out)
     }
 
     /* ---------------- 点赞（P2） ---------------- */
@@ -2315,8 +2630,8 @@ impl ForumStore {
                 "INSERT INTO forum_discussions
                  (id, title, slug, excerpt, user_id, created_at, created_at_ts, last_posted_at,
                   last_posted_ts, last_posted_user_id, comment_count, votes, views, is_sticky,
-                  is_locked, has_best_answer)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  tag_sticky, is_locked, has_best_answer)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(d.id)
             .bind(&d.title)
@@ -2332,6 +2647,7 @@ impl ForumStore {
             .bind(d.votes)
             .bind(d.views)
             .bind(d.is_sticky as i64)
+            .bind(d.tag_sticky as i64)
             .bind(d.is_locked as i64)
             .bind(d.has_best_answer as i64)
             .execute(&mut *tx)
@@ -2412,6 +2728,7 @@ async fn init_schema(pool: &SqlitePool) -> crate::Result<()> {
             votes INTEGER NOT NULL DEFAULT 0,
             views INTEGER NOT NULL DEFAULT 0,
             is_sticky INTEGER NOT NULL DEFAULT 0,
+            tag_sticky INTEGER NOT NULL DEFAULT 0,
             is_locked INTEGER NOT NULL DEFAULT 0,
             has_best_answer INTEGER NOT NULL DEFAULT 0,
             is_deleted INTEGER NOT NULL DEFAULT 0
@@ -2429,6 +2746,8 @@ async fn init_schema(pool: &SqlitePool) -> crate::Result<()> {
             is_first INTEGER NOT NULL DEFAULT 0,
             content_source TEXT NOT NULL DEFAULT '',
             updated_at TEXT NOT NULL DEFAULT '',
+            is_pinned INTEGER NOT NULL DEFAULT 0,
+            pinned_at TEXT NOT NULL DEFAULT '',
             is_deleted INTEGER NOT NULL DEFAULT 0
         )",
         "CREATE TABLE IF NOT EXISTS forum_discussion_tags (
@@ -2496,8 +2815,11 @@ async fn init_schema(pool: &SqlitePool) -> crate::Result<()> {
     // 旧库（P0 只读版）平滑升级：只加列，不丢已有导入数据。
     ensure_column(pool, "forum_users", "auth_user_id", "TEXT").await?;
     ensure_column(pool, "forum_discussions", "is_deleted", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column(pool, "forum_discussions", "tag_sticky", "INTEGER NOT NULL DEFAULT 0").await?;
     ensure_column(pool, "forum_posts", "content_source", "TEXT NOT NULL DEFAULT ''").await?;
     ensure_column(pool, "forum_posts", "updated_at", "TEXT NOT NULL DEFAULT ''").await?;
+    ensure_column(pool, "forum_posts", "is_pinned", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column(pool, "forum_posts", "pinned_at", "TEXT NOT NULL DEFAULT ''").await?;
     ensure_column(pool, "forum_posts", "is_deleted", "INTEGER NOT NULL DEFAULT 0").await?;
     sqlx::query(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_forum_users_auth
@@ -2573,6 +2895,53 @@ async fn recompute_discussion_reply_state(
 
 fn now_iso() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+fn validate_tag_name(name: &str) -> Result<(), WriteError> {
+    let n = name.chars().count();
+    if n == 0 || n > 30 {
+        return Err(WriteError::BadRequest("版块名需为 1-30 个字符".into()));
+    }
+    if name.chars().any(|c| "<>{}|[]@#".contains(c)) {
+        return Err(WriteError::BadRequest("版块名不能包含 < > { } | [ ] @ # 等字符".into()));
+    }
+    Ok(())
+}
+
+fn tag_slug_base(name: &str) -> String {
+    let mut out = String::new();
+    for ch in name.trim().chars() {
+        if ch.is_alphanumeric() || ch == '-' || ch == '_' {
+            out.push(ch.to_lowercase().next().unwrap_or(ch));
+        } else if ch.is_whitespace() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let trimmed = out.trim_matches('-').to_string();
+    let clipped: String = trimmed.chars().take(40).collect();
+    if clipped.is_empty() { "tag".to_string() } else { clipped }
+}
+
+async fn unique_tag_slug(
+    pool: &SqlitePool,
+    base: &str,
+    exclude_id: Option<i64>,
+) -> crate::Result<String> {
+    let mut candidate = base.to_string();
+    let mut n = 2;
+    loop {
+        let exists = sqlx::query("SELECT 1 FROM forum_tags WHERE slug = ? AND id <> ? LIMIT 1")
+            .bind(&candidate)
+            .bind(exclude_id.unwrap_or(0))
+            .fetch_optional(pool)
+            .await?
+            .is_some();
+        if !exists {
+            return Ok(candidate);
+        }
+        candidate = format!("{base}-{n}");
+        n += 1;
+    }
 }
 
 fn validate_title(title: &str) -> Result<String, WriteError> {

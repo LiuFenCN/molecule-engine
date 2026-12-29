@@ -7,6 +7,7 @@
   <title>社区论坛</title>
   <link rel="stylesheet" href="/assets/template-forum.css" />
   <script src="/site-boot.js" defer></script>
+  <script src="/assets/vendor/highlight.min.js" defer></script>
   <script src="/assets/template-forum.js" defer></script>
 </head>
 <body>
@@ -110,6 +111,7 @@
               <a class="rail-link is-active" href="/" data-nav="home"><span class="rail-ico">⌂</span>首页</a>
               <button class="rail-link" type="button" data-action="rail-profile"><span class="rail-ico">☺</span>我的</button>
               <a class="rail-link" href="/favorites" data-nav="favorites"><span class="rail-ico">☆</span>关注的话题</a>
+              <button class="rail-link" type="button" data-action="polls"><span class="rail-ico">🗳</span>投票</button>
               <a class="rail-link" href="/reviews" data-nav="reviews"><span class="rail-ico">✎</span>评价</a>
               <a class="rail-link" href="/quests" data-nav="quests"><span class="rail-ico">✓</span>任务中心</a>
               <a class="rail-link" href="/dress" data-nav="dress"><span class="rail-ico">❖</span>装扮</a>
@@ -119,6 +121,7 @@
             <div class="side-head">
               <span class="side-mark">#</span>
               <span>兴趣版块</span>
+              <button class="btn-mini side-tag-manage" id="tag-manage-btn" type="button" data-action="manage-tags" data-mod-required hidden>管理</button>
             </div>
             <button class="side-home is-active" id="all-tags-btn" type="button">全部版块</button>
             <button class="side-home side-followed" id="followed-tags-btn" type="button" hidden>我关注的版块 <span class="side-count" id="followed-tags-count"></span></button>
