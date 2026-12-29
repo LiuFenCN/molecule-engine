@@ -19,6 +19,7 @@ pub mod economy;
 pub mod flarum;
 pub mod flarum_users;
 pub mod history;
+pub mod register_guard;
 pub mod social;
 pub use economy::{
     AchievementQuest, BuyResult, ClaimResult, DailyQuests, Decoration, EconomyImportSummary,

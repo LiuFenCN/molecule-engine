@@ -547,6 +547,12 @@ pub(super) async fn handle_api_register(
     if email.is_empty() || !email.contains('@') || email.len() > 120 {
         return json_error(StatusCode::BAD_REQUEST, "请填写有效的邮箱地址");
     }
+    if crate::forum::register_guard::is_disposable_email(&email) {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "该邮箱域名被判定为临时/一次性邮箱，无法用于注册。请换用常用邮箱（QQ、163、Gmail、Outlook 等）。如果这是你自己的企业邮箱被误判，请联系站长。",
+        );
+    }
     if state.user_store.get_user_by_username(&username).await.is_some() {
         return json_error(StatusCode::CONFLICT, "用户名已被占用");
     }
