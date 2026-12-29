@@ -99,6 +99,7 @@ mod auth_api;
 mod interactions;
 mod admin;
 mod nav_admin;
+mod account_api;
 mod setup;
 mod restart;
 use spa::*;
@@ -112,6 +113,7 @@ use forum_api::*;
 use interactions::*;
 use admin::*;
 use nav_admin::*;
+use account_api::*;
 use setup::*;
 use restart::*;
 
@@ -460,6 +462,8 @@ impl Server {
             .route("/nav/folder/delete/", post(handle_admin_nav_folder_delete))
             .route("/nav/link/save/", post(handle_admin_nav_link_save))
             .route("/nav/link/delete/", post(handle_admin_nav_link_delete))
+            .route("/site-policy/get/", get(handle_admin_site_policy_get))
+            .route("/site-policy/save/", post(handle_admin_site_policy_save))
             .route("/seo/push/", post(handle_seo_push))
             .route("/scheduler/trigger/", post(handle_scheduler_trigger));
 
@@ -517,6 +521,14 @@ impl Server {
             .route("/api/heatmap/github-user", get(handle_heatmap_github_user))
             .route("/api/comments/list", get(handle_comments_list))
             .route("/api/comments/add", post(handle_comments_add))
+            // 统一账号中心（普通用户，与 /admin 管理后台分离）
+            .route("/account", get(handle_account_page))
+            .route("/account/", get(handle_account_page))
+            .route("/account/assets/{file}", get(handle_account_asset))
+            .route("/api/account/me", get(handle_account_me))
+            .route("/api/account/profile", post(handle_account_profile))
+            .route("/api/account/password", post(handle_account_password))
+            .route("/api/account/logout-others", post(handle_account_logout_others))
             // 论坛：只读 + 可写 API
             .route("/api/forum/me", get(handle_forum_me))
             .route("/api/forum/me/profile", post(handle_forum_update_profile))

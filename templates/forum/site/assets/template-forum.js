@@ -732,10 +732,14 @@
       } else if (active) node.classList.add('pill-active');
       else if (node.classList.contains('pill')) node.classList.remove('pill-active');
     });
-    document.querySelectorAll('[data-action="login"], [data-action="register"]').forEach(function (node) {
+    document.querySelectorAll('[data-action="login"]').forEach(function (node) {
       // 用户卡/弹窗内的按钮由各自渲染逻辑处理，这里只管头部与移动条
       if (node.closest('.modal') || node.closest('#me-actions')) return;
       node.hidden = authed;
+    });
+    document.querySelectorAll('[data-action="register"]').forEach(function (node) {
+      if (node.closest('.modal') || node.closest('#me-actions')) return;
+      node.hidden = authed || !(state.me && state.me.register_enabled);
     });
     document.querySelectorAll('[data-action="logout"], [data-action="new-topic"]:not(.guest-action)').forEach(function (node) {
       node.hidden = !authed;
@@ -784,11 +788,15 @@
       const btnProfile = el('button', 'btn btn-ghost btn-sm', '个人资料');
       btnProfile.type = 'button';
       btnProfile.dataset.action = 'profile';
+      const btnAccount = el('a', 'btn btn-ghost btn-sm', '账号中心');
+      btnAccount.href = '/account';
+      btnAccount.title = '统一账号：资料、密码与各站点入口';
       const btnOut = el('button', 'btn btn-ghost btn-sm', '退出登录');
       btnOut.type = 'button';
       btnOut.dataset.action = 'logout';
       meActions.appendChild(btnNew);
       meActions.appendChild(btnProfile);
+      meActions.appendChild(btnAccount);
       meActions.appendChild(btnOut);
     } else {
       clear(meAvatar);
@@ -796,16 +804,21 @@
       meAvatar.textContent = '访';
       setNameWithTitle(meName, '游客', null);
       applyNameCardBackground(meCard, null);
-      meSub.textContent = '登录后发帖、回复与互动';
+      const loginMode = (state.me && state.me.login_mode) || 'open';
+      meSub.textContent = loginMode === 'admin_only'
+        ? '本站仅站主（管理员）可登录'
+        : '登录后发帖、回复与互动';
       meLevel.textContent = '游客';
       const btnLogin = el('button', 'btn btn-primary btn-sm', '登录');
       btnLogin.type = 'button';
       btnLogin.dataset.action = 'login';
-      const btnReg = el('button', 'btn btn-ghost btn-sm', '注册');
-      btnReg.type = 'button';
-      btnReg.dataset.action = 'register';
       meActions.appendChild(btnLogin);
-      meActions.appendChild(btnReg);
+      if (state.me && state.me.register_enabled) {
+        const btnReg = el('button', 'btn btn-ghost btn-sm', '注册');
+        btnReg.type = 'button';
+        btnReg.dataset.action = 'register';
+        meActions.appendChild(btnReg);
+      }
     }
     renderMeStats();
     renderMeEconomy();
@@ -1238,19 +1251,73 @@
       loadMe().then(function () { openAuthModal(mode, hint); });
       return;
     }
+    if (mode === 'register' && !state.me.register_enabled) {
+      showToast('本站暂未开放注册', true);
+      mode = 'login';
+    }
     const isLogin = mode !== 'register';
     const form = el('form', 'modal-form');
     const err = el('div', 'form-error');
     err.hidden = true;
     form.appendChild(err);
     if (hint) form.appendChild(el('p', 'form-hint form-hint-top', hint));
-    const username = makeInput('username', 'text', '用户名');
+    if (isLogin && state.me.login_mode === 'admin_only') {
+      form.appendChild(el('p', 'form-hint form-hint-top', '本站仅站主（管理员）可登录。'));
+    }
+    const username = makeInput('username', 'text', isLogin ? '用户名 / 邮箱' : '用户名');
     username.autocomplete = 'username';
     form.appendChild(makeField('用户名', username));
+    let email = null;
+    let emailCode = null;
+    let sendCodeBtn = null;
+    let cooldownTimer = null;
+    let verificationId = '';
     if (!isLogin) {
-      const email = makeInput('email', 'email', 'you@example.com');
+      email = makeInput('email', 'email', 'you@example.com');
       email.autocomplete = 'email';
-      form.appendChild(makeField('邮箱', email, '用于找回账号，不会公开展示'));
+      form.appendChild(makeField('邮箱', email, '用于接收验证码与找回账号，不会公开展示'));
+      if (state.me.email_verification_required) {
+        const codeField = el('div', 'form-field');
+        codeField.appendChild(el('span', 'form-label', '邮箱验证码'));
+        const codeRow = el('div', 'auth-code-row');
+        emailCode = makeInput('email_code', 'text', '6 位验证码');
+        emailCode.inputMode = 'numeric';
+        emailCode.maxLength = 6;
+        emailCode.autocomplete = 'one-time-code';
+        sendCodeBtn = el('button', 'btn btn-ghost btn-sm', '发送验证码');
+        sendCodeBtn.type = 'button';
+        sendCodeBtn.addEventListener('click', async function () {
+          const to = String(email.value || '').trim();
+          if (!to || to.indexOf('@') < 0) { formError(form, '请先填写邮箱'); return; }
+          formError(form, '');
+          sendCodeBtn.disabled = true;
+          sendCodeBtn.textContent = '发送中…';
+          try {
+            const res = await apiRequest('POST', '/api/send-email-code', { email: to });
+            verificationId = res.verification_id || '';
+            showToast('验证码已发送，请查收邮箱（5 分钟内有效）');
+            let left = 60;
+            sendCodeBtn.textContent = left + 's 后重发';
+            cooldownTimer = setInterval(function () {
+              left -= 1;
+              if (left <= 0) {
+                clearInterval(cooldownTimer); cooldownTimer = null;
+                sendCodeBtn.disabled = false; sendCodeBtn.textContent = '重新发送';
+              } else {
+                sendCodeBtn.textContent = left + 's 后重发';
+              }
+            }, 1000);
+          } catch (eSend) {
+            sendCodeBtn.disabled = false; sendCodeBtn.textContent = '发送验证码';
+            formError(form, eSend.message || '验证码发送失败');
+          }
+        });
+        codeRow.appendChild(emailCode);
+        codeRow.appendChild(sendCodeBtn);
+        codeField.appendChild(codeRow);
+        codeField.appendChild(el('span', 'form-hint', '需验证邮箱归属，验证码 5 分钟内有效'));
+        form.appendChild(codeField);
+      }
       const displayName = makeInput('display_name', 'text', '留空则使用用户名');
       form.appendChild(makeField('昵称（可选）', displayName));
     }
@@ -1259,13 +1326,16 @@
     form.appendChild(makeField('密码', password, isLogin ? '' : '长度 8–128 位'));
     const submit = modalFormButtons(form, isLogin ? '登录' : '注册并登录');
 
-    const switchRow = el('div', 'form-switch');
-    switchRow.appendChild(el('span', 'muted small', isLogin ? '还没有账号？' : '已经有账号了？'));
-    const switchBtn = el('button', 'link-btn', isLogin ? '去注册' : '去登录');
-    switchBtn.type = 'button';
-    switchBtn.addEventListener('click', function () { openAuthModal(isLogin ? 'register' : 'login', hint); });
-    switchRow.appendChild(switchBtn);
-    form.appendChild(switchRow);
+    const canSwitch = isLogin ? !!state.me.register_enabled : true;
+    if (canSwitch) {
+      const switchRow = el('div', 'form-switch');
+      switchRow.appendChild(el('span', 'muted small', isLogin ? '还没有账号？' : '已经有账号了？'));
+      const switchBtn = el('button', 'link-btn', isLogin ? '去注册' : '去登录');
+      switchBtn.type = 'button';
+      switchBtn.addEventListener('click', function () { openAuthModal(isLogin ? 'register' : 'login', hint); });
+      switchRow.appendChild(switchBtn);
+      form.appendChild(switchRow);
+    }
 
     form.addEventListener('submit', async function (ev) {
       ev.preventDefault();
@@ -1284,6 +1354,15 @@
         payload.display_name = String(data.get('display_name') || '').trim();
         if (!payload.email) { formError(form, '请填写邮箱'); return; }
         if (payload.password.length < 8) { formError(form, '密码至少 8 位'); return; }
+        if (state.me.email_verification_required) {
+          const codeVal = String(data.get('email_code') || '').trim();
+          if (!verificationId || codeVal.length !== 6) {
+            formError(form, '请先获取并填写 6 位邮箱验证码');
+            return;
+          }
+          payload.verification_id = verificationId;
+          payload.email_code = codeVal;
+        }
       }
       submit.disabled = true;
       submit.textContent = isLogin ? '登录中…' : '注册中…';
@@ -3728,6 +3807,11 @@
     const entries = cartEntries();
     if (!entries.length) {
       showToast('购物车是空的，先挑几件商品吧', true);
+      return;
+    }
+    if (!isAuthed()) {
+      showToast('请先登录后下单，订单会绑定到你的账号', true);
+      openAuthModal('login', '登录后即可下单，订单与账号绑定');
       return;
     }
     btn.disabled = true;

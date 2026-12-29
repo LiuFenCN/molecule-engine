@@ -93,6 +93,43 @@ pub fn atomic_write(path: impl AsRef<Path>, content: &str) -> std::io::Result<()
     Ok(())
 }
 
+/// 敏感文件（账号库、会话库）专用原子写：Unix 下临时文件以 0600 创建，
+/// 避免 rename 前出现短暂的可被同机其他用户读取的窗口。
+pub fn atomic_write_private(path: impl AsRef<Path>, content: &str) -> std::io::Result<()> {
+    let path = path.as_ref();
+    let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let _ = std::fs::create_dir_all(dir);
+    let tmp = dir.join(format!(
+        ".{}.tmp.{}",
+        path.file_name().map(|f| f.to_string_lossy()).unwrap_or_default(),
+        std::process::id()
+    ));
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        f.write_all(content.as_bytes())?;
+        f.sync_all().ok();
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(&tmp, content)?;
+    }
+    std::fs::rename(&tmp, path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

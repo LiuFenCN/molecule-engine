@@ -121,7 +121,7 @@ impl UserStore {
                 // 引导出来的账号必须立刻落盘，否则重启后又要重新引导一次。
                 let json = serde_json::to_string_pretty(&users)
                     .map_err(|e| e.to_string())
-                    .and_then(|j| crate::fs_util::atomic_write(&data_path, &j).map_err(|e| e.to_string()));
+                    .and_then(|j| crate::fs_util::atomic_write_private(&data_path, &j).map_err(|e| e.to_string()));
                 if let Err(e) = json {
                     tracing::error!("引导管理员落盘失败: {e}");
                 }
@@ -326,7 +326,7 @@ impl UserStore {
 
     fn save(&self, data: &UsersData) -> crate::Result<()> {
         let json = serde_json::to_string_pretty(data)?;
-        crate::fs_util::atomic_write(&self.data_path, &json)?;
+        crate::fs_util::atomic_write_private(&self.data_path, &json)?;
         Ok(())
     }
 }

@@ -3524,6 +3524,159 @@ function BackupPage() {
 }
 
 // ===== Settings Page =====
+function AccessToggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(!on)}
+      className="relative w-11 h-6 rounded-full transition-colors shrink-0"
+      style={{ background: on ? T.red : T.border, border: 'none', cursor: 'pointer' }}
+      aria-pressed={on}
+    >
+      <div
+        className="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform"
+        style={{ transform: on ? 'translateX(20px)' : 'none' }}
+      />
+    </button>
+  );
+}
+
+function SiteAccessPanel() {
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const d = await api('/admin/site-policy/get/');
+      if (d.success) setData(d);
+      else toast.error(d.error || '加载失败');
+    } catch {
+      toast.error('加载登录与注册设置失败');
+    }
+    setLoading(false);
+  };
+  useEffect(() => { load(); }, []);
+
+  const patch = (p: Record<string, any>) => {
+    if (!data) return;
+    setData({ ...data, policy: { ...data.policy, ...p } });
+  };
+
+  const save = async () => {
+    if (!data) return;
+    setSaving(true);
+    try {
+      const d = await api('/admin/site-policy/save/', {
+        method: 'POST',
+        body: JSON.stringify({
+          login_mode: data.policy.login_mode,
+          register_enabled: data.policy.register_enabled,
+          comments_enabled: data.policy.comments_enabled,
+        }),
+      });
+      if (d.success) {
+        setData(d);
+        toast.success('已保存，立即生效');
+      } else {
+        toast.error(d.error || '保存失败');
+      }
+    } catch {
+      toast.error('保存失败');
+    }
+    setSaving(false);
+  };
+
+  if (loading) return <DLoading />;
+  if (!data) return <DEmpty text="加载失败" icon="🔐" />;
+
+  const tplLabel = ({ blog: '博客模板', forum: '论坛模板', nav: '导航模板' } as Record<string, string>)[data.template] || data.template;
+  const rowStyle = { borderBottom: `1px solid ${T.border}` };
+
+  return (
+    <div className="space-y-1">
+      <div className="rounded-xl p-4 mb-4" style={{ background: T.redBg }}>
+        <div className="text-sm font-medium" style={{ color: T.red }}>当前站点：{data.site_title}</div>
+        <div className="text-xs mt-1" style={{ color: T.textSecondary }}>
+          {tplLabel} · 以下策略只作用于当前站点，保存后立即生效，不影响其它站点。
+        </div>
+      </div>
+
+      <div className="flex items-center gap-4 py-4" style={rowStyle}>
+        <label className="w-44 text-sm shrink-0 font-medium" style={{ color: T.textSecondary }}>登录方式</label>
+        <div className="flex-1">
+          <select
+            value={data.policy.login_mode}
+            onChange={(e) => patch({ login_mode: e.target.value })}
+            style={{ background: T.input, color: T.text, border: `1px solid ${T.border}`, borderRadius: 8, padding: '8px 10px', fontSize: 14, width: '100%', maxWidth: 380 }}
+          >
+            <option value="open">开放登录：所有注册用户都能登录本站</option>
+            <option value="admin_only">仅管理员可登录：只有站主能登录，访客只能浏览/留言</option>
+          </select>
+          <div className="text-xs mt-2" style={{ color: T.textMuted }}>
+            账号是全站统一的：在论坛注册的账号，仍可在其它开放登录的站点使用；设为“仅管理员可登录”只限制当前站点。
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-4 py-4" style={rowStyle}>
+        <label className="w-44 text-sm shrink-0 font-medium" style={{ color: T.textSecondary }}>开放注册</label>
+        <div className="flex items-start gap-3 flex-1">
+          <AccessToggle on={!!data.policy.register_enabled} onChange={(v) => patch({ register_enabled: v })} />
+          <div className="text-xs" style={{ color: T.textMuted }}>
+            <div>开启后允许新用户在本站注册账号；关闭后本站不显示注册入口，接口也会拒绝注册。</div>
+            {!data.global_register_enabled && (
+              <div className="mt-1" style={{ color: T.yellow }}>注意：全局「注册设置」当前是关闭状态，此处开启也不会生效。</div>
+            )}
+            {!data.policy.register_enabled && (
+              <div className="mt-1">当前本站注册已关闭{data.template === 'blog' ? '（个人博客默认关闭，只允许站主登录）' : ''}。</div>
+            )}
+            {data.policy.register_enabled && data.effective_register_enabled && (
+              <div className="mt-1" style={{ color: T.green }}>
+                当前注册已开放{data.email_verification_required ? '，且已启用邮箱验证码校验' : '（邮件服务未配置，注册不强制邮箱验证码）'}。
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-4 py-4" style={rowStyle}>
+        <label className="w-44 text-sm shrink-0 font-medium" style={{ color: T.textSecondary }}>访客留言</label>
+        <div className="flex items-start gap-3 flex-1">
+          <AccessToggle on={!!data.policy.comments_enabled} onChange={(v) => patch({ comments_enabled: v })} />
+          <div className="text-xs" style={{ color: T.textMuted }}>
+            <div>开启后博客文章底部显示留言区，访客无需登录即可留言；评论列表只公开已审核内容，不会泄露邮箱/IP。</div>
+            {!data.global_comments_enabled && (
+              <div className="mt-1" style={{ color: T.yellow }}>注意：全局「评论设置」当前是关闭状态，此处开启也不会生效。</div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="pt-4 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={save}
+          disabled={saving}
+          className="px-4 py-2 rounded-lg text-sm font-medium"
+          style={{ background: T.red, color: '#fff', border: 'none', cursor: saving ? 'not-allowed' : 'pointer', opacity: saving ? 0.6 : 1 }}
+        >
+          {saving ? '保存中…' : '保存本站策略'}
+        </button>
+        <button
+          type="button"
+          onClick={load}
+          className="px-4 py-2 rounded-lg text-sm"
+          style={{ background: T.input, color: T.textSecondary, border: `1px solid ${T.border}`, cursor: 'pointer' }}
+        >
+          重新加载
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function SettingsPage() {
   const [settings, setSettings] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
@@ -3532,6 +3685,7 @@ function SettingsPage() {
 
   const sections = [
     { id: 'site', label: '站点设置', icon: '🏠' },
+    { id: 'access', label: '登录与注册', icon: '🔐' },
     { id: 'comments', label: '评论设置', icon: '💬' },
     { id: 'register', label: '注册设置', icon: '📝' },
     { id: 'smtp', label: '邮件设置', icon: '📧' },
@@ -3682,7 +3836,7 @@ function SettingsPage() {
     <div className="space-y-4">
       <DPageHeader
         title="站点设置"
-        action={<DButton onClick={save} disabled={saving}>{saving ? '保存中...' : '保存设置'}</DButton>}
+        action={activeSection === 'access' ? undefined : <DButton onClick={save} disabled={saving}>{saving ? '保存中...' : '保存设置'}</DButton>}
       />
       <div className="flex gap-6" style={{ alignItems: 'flex-start' }}>
         <DCard className="w-48 shrink-0 p-3 space-y-1">
@@ -3702,7 +3856,9 @@ function SettingsPage() {
           ))}
         </DCard>
         <DCard className="flex-1 p-5 min-h-[400px]">
-          {loading ? (
+          {activeSection === 'access' ? (
+            <SiteAccessPanel />
+          ) : loading ? (
             <DLoading />
           ) : filteredSettings.length === 0 ? (
             <DEmpty text="该分类暂无设置项" icon="⚙️" />

@@ -46,17 +46,22 @@ impl EmailService {
         *self.config.write().await = config;
     }
 
+    /// 邮件服务是否已完整配置（启用 + 发件人 + 账号 + 密码）。
+    /// 注册强制邮箱验证只在配置完整时启用，避免没配 SMTP 的部署无法注册。
+    pub async fn is_configured(&self) -> bool {
+        let c = self.config.read().await;
+        c.enabled
+            && !c.host.trim().is_empty()
+            && !c.from_email.trim().is_empty()
+            && !c.username.trim().is_empty()
+            && !c.password.trim().is_empty()
+    }
+
     pub async fn send_verification_code(&self, to_email: &str, code: &str) -> Result<(), String> {
-        let config = self.config.read().await;
-        
+        let config = self.config.read().await.clone();
         if !config.enabled {
             return Err("邮件服务未启用".to_string());
         }
-
-        let from_mailbox: Mailbox = format!("{} <{}>", config.from_name, config.from_email)
-            .parse()
-            .map_err(|e| format!("发件人地址错误: {}", e))?;
-
         let html_content = format!(
             r#"<!DOCTYPE html>
 <html lang="zh-CN">
@@ -108,49 +113,46 @@ impl EmailService {
             code = code,
             from_name = config.from_name
         );
-
-        let email = Message::builder()
-            .from(from_mailbox)
-            .to(to_email.parse::<Mailbox>().map_err(|e| format!("收件人地址错误: {}", e))?)
-            .subject("【注册验证】您的邮箱验证码")
-            .header(header::ContentType::TEXT_HTML)
-            .body(html_content)
-            .map_err(|e| format!("邮件内容错误: {}", e))?;
-
-        let transport = SmtpTransport::relay(&config.host)
-            .map_err(|e| format!("SMTP服务器连接失败: {}", e))?
-            .port(config.port)
-            .credentials(Credentials::new(config.username.clone(), config.password.clone()))
-            .build();
-
-        transport.send(&email).map_err(|e| format!("邮件发送失败: {}", e)).map(|_| ())
+        let to = to_email.to_string();
+        let subject = "【注册验证】您的邮箱验证码".to_string();
+        tokio::task::spawn_blocking(move || send_html_sync(&config, &to, &subject, &html_content))
+            .await
+            .map_err(|e| format!("邮件发送任务失败: {}", e))?
     }
 
     pub async fn send_raw_email(&self, to_email: &str, subject: &str, html_content: &str) -> Result<(), String> {
-        let config = self.config.read().await;
-        
+        let config = self.config.read().await.clone();
         if !config.enabled {
             return Err("邮件服务未启用".to_string());
         }
-
-        let from_mailbox: Mailbox = format!("{} <{}>", config.from_name, config.from_email)
-            .parse()
-            .map_err(|e| format!("发件人地址错误: {}", e))?;
-
-        let email = Message::builder()
-            .from(from_mailbox)
-            .to(to_email.parse::<Mailbox>().map_err(|e| format!("收件人地址错误: {}", e))?)
-            .subject(subject)
-            .header(header::ContentType::TEXT_HTML)
-            .body(html_content.to_string())
-            .map_err(|e| format!("邮件内容错误: {}", e))?;
-
-        let transport = SmtpTransport::relay(&config.host)
-            .map_err(|e| format!("SMTP服务器连接失败: {}", e))?
-            .port(config.port)
-            .credentials(Credentials::new(config.username.clone(), config.password.clone()))
-            .build();
-
-        transport.send(&email).map_err(|e| format!("邮件发送失败: {}", e)).map(|_| ())
+        let to = to_email.to_string();
+        let subject = subject.to_string();
+        let html = html_content.to_string();
+        tokio::task::spawn_blocking(move || send_html_sync(&config, &to, &subject, &html))
+            .await
+            .map_err(|e| format!("邮件发送任务失败: {}", e))?
     }
+}
+
+/// 同步 SMTP 发送（放到 blocking 线程池执行，避免卡住 tokio 工作线程）。
+fn send_html_sync(config: &SmtpConfig, to_email: &str, subject: &str, html_content: &str) -> Result<(), String> {
+    let from_mailbox: Mailbox = format!("{} <{}>", config.from_name, config.from_email)
+        .parse()
+        .map_err(|e| format!("发件人地址错误: {}", e))?;
+
+    let email = Message::builder()
+        .from(from_mailbox)
+        .to(to_email.parse::<Mailbox>().map_err(|e| format!("收件人地址错误: {}", e))?)
+        .subject(subject)
+        .header(header::ContentType::TEXT_HTML)
+        .body(html_content.to_string())
+        .map_err(|e| format!("邮件内容错误: {}", e))?;
+
+    let transport = SmtpTransport::relay(&config.host)
+        .map_err(|e| format!("SMTP服务器连接失败: {}", e))?
+        .port(config.port)
+        .credentials(Credentials::new(config.username.clone(), config.password.clone()))
+        .build();
+
+    transport.send(&email).map_err(|e| format!("邮件发送失败: {}", e)).map(|_| ())
 }

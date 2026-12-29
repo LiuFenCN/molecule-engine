@@ -4,9 +4,10 @@ use argon2::{
 };
 use axum::{
     extract::Request,
-    http::header,
+    http::{header, HeaderMap},
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -31,12 +32,11 @@ const SESSION_COOKIE_NAME: &str = "site_admin_session";
 const SESSION_TOKEN_LENGTH: usize = 32;
 
 /// 会话有效期：30 天，并在每次命中时滑窗续期。
-/// 旧实现只有 12 小时且 Cookie 不续期，正常使用也会突然掉线，体验很差。
-/// 现在只要 30 天内访问过站点，服务端与浏览器 Cookie 都会自动续满 30 天。
 pub const SESSION_TTL_SECS: u64 = 30 * 24 * 3600;
 /// 会话距上次续期超过 1 天才再次下发 Cookie / 落盘，避免每个请求都写盘。
 const SESSION_RENEW_INTERVAL_SECS: u64 = 24 * 3600;
 const SESSION_FILE_NAME: &str = "sessions.json";
+const SESSION_FILE_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionData {
@@ -45,11 +45,22 @@ pub struct SessionData {
     pub expires_at: u64,
 }
 
+/// 落盘格式：v2 使用 `{version, sessions}`，key 为 token 的 SHA-256（不落明文 token）。
+/// 旧版是扁平的 `{token: SessionData}`，加载时兼容迁移。
+#[derive(Serialize, Deserialize)]
+struct PersistedSessions {
+    version: u32,
+    sessions: HashMap<String, SessionData>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SessionFile {
+    V2(PersistedSessions),
+    Legacy(HashMap<String, SessionData>),
+}
+
 /// 登录会话存储：内存表 + `data/sessions.json` 落盘。
-///
-/// 之前会话只放内存里，每次部署、重启或进程崩溃都会把所有已登录用户踢下线，
-/// 表现为“刷新一下登录态就没了”。现在登录/登出/清理时原子落盘，启动时自动恢复，
-/// 同时保留 30 天过期与滑窗续期。
 pub struct SessionStore {
     path: Option<PathBuf>,
     sessions: Mutex<HashMap<String, SessionData>>,
@@ -64,6 +75,14 @@ fn now_unix() -> u64 {
         .unwrap_or(0)
 }
 
+/// 会话 token 只以 SHA-256 形式保存（内存 key 与落盘 key 一致），
+/// 即使 `sessions.json` 泄露也无法直接拿它冒充登录会话。
+fn session_key(token: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(token.as_bytes());
+    hasher.finalize().iter().map(|b| format!("{:02x}", b)).collect()
+}
+
 pub fn create_session_store() -> ActiveSessions {
     Arc::new(SessionStore {
         path: None,
@@ -75,13 +94,30 @@ pub fn create_session_store() -> ActiveSessions {
 pub fn open_session_store(data_dir: &Path) -> ActiveSessions {
     let path = data_dir.join(SESSION_FILE_NAME);
     let now = now_unix();
-    let sessions: HashMap<String, SessionData> = std::fs::read_to_string(&path)
+    let mut migrated = false;
+    let raw_sessions: HashMap<String, SessionData> = std::fs::read_to_string(&path)
         .ok()
-        .and_then(|raw| serde_json::from_str::<HashMap<String, SessionData>>(&raw).ok())
-        .unwrap_or_default()
+        .and_then(|raw| serde_json::from_str::<SessionFile>(&raw).ok())
+        .map(|parsed| match parsed {
+            SessionFile::V2(p) if p.version >= SESSION_FILE_VERSION => p.sessions,
+            SessionFile::V2(p) => {
+                // 未来不会出现更低版本；保守处理为旧式键
+                migrated = true;
+                p.sessions
+                    .into_iter()
+                    .map(|(k, v)| (session_key(&k), v))
+                    .collect()
+            }
+            SessionFile::Legacy(map) => {
+                migrated = true;
+                map.into_iter()
+                    .map(|(token, data)| (session_key(&token), data))
+                    .collect()
+            }
+        })
+        .unwrap_or_default();
+    let sessions: HashMap<String, SessionData> = raw_sessions
         .into_iter()
-        // 保留原有过期时间：旧 12 小时会话加载后，首次访问会触发滑动续期，
-        // 由中间件重新下发 30 天 Cookie 并更新过期时间。
         .filter(|(_, data)| data.expires_at > now)
         .collect();
     if let Some(parent) = path.parent() {
@@ -91,7 +127,9 @@ pub fn open_session_store(data_dir: &Path) -> ActiveSessions {
         path: Some(path),
         sessions: Mutex::new(sessions),
     });
-    save_sessions(&store);
+    if migrated || !store.path.as_ref().map(|p| p.exists()).unwrap_or(false) {
+        save_sessions(&store);
+    }
     store
 }
 
@@ -101,20 +139,25 @@ fn save_sessions(store: &SessionStore) {
         Ok(g) => g,
         Err(e) => e.into_inner(),
     };
-    let Ok(json) = serde_json::to_string(&*guard) else { return };
-    let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, json).is_err() {
-        return;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-    }
-    if std::fs::rename(&tmp, path).is_err() {
-        // Windows 下目标文件存在时 rename 可能失败：先删除再替换。
-        let _ = std::fs::remove_file(path);
-        let _ = std::fs::rename(&tmp, path);
+    let persisted = PersistedSessions {
+        version: SESSION_FILE_VERSION,
+        sessions: guard.clone(),
+    };
+    let Ok(json) = serde_json::to_string(&persisted) else { return };
+    drop(guard);
+    // atomic_write_private 会以 0600 创建临时文件（Unix），并处理 Windows 覆盖问题。
+    if crate::fs_util::atomic_write_private(path, &json).is_err() {
+        // 兜底：Windows 下 rename 偶发失败时先删除再替换（正常情况下不会走到）。
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, &json).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+            }
+            let _ = std::fs::remove_file(path);
+            let _ = std::fs::rename(&tmp, path);
+        }
     }
 }
 
@@ -125,18 +168,21 @@ pub fn generate_session_token() -> String {
     bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-/// 供鉴权中间件在「会话指向的用户已不存在」时定位并作废对应 token。
-pub fn extract_session_token(request: &Request) -> Option<String> {
-    let cookies = request.headers().get(header::COOKIE)?;
+/// 从 Cookie 头中提取原始会话 token（未哈希，仅用于回传/日志定位）。
+pub fn session_token_from_headers(headers: &HeaderMap) -> Option<String> {
+    let cookies = headers.get(header::COOKIE)?;
     let cookie_str = cookies.to_str().ok()?;
-    
-    let token = cookie_str
+    cookie_str
         .split(';')
         .map(|s| s.trim())
         .find(|s| s.starts_with(&format!("{}=", SESSION_COOKIE_NAME)))
-        .map(|s| &s[SESSION_COOKIE_NAME.len() + 1..])?;
+        .map(|s| s[SESSION_COOKIE_NAME.len() + 1..].to_string())
+        .filter(|t| !t.is_empty())
+}
 
-    Some(token.to_string())
+/// 供鉴权中间件在「会话指向的用户已不存在」时定位并作废对应 token。
+pub fn extract_session_token(request: &Request) -> Option<String> {
+    session_token_from_headers(request.headers())
 }
 
 /// 登记一个新会话。
@@ -144,7 +190,7 @@ pub async fn insert_session(sessions: &ActiveSessions, token: &str, username: &s
     {
         let mut guard = sessions.sessions.lock().unwrap_or_else(|e| e.into_inner());
         guard.insert(
-            token.to_string(),
+            session_key(token),
             SessionData {
                 username: username.to_string(),
                 expires_at: now_unix() + SESSION_TTL_SECS,
@@ -158,11 +204,12 @@ pub async fn insert_session(sessions: &ActiveSessions, token: &str, username: &s
 /// 已过期则顺手删除；命中后把有效期滑到 30 天后，但落盘最多每天一次。
 pub async fn lookup_session_info(sessions: &ActiveSessions, token: &str) -> Option<(String, bool)> {
     let now = now_unix();
+    let key = session_key(token);
     let mut removed_expired = false;
     let mut should_renew = false;
     let result = {
         let mut guard = sessions.sessions.lock().unwrap_or_else(|e| e.into_inner());
-        match guard.get_mut(token) {
+        match guard.get_mut(&key) {
             Some(data) if data.expires_at > now => {
                 let target = now + SESSION_TTL_SECS;
                 should_renew = data.expires_at < target.saturating_sub(SESSION_RENEW_INTERVAL_SECS);
@@ -170,7 +217,7 @@ pub async fn lookup_session_info(sessions: &ActiveSessions, token: &str) -> Opti
                 Some((data.username.clone(), should_renew))
             }
             Some(_) => {
-                guard.remove(token);
+                guard.remove(&key);
                 removed_expired = true;
                 None
             }
@@ -223,9 +270,58 @@ pub async fn refresh_session_cookie_middleware(
 pub async fn remove_session(sessions: &ActiveSessions, token: &str) {
     {
         let mut guard = sessions.sessions.lock().unwrap_or_else(|e| e.into_inner());
-        guard.remove(token);
+        guard.remove(&session_key(token));
     }
     save_sessions(sessions);
+}
+
+/// 吊销指定用户名的全部会话（改密、删号、管理员重置时调用），返回吊销数量。
+pub async fn revoke_user_sessions(sessions: &ActiveSessions, username: &str) -> usize {
+    let removed = {
+        let mut guard = sessions.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        let before = guard.len();
+        guard.retain(|_, data| data.username != username);
+        before - guard.len()
+    };
+    if removed > 0 {
+        save_sessions(sessions);
+    }
+    removed
+}
+
+/// 吊销指定用户的其他会话，保留当前会话（改密后自己不掉线）。
+/// `keep_token` 为原始 Cookie token；为空则视为吊销全部。
+pub async fn revoke_other_sessions(
+    sessions: &ActiveSessions,
+    username: &str,
+    keep_token: Option<&str>,
+) -> usize {
+    let keep_key = keep_token.map(session_key);
+    let removed = {
+        let mut guard = sessions.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        let before = guard.len();
+        guard.retain(|key, data| {
+            if data.username != username {
+                return true;
+            }
+            keep_key.as_deref().map(|k| k == key).unwrap_or(false)
+        });
+        before - guard.len()
+    };
+    if removed > 0 {
+        save_sessions(sessions);
+    }
+    removed
+}
+
+/// 某个用户当前的有效会话数量。
+pub async fn count_user_sessions(sessions: &ActiveSessions, username: &str) -> usize {
+    let now = now_unix();
+    let guard = sessions.sessions.lock().unwrap_or_else(|e| e.into_inner());
+    guard
+        .values()
+        .filter(|d| d.username == username && d.expires_at > now)
+        .count()
 }
 
 /// 丢弃已过期的会话（由后台清理任务周期调用）。
@@ -239,9 +335,6 @@ pub async fn cleanup_sessions(sessions: &ActiveSessions) {
 }
 
 /// 已通过鉴权的登录用户，由鉴权中间件写入请求扩展，供 handler 读取。
-///
-/// 之前 `check_session` 定义了却从未被调用，导致约 80 个 `/admin/*` 接口完全裸奔：
-/// 任何人都能改文章、加管理员、下载备份、读取 config.toml。
 #[derive(Debug, Clone)]
 pub struct AuthUser {
     pub username: String,
@@ -293,7 +386,7 @@ mod tests {
         {
             let mut guard = store.sessions.lock().unwrap();
             guard.insert(
-                "stale".to_string(),
+                session_key("stale"),
                 SessionData {
                     username: "bob".to_string(),
                     expires_at: now_unix().saturating_sub(1),
@@ -302,20 +395,24 @@ mod tests {
         }
         assert_eq!(lookup_session(&store, "stale").await, None);
         // 过期条目应被顺手清掉，不再占用内存
-        assert!(store.sessions.lock().unwrap().get("stale").is_none());
+        assert!(store.sessions.lock().unwrap().get(&session_key("stale")).is_none());
     }
 
     #[tokio::test]
-    async fn session_survives_store_reopen() {
+    async fn session_survives_store_reopen_and_token_not_stored_in_plaintext() {
         let dir = std::env::temp_dir().join(format!(
-            "molecule-engine-session-test-{}",
-            now_unix()
+            "molecule-engine-session-test-{}-{}",
+            now_unix(),
+            rand::random::<u32>()
         ));
         let _ = std::fs::remove_dir_all(&dir);
         {
             let store = open_session_store(&dir);
             insert_session(&store, "persist-token", "alice").await;
         }
+        let raw = std::fs::read_to_string(dir.join(SESSION_FILE_NAME)).unwrap();
+        assert!(!raw.contains("persist-token"), "明文 token 不应落盘");
+        assert!(raw.contains(&session_key("persist-token")), "应保存哈希后的会话键");
         let reopened = open_session_store(&dir);
         assert_eq!(
             lookup_session(&reopened, "persist-token").await.as_deref(),
@@ -325,6 +422,45 @@ mod tests {
         let after_logout = open_session_store(&dir);
         assert_eq!(lookup_session(&after_logout, "persist-token").await, None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn legacy_plaintext_session_file_is_migrated_on_open() {
+        let dir = std::env::temp_dir().join(format!(
+            "molecule-engine-session-legacy-{}-{}",
+            now_unix(),
+            rand::random::<u32>()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let legacy = serde_json::json!({
+            "legacy-token": { "username": "olduser", "expires_at": now_unix() + 3600 }
+        });
+        std::fs::write(dir.join(SESSION_FILE_NAME), legacy.to_string()).unwrap();
+        let store = open_session_store(&dir);
+        assert_eq!(
+            lookup_session(&store, "legacy-token").await.as_deref(),
+            Some("olduser")
+        );
+        let raw = std::fs::read_to_string(dir.join(SESSION_FILE_NAME)).unwrap();
+        assert!(!raw.contains("legacy-token"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn revoke_other_sessions_keeps_current_and_revoke_all_clears() {
+        let store = create_session_store();
+        insert_session(&store, "t1", "alice").await;
+        insert_session(&store, "t2", "alice").await;
+        insert_session(&store, "t3", "bob").await;
+        let removed = revoke_other_sessions(&store, "alice", Some("t1")).await;
+        assert_eq!(removed, 1);
+        assert!(lookup_session(&store, "t1").await.is_some());
+        assert!(lookup_session(&store, "t2").await.is_none());
+        assert!(lookup_session(&store, "t3").await.is_some());
+        assert_eq!(revoke_user_sessions(&store, "alice").await, 1);
+        assert!(lookup_session(&store, "t1").await.is_none());
+        assert!(lookup_session(&store, "t3").await.is_some());
     }
 
     #[test]

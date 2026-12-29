@@ -302,24 +302,55 @@ pub(super) async fn handle_products_list(State(state): State<AppState>, headers:
 
 // products 写接口已由 /{type}/* 动态路由 + handle_collection_* 接管
 
+/// 公开评论视图：绝不返回 email / ip / user_agent / is_approved 等内部字段。
+fn public_comment_json(c: &crate::comment::Comment) -> serde_json::Value {
+    serde_json::json!({
+        "id": c.id,
+        "post_slug": c.post_id,
+        "post_title": c.post_title,
+        "author": c.author,
+        "website": c.website,
+        "content": c.content,
+        "created_at": c.created_at,
+    })
+}
+
 pub(super) async fn handle_comments_list(
     State(state): State<AppState>,
     headers: HeaderMap,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
+    let host = host_of(&headers);
+    let comments_enabled = crate::site_policy::load(state.resolve_site(&host)).comments_enabled
+        && state.config.comments.enabled;
+    if !comments_enabled {
+        return Json(serde_json::json!({
+            "items": [],
+            "success": true,
+            "comments_enabled": false,
+        }))
+        .into_response();
+    }
     let post_id = params.get("post_slug")
         .or_else(|| params.get("post_id"))
-        .unwrap_or(&"".to_string())
-        .to_string();
+        .cloned()
+        .unwrap_or_default();
 
-    let store = state.comment_store(&host_of(&headers));
+    let store = state.comment_store(&host);
     let comments = if post_id.is_empty() {
-        store.get_all_comments().await
+        // 公开列表只返回已审核通过的评论，未审核的不能通过接口探测。
+        store.get_comments_by_status("approved").await
     } else {
         store.get_approved_comments_for_post(&post_id).await
     };
+    let items: Vec<serde_json::Value> = comments.iter().map(public_comment_json).collect();
 
-    Json(serde_json::json!({ "items": comments, "success": true }))
+    Json(serde_json::json!({
+        "items": items,
+        "success": true,
+        "comments_enabled": true,
+    }))
+    .into_response()
 }
 
 
@@ -375,34 +406,65 @@ pub(super) async fn handle_comments_add(
     headers: HeaderMap,
     axum::extract::Json(body): axum::extract::Json<serde_json::Value>,
 ) -> impl IntoResponse {
+    let host = host_of(&headers);
+    let comments_enabled = crate::site_policy::load(state.resolve_site(&host)).comments_enabled
+        && state.config.comments.enabled;
+    if !comments_enabled {
+        return Json(serde_json::json!({ "success": false, "error": "本站已关闭留言" })).into_response();
+    }
+
     let post_id = body.get("post_slug")
         .or_else(|| body.get("post_id"))
         .and_then(|v| v.as_str())
         .unwrap_or("")
-        .to_string();
+        .trim()
+        .chars()
+        .take(160)
+        .collect::<String>();
     let post_title = body.get("post_title")
         .and_then(|v| v.as_str())
         .unwrap_or("")
-        .to_string();
+        .trim()
+        .chars()
+        .take(200)
+        .collect::<String>();
     let author = body.get("author")
         .and_then(|v| v.as_str())
         .unwrap_or("")
-        .to_string();
+        .trim()
+        .chars()
+        .take(40)
+        .collect::<String>();
     let email = body.get("email")
         .and_then(|v| v.as_str())
         .unwrap_or("")
-        .to_string();
+        .trim()
+        .chars()
+        .take(120)
+        .collect::<String>();
     let website = body.get("website")
         .and_then(|v| v.as_str())
         .unwrap_or("")
-        .to_string();
+        .trim()
+        .chars()
+        .take(200)
+        .collect::<String>();
     let content = body.get("content")
         .and_then(|v| v.as_str())
         .unwrap_or("")
-        .to_string();
-    
+        .trim()
+        .chars()
+        .take(2000)
+        .collect::<String>();
+
     if post_id.is_empty() || author.is_empty() || content.is_empty() {
         return Json(serde_json::json!({ "success": false, "error": "缺少必要字段" })).into_response();
+    }
+    if !email.is_empty() && (!email.contains('@') || email.chars().any(|c| c.is_whitespace() || c.is_control())) {
+        return Json(serde_json::json!({ "success": false, "error": "邮箱格式不正确" })).into_response();
+    }
+    if !website.is_empty() && !(website.starts_with("http://") || website.starts_with("https://")) {
+        return Json(serde_json::json!({ "success": false, "error": "网站地址需以 http:// 或 https:// 开头" })).into_response();
     }
 
     // 记录真实来源 IP / UA（原来硬编码 127.0.0.1 和空串，评论风控与审计完全失真）。
@@ -424,12 +486,12 @@ pub(super) async fn handle_comments_add(
     
     let require_approval = state.config.comments.require_approval;
 
-    match state.comment_store(&host_of(&headers)).add_comment(
+    match state.comment_store(&host).add_comment(
         &post_id, &post_title, &author, &email, &website, &content, &ip, &user_agent, require_approval
     ).await {
         Ok(comment) => Json(serde_json::json!({
             "success": true,
-            "comment": comment,
+            "comment": public_comment_json(&comment),
             "message": if require_approval { "评论已提交，等待审核" } else { "评论发表成功" }
         })).into_response(),
         Err(e) => Json(serde_json::json!({ "success": false, "error": e.to_string() })).into_response(),

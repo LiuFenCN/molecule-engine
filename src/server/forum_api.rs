@@ -16,7 +16,7 @@ fn host_of(headers: &HeaderMap) -> String {
         .to_string()
 }
 
-fn json_error(status: StatusCode, message: &str) -> axum::response::Response {
+pub(super) fn json_error(status: StatusCode, message: &str) -> axum::response::Response {
     (
         status,
         Json(serde_json::json!({ "ok": false, "error": message })),
@@ -24,7 +24,7 @@ fn json_error(status: StatusCode, message: &str) -> axum::response::Response {
         .into_response()
 }
 
-fn cookie_of(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(super) fn cookie_of(headers: &HeaderMap, name: &str) -> Option<String> {
     let cookies = headers.get(header::COOKIE)?.to_str().ok()?;
     cookies
         .split(';')
@@ -34,7 +34,7 @@ fn cookie_of(headers: &HeaderMap, name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-fn csrf_ok(headers: &HeaderMap) -> bool {
+pub(super) fn csrf_ok(headers: &HeaderMap) -> bool {
     let Some(cookie) = cookie_of(headers, "csrf_token") else {
         return false;
     };
@@ -47,7 +47,7 @@ fn csrf_ok(headers: &HeaderMap) -> bool {
 
 /// 给响应补一个可读的 csrf_token Cookie（已有则不覆盖），让登录页/发帖前
 /// 的双提交校验始终有值可用。
-fn append_csrf_cookie(response: &mut axum::response::Response, headers: &HeaderMap, force_https: bool) {
+pub(super) fn append_csrf_cookie(response: &mut axum::response::Response, headers: &HeaderMap, force_https: bool) {
     if cookie_of(headers, "csrf_token").is_some() {
         return;
     }
@@ -161,7 +161,7 @@ fn parse_tag_ids(body: &serde_json::Value) -> Vec<i64> {
         .unwrap_or_default()
 }
 
-fn body_str<'a>(body: &'a serde_json::Value, key: &str) -> &'a str {
+pub(super) fn body_str<'a>(body: &'a serde_json::Value, key: &str) -> &'a str {
     body.get(key).and_then(|v| v.as_str()).unwrap_or("")
 }
 
@@ -304,7 +304,21 @@ pub(super) async fn handle_forum_change_password(
         ..Default::default()
     };
     match state.user_store.update_user(&actor.auth_id, update).await {
-        Ok(_) => (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response(),
+        Ok(_) => {
+            // 改密后吊销该账号其它设备的会话，保留当前浏览器登录态。
+            let current_token = auth::session_token_from_headers(&headers);
+            let revoked = auth::revoke_other_sessions(
+                &state.sessions,
+                &actor.username,
+                current_token.as_deref(),
+            )
+            .await;
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({ "ok": true, "revoked_other_sessions": revoked })),
+            )
+                .into_response()
+        }
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }
@@ -470,6 +484,10 @@ pub(super) async fn handle_forum_me(
     let host = host_of(&headers);
     let store = state.forum_store(&host);
     let force_https = state.config.server.force_https;
+    let site = state.resolve_site(&host);
+    let policy = crate::site_policy::load(site);
+    let effective_register = policy.register_enabled && state.config.register.enabled;
+    let email_verification_required = state.email_service.is_configured().await;
     let mut response = match resolve_actor(&state, &headers).await {
         Ok(Some(actor)) => {
             let stats = store
@@ -499,7 +517,9 @@ pub(super) async fn handle_forum_me(
                 "stats": stats,
                 "economy": economy,
                 "tag_follows": tag_follows,
-                "register_enabled": state.config.register.enabled,
+                "register_enabled": effective_register,
+                "login_mode": policy.login_mode,
+                "email_verification_required": email_verification_required,
             }))
             .into_response()
         }
@@ -510,7 +530,9 @@ pub(super) async fn handle_forum_me(
             "forum_user": null,
             "stats": { "discussions": 0, "posts": 0 },
             "economy": null,
-            "register_enabled": state.config.register.enabled,
+            "register_enabled": effective_register,
+            "login_mode": policy.login_mode,
+            "email_verification_required": email_verification_required,
         }))
         .into_response(),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &e),
@@ -527,7 +549,9 @@ pub(super) async fn handle_api_register(
     if !csrf_ok(&headers) {
         return json_error(StatusCode::FORBIDDEN, "CSRF 校验失败，请刷新页面后重试");
     }
-    if !state.config.register.enabled {
+    let reg_host = host_of(&headers);
+    let reg_policy = crate::site_policy::load(state.resolve_site(&reg_host));
+    if !state.config.register.enabled || !reg_policy.register_enabled {
         return json_error(StatusCode::FORBIDDEN, "站点当前未开放注册");
     }
     let username = body_str(&body, "username").trim().to_string();
@@ -544,11 +568,10 @@ pub(super) async fn handle_api_register(
     if password.chars().count() < 8 || password.chars().count() > 128 {
         return json_error(StatusCode::BAD_REQUEST, "密码长度需为 8–128 位");
     }
-    if email.is_empty() || !email.contains('@') || email.len() > 120 {
+    if email.is_empty() || !email.contains('@') || email.len() > 120 || email.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return json_error(StatusCode::BAD_REQUEST, "请填写有效的邮箱地址");
     }
     // 注册邮箱守门：默认开启内置一次性邮箱域名库，可在后台「站点设置」关闭或追加域名。
-    let reg_host = host_of(&headers);
     let reg_settings = state
         .forum_store(&reg_host)
         .forum_settings()
@@ -575,6 +598,17 @@ pub(super) async fn handle_api_register(
     }
     if state.user_store.get_user_by_email(&email).await.is_some() {
         return json_error(StatusCode::CONFLICT, "邮箱已被注册");
+    }
+    // 邮件服务可用时强制校验邮箱验证码，确认注册人拥有该邮箱。
+    if state.email_service.is_configured().await {
+        let verification_id = body_str(&body, "verification_id").trim();
+        let email_code = body_str(&body, "email_code").trim();
+        if verification_id.is_empty() || email_code.is_empty() {
+            return json_error(StatusCode::BAD_REQUEST, "请填写邮箱验证码");
+        }
+        if !state.email_verification_store.verify_for_email(verification_id, email_code, &email) {
+            return json_error(StatusCode::BAD_REQUEST, "邮箱验证码错误或已过期，请重新获取");
+        }
     }
     let shown = if display_name.is_empty() {
         username.clone()
@@ -1470,10 +1504,10 @@ pub(super) async fn handle_forum_shop_create_order(
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> axum::response::Response {
-    if !csrf_ok(&headers) {
-        return json_error(StatusCode::FORBIDDEN, "CSRF 校验失败，请刷新页面后重试");
-    }
-    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
     let mut items: Vec<(i64, i64)> = Vec::new();
     if let Some(arr) = body.get("items").and_then(|v| v.as_array()) {
         for it in arr {
@@ -1499,7 +1533,7 @@ pub(super) async fn handle_forum_shop_create_order(
     let store = state.forum_store(&host_of(&headers));
     match store
         .create_shop_order(
-            actor.as_ref().map(|a| a.forum_user.id),
+            Some(actor.forum_user.id),
             &items,
             body_str(&body, "pay_channel"),
             body_str(&body, "contact"),
@@ -1525,16 +1559,16 @@ pub(super) async fn handle_forum_shop_order_paid(
     headers: HeaderMap,
     Path(order_no): Path<String>,
 ) -> axum::response::Response {
-    if !csrf_ok(&headers) {
-        return json_error(StatusCode::FORBIDDEN, "CSRF 校验失败，请刷新页面后重试");
-    }
-    let actor = resolve_actor(&state, &headers).await.ok().flatten();
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(resp) => return resp,
+    };
     let store = state.forum_store(&host_of(&headers));
     match store
         .mark_shop_order_paid(
             &order_no,
-            actor.as_ref().map(|a| a.forum_user.id),
-            actor.as_ref().map(|a| a.role.can_moderate()).unwrap_or(false),
+            Some(actor.forum_user.id),
+            actor.role.can_moderate(),
         )
         .await
     {
@@ -2871,3 +2905,4 @@ pub(super) async fn handle_forum_chat_image_file(
     }
     StatusCode::NOT_FOUND.into_response()
 }
+

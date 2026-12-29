@@ -8,14 +8,12 @@ import { useSiteConfig } from '@/lib/hooks';
 
 interface Comment {
   id: string;
-  post_id: string;
+  post_slug: string;
   post_title: string;
   author: string;
-  email: string;
   website: string;
   content: string;
   created_at: number;
-  is_approved: boolean;
 }
 
 interface CommentsProps {
@@ -32,20 +30,28 @@ export function Comments({ postSlug, postTitle }: CommentsProps) {
   const [content, setContent] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [siteEnabled, setSiteEnabled] = useState(true);
   const { config, loading: configLoading } = useSiteConfig();
 
-  const commentsEnabled = config?.comments?.enabled ?? true;
+  const commentsEnabled = (config?.comments?.enabled ?? true) && siteEnabled;
 
   useEffect(() => {
-    if (!commentsEnabled) return;
+    if (!(config?.comments?.enabled ?? true)) return;
     fetchComments();
-  }, [postSlug, commentsEnabled]);
+  }, [postSlug, config?.comments?.enabled]);
 
   const fetchComments = async () => {
     try {
       const res = await fetch(`/api/comments/list?post_slug=${encodeURIComponent(postSlug)}`);
       const data = await res.json();
-      setComments(data.items || []);
+      // 站点级留言开关关闭时，后端返回空列表并带 comments_enabled=false
+      if (data && data.comments_enabled === false) {
+        setSiteEnabled(false);
+        setComments([]);
+      } else {
+        setSiteEnabled(true);
+        setComments(data.items || []);
+      }
     } catch (e) {
       console.error('Failed to fetch comments', e);
     } finally {
@@ -75,14 +81,14 @@ export function Comments({ postSlug, postTitle }: CommentsProps) {
       });
       const data = await res.json();
       if (data.success) {
-        toast.success(data.message || '评论发表成功');
+        toast.success(data.message || '评论已提交');
         setContent('');
-        if (data.comment?.is_approved) {
-          setComments([...comments, data.comment]);
-        }
         setShowForm(false);
+        // 是否立即公开由后端审核策略决定，重新拉取只返回已通过审核的评论
+        await fetchComments();
       } else {
         toast.error(data.error || '发表失败');
+        if (data.error === '本站已关闭留言') setSiteEnabled(false);
       }
     } catch (e) {
       toast.error('网络错误');

@@ -3396,6 +3396,15 @@ impl ForumStores {
         self.stores.get(site_id).cloned().unwrap_or_else(|| self.fallback.clone())
     }
 
+    /// 返回全部站点的论坛存储（用于账号资料跨站同步等需要遍历所有站点的场景）。
+    pub fn all(&self) -> Vec<Arc<ForumStore>> {
+        let mut out: Vec<Arc<ForumStore>> = self.stores.values().cloned().collect();
+        if !self.stores.values().any(|s| Arc::ptr_eq(s, &self.fallback)) {
+            out.push(self.fallback.clone());
+        }
+        out
+    }
+
     /// 关闭全部站点论坛数据库连接池（用于整实例恢复前释放文件句柄）。
     pub async fn close_all(&self) {
         for store in self.stores.values() {

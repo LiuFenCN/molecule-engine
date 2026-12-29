@@ -892,6 +892,39 @@ impl EmailVerificationStore {
         }
     }
 
+    /// 同一邮箱 60 秒内只允许发一次验证码，防止邮件轰炸。
+    pub fn has_recent_code(&self, email: &str, window_secs: u64) -> bool {
+        let email = email.trim().to_lowercase();
+        let codes = self.codes.read().unwrap();
+        let now = Instant::now();
+        codes.values().any(|d| {
+            d.email == email
+                && now.duration_since(d.created_at) < Duration::from_secs(window_secs)
+        })
+    }
+
+    /// 注册时校验「验证码 + 邮箱」是否匹配；成功后立即消费（单次有效）。
+    pub fn verify_for_email(&self, id: &str, code: &str, email: &str) -> bool {
+        let email = email.trim().to_lowercase();
+        let mut codes = self.codes.write().unwrap();
+        let ok = match codes.get(id) {
+            Some(data) => {
+                Instant::now().duration_since(data.created_at) < Duration::from_secs(300)
+                    && data.email == email
+                    && data.code == code.trim()
+            }
+            None => false,
+        };
+        if ok {
+            codes.remove(id);
+        }
+        ok
+    }
+
+    pub fn discard(&self, id: &str) {
+        self.codes.write().unwrap().remove(id);
+    }
+
     pub fn cleanup(&self) {
         let mut codes = self.codes.write().unwrap();
         let now = Instant::now();

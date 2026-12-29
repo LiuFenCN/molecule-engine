@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>账号中心</title>
+  <link rel="stylesheet" href="/account/assets/account.css">
+</head>
+<body>
+  <header class="acc-header">
+    <div class="acc-header-inner">
+      <a id="siteHome" class="acc-brand" href="/">
+        <span class="acc-brand-mark">◎</span>
+        <span id="siteTitle">账号中心</span>
+      </a>
+      <span class="acc-badge">统一账号 · 站点互通</span>
+    </div>
+  </header>
+
+  <main class="acc-main">
+    <div id="loading" class="acc-loading">加载中…</div>
+
+    <section id="loginPanel" class="acc-card acc-login" hidden>
+      <h1>登录账号</h1>
+      <p class="acc-sub">一个账号通用于本站所有站点，用户 ID、资料与密码在各站互通；这里不是管理后台。</p>
+      <div id="loginNotice" class="acc-notice" hidden></div>
+      <form id="loginForm" class="acc-form" autocomplete="on">
+        <label class="acc-field">
+          <span>用户名或邮箱</span>
+          <input id="loginUsername" name="username" type="text" autocomplete="username" required maxlength="120">
+        </label>
+        <label class="acc-field">
+          <span>密码</span>
+          <input id="loginPassword" name="password" type="password" autocomplete="current-password" required maxlength="128">
+        </label>
+        <div id="loginError" class="acc-error" hidden></div>
+        <button id="loginSubmit" class="acc-btn acc-btn-primary" type="submit">登录</button>
+      </form>
+      <p id="registerHint" class="acc-sub acc-register-hint" hidden></p>
+    </section>
+
+    <section id="userPanel" hidden>
+      <div class="acc-hero acc-card">
+        <div id="accAvatar" class="acc-avatar">用</div>
+        <div class="acc-hero-info">
+          <div class="acc-hero-name"><span id="accDisplayName">—</span><span id="accRole" class="acc-role">成员</span></div>
+          <div class="acc-hero-meta"><span id="accUsername">@—</span><span class="acc-dot">·</span><span>账号 ID：<code id="accUserId">—</code></span></div>
+          <div id="accSiteLine" class="acc-hero-site"></div>
+        </div>
+        <button id="logoutBtn" class="acc-btn acc-btn-ghost" type="button">退出登录</button>
+      </div>
+
+      <div class="acc-grid">
+        <section class="acc-card">
+          <h2>账号资料</h2>
+          <p class="acc-sub">修改后同步到各站点的论坛昵称；账号 ID 全局唯一，不会随站点变化。</p>
+          <form id="profileForm" class="acc-form">
+            <label class="acc-field">
+              <span>昵称</span>
+              <input id="profileDisplayName" type="text" maxlength="32" required>
+            </label>
+            <label class="acc-field">
+              <span>邮箱</span>
+              <input id="profileEmail" type="email" maxlength="120" required>
+            </label>
+            <label class="acc-field">
+              <span>个人简介</span>
+              <textarea id="profileBio" rows="3" maxlength="200" placeholder="一句话介绍自己（可选）"></textarea>
+            </label>
+            <div id="profileMsg" class="acc-msg" hidden></div>
+            <button id="profileSave" class="acc-btn acc-btn-primary" type="submit">保存资料</button>
+          </form>
+        </section>
+
+        <section class="acc-card">
+          <h2>安全设置</h2>
+          <p class="acc-sub">修改密码后，其他设备上的登录会话会立即失效，当前设备保持登录。</p>
+          <form id="passwordForm" class="acc-form">
+            <label class="acc-field">
+              <span>当前密码</span>
+              <input id="currentPassword" type="password" autocomplete="current-password" required maxlength="128">
+            </label>
+            <label class="acc-field">
+              <span>新密码（8–128 位）</span>
+              <input id="newPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128">
+            </label>
+            <label class="acc-field">
+              <span>确认新密码</span>
+              <input id="confirmPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128">
+            </label>
+            <div id="passwordMsg" class="acc-msg" hidden></div>
+            <div class="acc-actions">
+              <button id="passwordSave" class="acc-btn acc-btn-primary" type="submit">修改密码</button>
+              <button id="logoutOthersBtn" class="acc-btn acc-btn-ghost" type="button">退出其他设备</button>
+            </div>
+          </form>
+          <p id="sessionLine" class="acc-sub acc-session-line"></p>
+        </section>
+      </div>
+
+      <section class="acc-card">
+        <h2>我的站点</h2>
+        <p class="acc-sub">同一个账号可在这些站点使用；论坛个人资料、收藏与订单等数据按站点分别保存。</p>
+        <div id="sitesGrid" class="acc-sites"></div>
+      </section>
+    </section>
+  </main>
+
+  <div id="toast" class="acc-toast" hidden></div>
+
+  <script src="/site-boot.js"></script>
+  <script src="/account/assets/account.js" defer></script>
+</body>
+</html>

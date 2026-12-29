@@ -1271,6 +1271,7 @@ pub(super) async fn handle_users_add(State(state): State<AppState>, Json(body): 
 
 pub(super) async fn handle_users_update(
     State(state): State<AppState>,
+    headers: HeaderMap,
     axum::Extension(auth_user): axum::Extension<auth::AuthUser>,
     Json(body): Json<serde_json::Value>,
 ) -> impl IntoResponse {
@@ -1278,6 +1279,7 @@ pub(super) async fn handle_users_update(
     if id.is_empty() {
         return Json(serde_json::json!({"ok": false, "error": "用户ID不能为空"})).into_response();
     }
+    let target_before = state.user_store.get_user(id).await;
 
     // 保护规则（防把后台锁死）：
     //   1. 不能修改自己的角色 —— 管理员误点「降级」会立刻失去后台权限；
@@ -1330,8 +1332,43 @@ pub(super) async fn handle_users_update(
     }
     if let Some(v) = body.get("bio").and_then(|v| v.as_str()) { updates.bio = Some(v.to_string()); }
 
+    let password_changed = body
+        .get("password")
+        .and_then(|v| v.as_str())
+        .map(|v| !v.is_empty())
+        .unwrap_or(false);
+    let new_username = body.get("username").and_then(|v| v.as_str()).map(|v| v.to_string());
+
     match state.user_store.update_user(id, updates).await {
-        Ok(user) => Json(serde_json::json!({"ok": true, "user": user.to_public()})).into_response(),
+        Ok(user) => {
+            // 安全：管理员改密 / 改名后，吊销目标账号的旧会话（改自己的密码时保留当前会话）。
+            if let Some(target) = target_before {
+                let username_changed = new_username
+                    .as_deref()
+                    .map(|n| n != target.username)
+                    .unwrap_or(false);
+                let is_self = target.username == auth_user.username;
+                if username_changed {
+                    auth::revoke_user_sessions(&state.sessions, &target.username).await;
+                    if user.username != target.username {
+                        auth::revoke_user_sessions(&state.sessions, &user.username).await;
+                    }
+                } else if password_changed {
+                    if is_self {
+                        let current_token = auth::session_token_from_headers(&headers);
+                        auth::revoke_other_sessions(
+                            &state.sessions,
+                            &user.username,
+                            current_token.as_deref(),
+                        )
+                        .await;
+                    } else {
+                        auth::revoke_user_sessions(&state.sessions, &user.username).await;
+                    }
+                }
+            }
+            Json(serde_json::json!({"ok": true, "user": user.to_public()})).into_response()
+        }
         Err(e) => Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
     }
 }
@@ -1348,7 +1385,8 @@ pub(super) async fn handle_users_delete(
         return Json(serde_json::json!({"ok": false, "error": "用户ID不能为空"})).into_response();
     }
     // 不能删自己（会话会立刻悬空），也不能删掉最后一个管理员（后台永久锁死）。
-    if let Some(target) = state.user_store.get_user(id).await {
+    let target_before = state.user_store.get_user(id).await;
+    if let Some(target) = &target_before {
         if target.username == auth_user.username {
             return Json(serde_json::json!({"ok": false, "error": "不能删除当前登录的账号"})).into_response();
         }
@@ -1366,7 +1404,16 @@ pub(super) async fn handle_users_delete(
         }
     }
     match state.user_store.delete_user(id).await {
-        Ok(_) => Json(serde_json::json!({"ok": true})).into_response(),
+        Ok(_) => {
+            if let Some(target) = target_before {
+                auth::revoke_user_sessions(&state.sessions, &target.username).await;
+                // 兼容历史上用邮箱登录写进会话的旧条目。
+                if !target.email.is_empty() && target.email != target.username {
+                    auth::revoke_user_sessions(&state.sessions, &target.email).await;
+                }
+            }
+            Json(serde_json::json!({"ok": true})).into_response()
+        }
         Err(e) => Json(serde_json::json!({"ok": false, "error": e.to_string()})).into_response(),
     }
 }

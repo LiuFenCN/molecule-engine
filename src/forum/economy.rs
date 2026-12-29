@@ -1503,9 +1503,18 @@ impl ForumStore {
         };
         let owner: Option<i64> = row.try_get("user_id").ok().flatten();
         let status: String = row.try_get("status").unwrap_or_default();
-        if let Some(uid) = owner {
-            if !can_moderate && actor_forum_id != Some(uid) {
-                return Err(WriteError::Forbidden("只能操作自己的订单".into()));
+        if !can_moderate {
+            match owner {
+                Some(uid) if uid > 0 && actor_forum_id == Some(uid) => {}
+                Some(uid) if uid > 0 => {
+                    return Err(WriteError::Forbidden("只能操作自己的订单".into()));
+                }
+                _ => {
+                    // 历史游客订单没有归属人：只允许管理员在后台确认，避免仅凭订单号就能查看/修改。
+                    return Err(WriteError::Forbidden(
+                        "游客订单请联系管理员确认付款".into(),
+                    ));
+                }
             }
         }
         if status != "pending" {

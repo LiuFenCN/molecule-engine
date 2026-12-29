@@ -1117,6 +1117,9 @@ body.modal-open { overflow: hidden; }
 .form-input::placeholder, .form-textarea::placeholder { color: var(--faint); }
 .form-hint { font-size: 12px; color: var(--muted); line-height: 1.5; }
 .form-hint-top { margin: 0; padding: 9px 11px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); }
+.auth-code-row { display: flex; gap: 8px; align-items: center; }
+.auth-code-row .form-input { flex: 1; min-width: 0; }
+.auth-code-row .btn { flex: 0 0 auto; white-space: nowrap; }
 .form-error {
   padding: 9px 11px;
   border-radius: 10px;
