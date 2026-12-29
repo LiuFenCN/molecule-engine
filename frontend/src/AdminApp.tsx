@@ -323,13 +323,13 @@ async function api(path: string, opts?: RequestInit) {
 
 // ===== Auth =====
 function useAuth() {
-  const [auth, setAuth] = useState<{ ok: boolean; username: string } | null>(null);
+  const [auth, setAuth] = useState<{ ok: boolean; username: string; role?: string; role_label?: string; is_admin?: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     api('/api/auth/check')
       .then((d) => { setAuth(d); setLoading(false); })
-      .catch(() => { setAuth({ ok: false, username: '' }); setLoading(false); });
+      .catch(() => { setAuth({ ok: false, username: '', is_admin: false }); setLoading(false); });
   }, []);
 
   const login = async (u: string, p: string) => {
@@ -338,16 +338,51 @@ function useAuth() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: u, password: p }),
     });
-    if (d.ok) { setAuth({ ok: true, username: u }); return true; }
-    return false;
+    if (!d?.ok) return false;
+    // 登录成功后重新拉取角色，后台只允许管理员进入
+    try {
+      const chk = await api('/api/auth/check');
+      if (chk?.ok) { setAuth(chk); return true; }
+    } catch { /* noop */ }
+    setAuth({ ok: true, username: u, is_admin: false });
+    return true;
   };
 
   const logout = async () => {
     await api('/api/auth/logout').catch(() => {});
-    setAuth({ ok: false, username: '' });
+    setAuth({ ok: false, username: '', is_admin: false });
   };
 
   return { auth, loading, login, logout };
+}
+
+function AdminForbiddenPage({ username, roleLabel, onLogout }: { username: string; roleLabel?: string; onLogout: () => void }) {
+  return (
+    <div
+      className="min-h-screen flex items-center justify-center px-6"
+      style={{
+        background: '#0b0e13', fontFamily: F.body,
+        ['--admin-accent' as any]: T.red,
+        ['--admin-text' as any]: T.text,
+        ['--admin-text-secondary' as any]: T.textSecondary,
+        ['--admin-border' as any]: T.border,
+        ['--admin-card' as any]: '#11151c',
+        ['--admin-input' as any]: '#0f141a',
+      }}
+    >
+      <div className="w-full max-w-[420px] rounded-2xl p-7 text-center" style={{ background: '#11151c', border: '1px solid rgba(255,255,255,0.08)' }}>
+        <div className="w-12 h-12 mx-auto rounded-xl flex items-center justify-center text-xl font-bold" style={{ background: T.red, color: '#fff' }}>分</div>
+        <h1 className="mt-4 text-xl font-semibold" style={{ color: T.text }}>需要管理员权限</h1>
+        <p className="mt-2 text-sm leading-relaxed" style={{ color: T.textSecondary }}>
+          当前登录账号 <strong style={{ color: T.text }}>{username}</strong>（{roleLabel || '普通用户'}）没有管理后台权限，后台仅对管理员开放。
+        </p>
+        <div className="mt-6 flex flex-col gap-2">
+          <button type="button" className="admin-solid-btn w-full py-2.5" onClick={onLogout}>退出并换管理员登录</button>
+          <a href="/" className="admin-outline-btn w-full py-2.5">返回站点</a>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 // ===== Login Page =====
@@ -4877,6 +4912,11 @@ export default function AdminApp() {
   // 未登录直接在当前后台入口显示登录页，不再跳转 /login/：
   // 模板站点（如论坛）会接管 /login/，跳过去只会看到模板首页。
   if (!auth?.ok) return <LoginPage onLogin={login} />;
+
+  // 已登录但不是管理员：不渲染任何后台页面，也不发任何 /admin/* 请求
+  if (auth.is_admin !== true) {
+    return <AdminForbiddenPage username={auth.username} roleLabel={auth.role_label} onLogout={logout} />;
+  }
 
   const pages: Record<string, React.ReactNode> = {
     dashboard: <DashboardPage bgTimestamp={bgTimestamp} onBgUpdate={() => setBgTimestamp(Date.now())} />,

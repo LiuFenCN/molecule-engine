@@ -461,17 +461,17 @@ impl Server {
             .route("/nav/link/save/", post(handle_admin_nav_link_save))
             .route("/nav/link/delete/", post(handle_admin_nav_link_delete))
             .route("/seo/push/", post(handle_seo_push))
-            .route("/scheduler/trigger/", post(handle_scheduler_trigger))
-            .layer(middleware::from_fn(require_admin_role));
+            .route("/scheduler/trigger/", post(handle_scheduler_trigger));
 
         // Admin page routes
         let admin_page_router = Router::new()
             .fallback(get(handle_admin_spa));
 
-        // 所有 /admin/* 接口统一要求登录（高危子集再叠加管理员角色校验）。
-        // /admin 页面路由保持公开，否则未登录时连登录页都打不开。
+        // 所有 /admin/* 接口统一要求登录 + 管理员角色（layer 自内向外：角色 → 登录 → CSRF）。
+        // /admin 页面路由保持公开，否则未登录时连登录页都打不开；登录后的角色门禁在前端 AdminApp。
         let admin_api_router = admin_api_router
             .merge(admin_sensitive_router)
+            .layer(middleware::from_fn(require_admin_role))
             .layer(middleware::from_fn_with_state(
                 state.clone(),
                 require_admin_auth,

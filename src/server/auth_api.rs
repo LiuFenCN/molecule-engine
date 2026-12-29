@@ -69,7 +69,25 @@ pub(super) async fn handle_api_auth_check(
 ) -> impl IntoResponse {
     if let Some(token) = auth::extract_session_token(&request) {
         if let Some(username) = auth::lookup_session(&state.sessions, &token).await {
-            return Json(serde_json::json!({"ok": true, "username": username})).into_response();
+            let Some(user) = state.user_store.get_user_by_username(&username).await else {
+                // 用户已被删除或改名：立刻作废旧会话，不能再按已登录处理
+                auth::remove_session(&state.sessions, &token).await;
+                return Json(serde_json::json!({"ok": false})).into_response();
+            };
+            let role_key = match user.role {
+                crate::user::UserRole::Admin => "admin",
+                crate::user::UserRole::Editor => "editor",
+                crate::user::UserRole::Author => "author",
+                crate::user::UserRole::Subscriber => "subscriber",
+            };
+            return Json(serde_json::json!({
+                "ok": true,
+                "username": username,
+                "role": role_key,
+                "role_label": user.role.display_name(),
+                "is_admin": user.role.can_manage_users(),
+            }))
+            .into_response();
         }
     }
     Json(serde_json::json!({"ok": false})).into_response()
