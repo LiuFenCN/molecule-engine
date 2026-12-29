@@ -860,16 +860,16 @@
 
 /* ---------- 奶油手账：夜空下的奶油纸页与纸胶带 ---------- */
 .cp-root[data-camp-persona="cozy"] {
-  --cp-hud-text: #f8f1e6;
-  --cp-hud-dim: rgba(248, 241, 230, 0.78);
+  --cp-hud-text: #3b2f2a;
+  --cp-hud-dim: rgba(59, 47, 42, 0.76);
   --cp-accent: #0f766b;
-  --cp-accent-2: #f1b866;
-  --cp-eyebrow-color: #ffe3a8;
+  --cp-accent-2: #d98f3f;
+  --cp-eyebrow-color: #0f5e56;
   --cp-font-display: ui-rounded, 'SF Pro Rounded', 'Nunito', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --cp-font-body: 'Nunito', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --cp-font-meta: 'Nunito', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --cp-hero-tracking: 0.01em;
-  --cp-ghost-color: rgba(248, 241, 230, 0.12);
+  --cp-ghost-color: rgba(59, 47, 42, 0.12);
   --cp-brand-mark: radial-gradient(circle at 35% 32%, #6fc9bd, #0f766b 68%, #0a5a52);
   --cp-brand-glow: rgba(15, 118, 107, 0.3);
   --cp-panel-bg: rgba(250, 246, 238, 0.96);
@@ -884,9 +884,9 @@
   --cp-marker-dim: rgba(59, 47, 42, 0.62);
   --cp-marker-line: rgba(15, 118, 107, 0.3);
   --cp-marker-radius: 14px;
-  --cp-dot-bg: rgba(250, 246, 238, 0.22);
-  --cp-dot-line: #f8f1e6;
-  --cp-dot-glow: rgba(15, 118, 107, 0.24);
+  --cp-dot-bg: rgba(250, 246, 238, 0.72);
+  --cp-dot-line: #3b2f2a;
+  --cp-dot-glow: rgba(255, 250, 238, 0.5);
   --cp-btn-bg: rgba(250, 246, 238, 0.92);
   --cp-btn-text: #3b2f2a;
   --cp-btn-line: rgba(15, 118, 107, 0.35);
@@ -907,8 +907,8 @@
 }
 .cp-root[data-camp-persona="cozy"] .cp-vignette {
   background:
-    radial-gradient(120% 80% at 50% 118%, rgba(8, 10, 34, 0.6) 0%, rgba(8, 10, 34, 0) 58%),
-    radial-gradient(90% 62% at 6% 4%, rgba(10, 14, 40, 0.6) 0%, rgba(10, 14, 40, 0) 60%);
+    radial-gradient(120% 80% at 50% 118%, rgba(255, 246, 232, 0.2) 0%, rgba(255, 246, 232, 0) 58%),
+    radial-gradient(90% 62% at 6% 4%, rgba(255, 250, 240, 0.36) 0%, rgba(255, 250, 240, 0) 62%);
 }
 .cp-root[data-camp-persona="cozy"] .cp-glass {
   border-style: dashed;

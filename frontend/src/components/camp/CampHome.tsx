@@ -208,7 +208,7 @@ export default function CampHome() {
           onHover: (spot) => setHovered(spot),
           onMarkers: paintMarkers,
         },
-        { reducedMotion: reduced, quality }
+        { reducedMotion: reduced, quality, theme: themeId }
       );
     } catch (err) {
       // ⚠️ WebGL 探测通过 ≠ 一定能拿到上下文。构造失败必须降级，否则整页白屏。
@@ -225,7 +225,7 @@ export default function CampHome() {
       scene.dispose();
       sceneRef.current = null;
     };
-  }, [flat]);
+  }, [flat, themeId]);
 
   // 沉浸式页面：锁住 body 滚动，离开时还原
   useEffect(() => {
@@ -261,6 +261,8 @@ export default function CampHome() {
   const persona = getBlogPersona(themeId);
   const themeInfo = CATHI_V4_THEMES.find((item) => item.id === themeId) || CATHI_V4_THEMES[0];
   const cycleTheme = useCallback(() => {
+    sceneRef.current?.clearFocus();
+    setActive(null);
     const index = CATHI_V4_THEMES.findIndex((item) => item.id === themeId);
     const next = CATHI_V4_THEMES[(index + 1) % CATHI_V4_THEMES.length].id;
     writeCathiPref({ theme: next });

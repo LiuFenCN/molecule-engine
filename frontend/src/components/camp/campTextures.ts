@@ -191,19 +191,48 @@ export function makeNebulaTexture(color: string, size = 512, seed = 3): THREE.Ca
  * 远处那颗带环行星的环：径向条带（透明底）。
  * 画成 1D 渐变后映射到 RingGeometry 的 UV（RingGeometry 的 uv 是按半径展开的）。
  */
-export function makeRingTexture(w = 64, h = 512): THREE.CanvasTexture {
+export function makeRingTexture(
+  w = 64,
+  h = 512,
+  variant: 'default' | 'rhine' | 'cozy' = 'default'
+): THREE.CanvasTexture {
   const { c, ctx } = canvas(w, h);
-  const bands: Array<[number, number, string]> = [
-    [0.0, 0.08, 'rgba(255,255,255,0)'],
-    [0.08, 0.22, 'rgba(255,214,170,0.85)'],
-    [0.22, 0.3, 'rgba(255,214,170,0.2)'],
-    [0.3, 0.52, 'rgba(255,186,150,0.75)'],
-    [0.52, 0.6, 'rgba(255,255,255,0.12)'],
-    [0.6, 0.78, 'rgba(255,206,180,0.6)'],
-    [0.78, 0.84, 'rgba(255,206,180,0.15)'],
-    [0.84, 0.95, 'rgba(240,180,200,0.5)'],
-    [0.95, 1.0, 'rgba(255,255,255,0)'],
-  ];
+  const palettes: Record<string, Array<[number, number, string]>> = {
+    default: [
+      [0.0, 0.08, 'rgba(255,255,255,0)'],
+      [0.08, 0.22, 'rgba(255,214,170,0.85)'],
+      [0.22, 0.3, 'rgba(255,214,170,0.2)'],
+      [0.3, 0.52, 'rgba(255,186,150,0.75)'],
+      [0.52, 0.6, 'rgba(255,255,255,0.12)'],
+      [0.6, 0.78, 'rgba(255,206,180,0.6)'],
+      [0.78, 0.84, 'rgba(255,206,180,0.15)'],
+      [0.84, 0.95, 'rgba(240,180,200,0.5)'],
+      [0.95, 1.0, 'rgba(255,255,255,0)'],
+    ],
+    rhine: [
+      [0.0, 0.08, 'rgba(255,255,255,0)'],
+      [0.08, 0.2, 'rgba(242,239,230,0.72)'],
+      [0.2, 0.3, 'rgba(242,239,230,0.16)'],
+      [0.3, 0.48, 'rgba(199,242,102,0.62)'],
+      [0.48, 0.56, 'rgba(13,18,12,0.2)'],
+      [0.56, 0.72, 'rgba(236,88,16,0.68)'],
+      [0.72, 0.82, 'rgba(242,239,230,0.18)'],
+      [0.82, 0.94, 'rgba(199,242,102,0.42)'],
+      [0.94, 1.0, 'rgba(255,255,255,0)'],
+    ],
+    cozy: [
+      [0.0, 0.08, 'rgba(255,255,255,0)'],
+      [0.08, 0.24, 'rgba(255,246,230,0.82)'],
+      [0.24, 0.34, 'rgba(255,232,196,0.24)'],
+      [0.34, 0.54, 'rgba(246,201,170,0.72)'],
+      [0.54, 0.62, 'rgba(255,255,255,0.16)'],
+      [0.62, 0.8, 'rgba(176,220,206,0.58)'],
+      [0.8, 0.88, 'rgba(255,255,255,0.12)'],
+      [0.88, 0.96, 'rgba(244,190,210,0.46)'],
+      [0.96, 1.0, 'rgba(255,255,255,0)'],
+    ],
+  };
+  const bands = palettes[variant] || palettes.default;
   for (const [a, b, col] of bands) {
     ctx.fillStyle = col;
     ctx.fillRect(0, h - b * h, w, (b - a) * h);
@@ -215,13 +244,18 @@ export function makeRingTexture(w = 64, h = 512): THREE.CanvasTexture {
 }
 
 /** 带环行星本体：横向条带 + 几处风暴斑，卡通化的气态巨行星。 */
-export function makeGasGiantTexture(w = 512, h = 256, seed = 7): THREE.CanvasTexture {
+export function makeGasGiantTexture(
+  w = 512,
+  h = 256,
+  seed = 7,
+  stops: string[] = ['#ffd9a8', '#ff9f7a', '#e8789a', '#8d5bb5']
+): THREE.CanvasTexture {
   const { c, ctx } = canvas(w, h);
   const base = ctx.createLinearGradient(0, 0, 0, h);
-  base.addColorStop(0, '#ffd9a8');
-  base.addColorStop(0.35, '#ff9f7a');
-  base.addColorStop(0.6, '#e8789a');
-  base.addColorStop(1, '#8d5bb5');
+  base.addColorStop(0, stops[0] ?? '#ffd9a8');
+  base.addColorStop(0.35, stops[1] ?? '#ff9f7a');
+  base.addColorStop(0.6, stops[2] ?? '#e8789a');
+  base.addColorStop(1, stops[3] ?? '#8d5bb5');
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, w, h);
   for (let i = 0; i < 9; i++) {
@@ -285,7 +319,13 @@ export function makeScreenTexture(w = 256, h = 160): THREE.CanvasTexture {
  * 星球地表贴图：卡通色块（不是写实地表）。
  * 噪声在两个方向都周期化 → 可无缝平铺。
  */
-export function makePlanetGroundTexture(size = 512, seed = 41): THREE.CanvasTexture {
+export function makePlanetGroundTexture(
+  size = 512,
+  seed = 41,
+  variant: 'default' | 'rhine' | 'cozy' = 'default'
+): THREE.CanvasTexture {
+  if (variant === 'rhine') return makeRhineGroundTexture(size, seed);
+  if (variant === 'cozy') return makeCozyGroundTexture(size, seed);
   const { c, ctx } = canvas(size, size);
   ctx.fillStyle = '#4c5fa8';
   ctx.fillRect(0, 0, size, size);
@@ -328,3 +368,241 @@ export function makePlanetGroundTexture(size = 512, seed = 41): THREE.CanvasText
   t.wrapT = THREE.RepeatWrapping;
   return t;
 }
+
+// ———————————————————————————— 主题化地表 / 屏幕 / 云 ————————————————————————————
+
+/** 莱茵：深墨绿地壳 + 技术网格 / 黄线 / 橙色危险标记。 */
+function makeRhineGroundTexture(size = 512, seed = 41): THREE.CanvasTexture {
+  const { c, ctx } = canvas(size, size);
+  ctx.fillStyle = '#111810';
+  ctx.fillRect(0, 0, size, size);
+
+  // 大块深绿/钢灰斑块（周期化）
+  for (let i = 0; i < 22; i++) {
+    const bx = hash(i * 3 + seed);
+    const by = hash(i * 3 + 1 + seed);
+    const br = 0.07 + hash(i * 3 + 2 + seed) * 0.13;
+    const col =
+      i % 3 === 0 ? 'rgba(26,38,24,0.85)' : i % 3 === 1 ? 'rgba(20,29,20,0.9)' : 'rgba(40,54,34,0.55)';
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oy = -1; oy <= 1; oy++) {
+        const x = (bx + ox) * size;
+        const y = (by + oy) * size;
+        const r = br * size;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.ellipse(x, y, r, r * 0.6, hash(i * 7 + seed) * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // 技术网格（次级线 + 主刻度线）
+  const step = size / 8;
+  for (let i = 0; i < 8; i++) {
+    const p = i * step;
+    ctx.fillStyle = 'rgba(199,242,102,0.08)';
+    ctx.fillRect(p, 0, 1.5, size);
+    ctx.fillRect(0, p, size, 1.5);
+    if (i % 2 === 0) {
+      ctx.fillStyle = 'rgba(199,242,102,0.16)';
+      ctx.fillRect(p - 0.5, 0, 2.5, size);
+      ctx.fillRect(0, p - 0.5, size, 2.5);
+      // 交叉刻度
+      ctx.fillStyle = 'rgba(242,239,230,0.34)';
+      ctx.fillRect(p - 7, 0, 1, 12);
+      ctx.fillRect(p + 6, 0, 1, 12);
+      ctx.fillRect(0, p - 7, 12, 1);
+      ctx.fillRect(0, p + 6, 12, 1);
+    }
+  }
+
+  // 橙色危险标记与点阵颗粒
+  for (let i = 0; i < 14; i++) {
+    const x = hash(i * 17 + seed) * size;
+    const y = hash(i * 19 + seed) * size;
+    const w = 10 + hash(i + seed) * 24;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((i % 2 ? 1 : -1) * 0.35);
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(236,88,16,0.55)' : 'rgba(199,242,102,0.4)';
+    ctx.fillRect(0, 0, w, 2.5);
+    ctx.restore();
+  }
+  for (let i = 0; i < 240; i++) {
+    const x = hash(i * 13 + seed) * size;
+    const y = hash(i * 17 + seed) * size;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(199,242,102,0.22)' : 'rgba(242,239,230,0.12)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const t = toTexture(c, true);
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+/** 奶油手账：淡鼠尾草绿草地 + 低对比柔和色斑 + 小雏菊点（避免球面极点出现明显放射拉伸）。 */
+function makeCozyGroundTexture(size = 512, seed = 41): THREE.CanvasTexture {
+  const { c, ctx } = canvas(size, size);
+  ctx.fillStyle = '#b7d7b0';
+  ctx.fillRect(0, 0, size, size);
+
+  const blobCols = [
+    'rgba(246,231,201,0.16)',
+    'rgba(143,197,164,0.16)',
+    'rgba(233,214,239,0.12)',
+    'rgba(255,243,214,0.14)',
+  ];
+  for (let i = 0; i < 36; i++) {
+    const bx = hash(i * 3 + seed);
+    const by = 0.42 + hash(i * 3 + 1 + seed) * 0.5;
+    const br = 0.035 + hash(i * 3 + 2 + seed) * 0.05;
+    ctx.fillStyle = blobCols[i % blobCols.length];
+    ctx.beginPath();
+    ctx.ellipse(bx * size, by * size, br * size, br * size * 0.72, hash(bx * 91 + by * 17) * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 小雏菊与淡色草点（只铺在纹理中下段，球面极点附近保持纯底色，避免放射拉伸）
+  for (let i = 0; i < 220; i++) {
+    const x = hash(i * 13 + seed) * size;
+    const y = (0.36 + hash(i * 17 + seed) * 0.64) * size;
+    if (i % 6 === 0) {
+      ctx.fillStyle = 'rgba(255,247,232,0.62)';
+      ctx.beginPath();
+      ctx.arc(x, y, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(246,190,110,0.7)';
+      ctx.beginPath();
+      ctx.arc(x, y, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = i % 2 ? 'rgba(255,245,225,0.22)' : 'rgba(126,180,150,0.22)';
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+
+  const t = toTexture(c, true);
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+/** 莱茵终端屏幕：墨绿底 + 酸橙数据条 + 橙色告警块 + 扫描线。 */
+export function makeTerminalScreenTexture(w = 512, h = 288, variant: 'rhine' | 'cozy' = 'rhine'): THREE.CanvasTexture {
+  const { c, ctx } = canvas(w, h);
+  if (variant === 'cozy') {
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, '#fff3dc');
+    g.addColorStop(0.5, '#f8d9c8');
+    g.addColorStop(1, '#cfe8dc');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    // 圆润小山 + 星星
+    ctx.fillStyle = 'rgba(126,200,184,0.72)';
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    ctx.lineTo(0, h * 0.72);
+    ctx.quadraticCurveTo(w * 0.25, h * 0.42, w * 0.48, h * 0.72);
+    ctx.quadraticCurveTo(w * 0.72, h * 0.38, w, h * 0.7);
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    for (let i = 0; i < 7; i++) {
+      const sx = w * (0.12 + hash(i + 5) * 0.78);
+      const sy = h * (0.12 + hash(i + 15) * 0.32);
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(246,178,146,0.85)';
+    ctx.beginPath();
+    ctx.arc(w * 0.78, h * 0.22, h * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = '#0b120c';
+    ctx.fillRect(0, 0, w, h);
+    // 网格
+    ctx.strokeStyle = 'rgba(199,242,102,0.14)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= w; x += w / 16) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= h; y += h / 9) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    // 标题条与告警块
+    ctx.fillStyle = '#ec5810';
+    ctx.fillRect(w * 0.06, h * 0.08, w * 0.16, h * 0.06);
+    ctx.fillStyle = '#c7f266';
+    ctx.fillRect(w * 0.24, h * 0.08, w * 0.3, h * 0.06);
+    ctx.fillStyle = 'rgba(242,239,230,0.75)';
+    ctx.fillRect(w * 0.06, h * 0.18, w * 0.42, 2);
+    // 数据条
+    for (let i = 0; i < 5; i++) {
+      const bw = w * (0.12 + hash(i * 3 + 2) * 0.34);
+      ctx.fillStyle = i === 1 ? '#ec5810' : i === 3 ? 'rgba(242,239,230,0.7)' : '#c7f266';
+      ctx.fillRect(w * 0.06, h * (0.28 + i * 0.09), bw, h * 0.035);
+      ctx.fillStyle = 'rgba(242,239,230,0.45)';
+      ctx.fillRect(w * 0.52, h * (0.28 + i * 0.09), w * 0.12, h * 0.035);
+    }
+    // 右侧雷达圆环 / 波形
+    ctx.strokeStyle = '#c7f266';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(w * 0.76, h * 0.56, h * 0.2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(199,242,102,0.45)';
+    ctx.beginPath();
+    ctx.arc(w * 0.76, h * 0.56, h * 0.12, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#ec5810';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.76, h * 0.56);
+    ctx.lineTo(w * 0.86, h * 0.42);
+    ctx.stroke();
+    // 扫描线
+    ctx.fillStyle = 'rgba(255,255,255,0.045)';
+    for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1);
+  }
+  const t = toTexture(c, true);
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
+}
+
+/** 奶油手账的云朵：几团柔边圆形叠出来的 Canvas 贴图。 */
+export function makeCloudTexture(size = 256): THREE.CanvasTexture {
+  const { c, ctx } = canvas(size, size);
+  const puffs: Array<[number, number, number]> = [
+    [0.3, 0.58, 0.18],
+    [0.48, 0.48, 0.23],
+    [0.66, 0.56, 0.19],
+    [0.42, 0.66, 0.17],
+    [0.58, 0.67, 0.16],
+  ];
+  for (const [px, py, pr] of puffs) {
+    const g = ctx.createRadialGradient(
+      px * size,
+      py * size,
+      pr * size * 0.2,
+      px * size,
+      py * size,
+      pr * size
+    );
+    g.addColorStop(0, 'rgba(255,248,238,0.95)');
+    g.addColorStop(0.7, 'rgba(255,244,228,0.7)');
+    g.addColorStop(1, 'rgba(255,244,228,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+  }
+  return toTexture(c, true);
+}
+
