@@ -510,7 +510,7 @@ img { max-width: 100%; }
   background: linear-gradient(145deg, #8df3c8, #3bd89f 55%, #209d70);
   border: 2px solid rgba(88, 214, 166, 0.28);
 }
-.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit; }
 .avatar-lg { width: 48px; height: 48px; font-size: 17px; }
 .avatar-sm { width: 32px; height: 32px; font-size: 12px; border-width: 1.5px; }
 .feed-author { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
@@ -1274,18 +1274,48 @@ select.form-input { appearance: auto; }
 
 /* ---------- P2-4 经济系统：任务 / 装扮 / 商城 / 订单 / 投币 ---------- */
 .avatar { position: relative; }
+.avatar.has-accessory { overflow: visible; }
 .avatar-deco {
   position: absolute;
-  top: -9px;
+  top: -8px;
   right: -7px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
   pointer-events: none;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
   z-index: 2;
 }
+.avatar-sm .avatar-deco { font-size: 11px; top: -7px; right: -6px; }
 .avatar-lg .avatar-deco { font-size: 17px; top: -12px; right: -9px; }
-.name-card-deco { font-size: 12px; opacity: 0.95; }
+.name-card-deco {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 4px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1;
+  vertical-align: 1px;
+  white-space: nowrap;
+  opacity: 1;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.34), rgba(59, 130, 246, 0.24));
+  border: 1px solid rgba(167, 139, 250, 0.5);
+  box-shadow: 0 0 10px rgba(139, 92, 246, 0.25);
+}
+.name-card-deco.nc-5 { background: linear-gradient(135deg, #1e1b4b, #4c1d95 55%, #312e81); border-color: #8b5cf6; color: #ede9fe; box-shadow: 0 0 12px rgba(139, 92, 246, 0.5); }
+.name-card-deco.nc-6 { background: linear-gradient(135deg, #fbcfe8, #f9a8d4); border-color: #f472b6; color: #831843; box-shadow: 0 0 10px rgba(244, 114, 182, 0.4); }
+.name-card-deco.nc-11 { background: linear-gradient(135deg, #0f766e, #22d3ee 45%, #8b5cf6); border-color: #67e8f9; color: #ecfeff; box-shadow: 0 0 12px rgba(34, 211, 238, 0.45); }
+.name-card-deco.nc-12 { background: linear-gradient(135deg, #0f172a, #be185d); border-color: #f472b6; color: #fdf2f8; box-shadow: 0 0 12px rgba(236, 72, 153, 0.45); }
+.name-card-deco.nc-14 { background: linear-gradient(135deg, #7c2d12, #f97316); border-color: #fdba74; color: #fff7ed; box-shadow: 0 0 10px rgba(249, 115, 22, 0.45); }
+.name-card-deco.nc-17 { background: linear-gradient(135deg, #312e81, #7c3aed 50%, #0ea5e9); border-color: #a5b4fc; color: #eef2ff; box-shadow: 0 0 12px rgba(124, 58, 237, 0.45); }
+.name-card-deco.nc-20 { background: linear-gradient(135deg, #052e16, #166534); border-color: #4ade80; color: #dcfce7; box-shadow: 0 0 10px rgba(74, 222, 128, 0.4); }
+.name-card-deco.nc-23 { background: linear-gradient(135deg, #ea580c, #1d4ed8); border-color: #93c5fd; color: #eff6ff; box-shadow: 0 0 10px rgba(37, 99, 235, 0.45); }
+.name-card-deco.nc-26 { background: linear-gradient(135deg, #083344, #0e7490); border-color: #22d3ee; color: #ecfeff; box-shadow: 0 0 10px rgba(34, 211, 238, 0.4); }
+.name-card-deco.nc-29 { background: linear-gradient(135deg, #111827, #1f2937); border-color: #34d399; color: #a7f3d0; box-shadow: 0 0 10px rgba(52, 211, 153, 0.4); }
+.name-card-deco.nc-32 { background: linear-gradient(135deg, #78350f, #b45309); border-color: #fcd34d; color: #fef3c7; box-shadow: 0 0 10px rgba(251, 191, 36, 0.4); }
 .avatar.has-frame { box-shadow: 0 0 0 2px rgba(88, 214, 166, 0.4), 0 0 14px rgba(88, 214, 166, 0.22); }
 .avatar.avf-1 { border-color: #f5c542 !important; box-shadow: 0 0 0 2px rgba(245, 197, 66, 0.4), 0 0 16px rgba(245, 197, 66, 0.26); }
 .avatar.avf-2 { border-color: #cbd5df !important; box-shadow: 0 0 0 2px rgba(203, 213, 223, 0.28); }

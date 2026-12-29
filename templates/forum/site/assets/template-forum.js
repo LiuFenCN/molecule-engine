@@ -119,10 +119,34 @@
     return { icon: '🌱', name: '新人', tier: 0 };
   }
 
-  function nameCardDeco(user) {
+  function nameCardDecoMeta(user) {
     const id = Number(user && user.equipped && user.equipped.name_card) || 0;
     const d = id ? decorState.map[id] : null;
-    return d ? (d.asset || '') : '';
+    return d ? { id: id, asset: d.asset || '✨', name: d.name || '名片装扮' } : null;
+  }
+
+  function nameCardDeco(user) {
+    const meta = nameCardDecoMeta(user);
+    return meta ? meta.asset : '';
+  }
+
+  function appendNameCardDeco(node, user) {
+    const meta = nameCardDecoMeta(user);
+    if (!meta) return;
+    const badge = el('span', 'name-card-deco nc-' + meta.id, meta.asset);
+    badge.title = meta.name;
+    node.appendChild(document.createTextNode(' '));
+    node.appendChild(badge);
+    node.classList.add('has-name-card', 'nc-' + meta.id);
+  }
+
+  function setNameWithDeco(node, text, user) {
+    clear(node);
+    Array.from(node.classList).forEach(function (c) {
+      if (c === 'has-name-card' || /^nc-/.test(c)) node.classList.remove(c);
+    });
+    node.appendChild(document.createTextNode(text || ''));
+    appendNameCardDeco(node, user);
   }
 
   function applyAvatarDecor(node, user) {
@@ -168,7 +192,10 @@
     clear(node);
     const u = user || {};
     const name = u.display_name || u.username || '访';
-    const url = typeof u.avatar_url === 'string' ? u.avatar_url.trim() : '';
+    let url = typeof u.avatar_url === 'string' ? u.avatar_url.trim() : '';
+    if (/^[A-Za-z0-9._-]+\.(png|jpe?g|gif|webp)$/i.test(url)) {
+      url = '/forum-avatars/' + encodeURIComponent(url);
+    }
     if (/^https?:\/\//i.test(url) || /^\/forum-avatars\//.test(url)) {
       const img = document.createElement('img');
       img.alt = '';
@@ -402,7 +429,7 @@
       const fu = state.me.forum_user || {};
       const u = state.me.user || {};
       setAvatar(meAvatar, fu);
-      meName.textContent = fu.display_name || u.display_name || u.username;
+      setNameWithDeco(meName, fu.display_name || u.display_name || u.username, fu);
       meSub.textContent = '@' + (fu.username || u.username) + ' · ' + (u.role_label || u.role || '成员');
       const ecoStats = (state.me.economy && state.me.economy.stats) || {};
       const lv = Number(ecoStats.level) || Number(fu.level) || 0;
@@ -420,8 +447,10 @@
       meActions.appendChild(btnProfile);
       meActions.appendChild(btnOut);
     } else {
+      clear(meAvatar);
+      meAvatar.className = 'avatar avatar-lg';
       meAvatar.textContent = '访';
-      meName.textContent = '游客';
+      setNameWithDeco(meName, '游客', null);
       meSub.textContent = '登录后发帖、回复与互动';
       meLevel.textContent = '游客';
       const btnLogin = el('button', 'btn btn-primary btn-sm', '登录');
@@ -1520,7 +1549,9 @@
     top.appendChild(makeAvatar(d.user, ''));
     const author = el('div', 'feed-author');
     const userName = (d.user && (d.user.display_name || d.user.username)) || '匿名同好';
-    author.appendChild(el('strong', '', userName));
+    const authorName = el('strong', '', userName);
+    appendNameCardDeco(authorName, d.user);
+    author.appendChild(authorName);
     const sub = [];
     if (d.user && d.user.username) sub.push('@' + d.user.username);
     sub.push(formatRelative(d.created_at));
@@ -1941,8 +1972,7 @@
       nameEl.title = '查看资料卡';
       nameEl.addEventListener('click', function () { openUserProfileModal(p.user.id); });
     }
-    const nc = nameCardDeco(p.user);
-    if (nc) nameEl.appendChild(el('span', 'name-card-deco', ' ' + nc));
+    appendNameCardDeco(nameEl, p.user);
     author.appendChild(nameEl);
     appendIdentityChips(author, p.user);
     const sub = [];
@@ -2401,8 +2431,7 @@
       const metaAuthor = el('span', 'author author-link', (d.user && (d.user.display_name || d.user.username)) || '匿名同好');
       metaAuthor.title = '查看资料卡';
       if (d.user && d.user.id) metaAuthor.addEventListener('click', function () { openUserProfileModal(d.user.id); });
-      const topicNc = nameCardDeco(d.user);
-      if (topicNc) metaAuthor.appendChild(el('span', 'name-card-deco', ' ' + topicNc));
+      appendNameCardDeco(metaAuthor, d.user);
       meta.appendChild(metaAuthor);
       appendIdentityChips(meta, d.user);
       if (d.user && d.user.id) meta.appendChild(createFollowButton(d.user.id));
@@ -5337,12 +5366,14 @@ function renderPlainText(container, text) {
       const mod = canModerate();
       const wrap = el('div', 'chat-msg' + (own ? ' is-own' : ''));
       wrap.dataset.id = String(m.id);
-      const avatar = makeAvatar(chatUserOf(m), 'chat-avatar');
+      const chatUser = chatUserOf(m);
+      const avatar = makeAvatar(chatUser, 'chat-avatar');
       avatar.title = chatNameOf(m);
       wrap.appendChild(avatar);
       const main = el('div', 'chat-msg-main');
       const meta = el('div', 'chat-msg-meta');
       const name = el('span', 'chat-msg-name', chatNameOf(m));
+      appendNameCardDeco(name, chatUser);
       const time = el('span', 'chat-msg-time', chatTime(m.created_at));
       time.title = formatFull(m.created_at);
       meta.appendChild(name);
@@ -5774,6 +5805,15 @@ function renderPlainText(container, text) {
     syncComposerAuth();
     if (safeStorageGet(OPEN_KEY) === '1') openChatPanel(true);
     fetchChat(true);
+    try {
+      if (initialMePromise && initialMePromise.then) {
+        initialMePromise.then(function () {
+          ensureDecorationsLoaded().then(function () {
+            if (!chat.editingId) renderChatMessages(true);
+          });
+        });
+      }
+    } catch (e) {}
     setInterval(function () {
       if (document.hidden) return;
       syncComposerAuth();

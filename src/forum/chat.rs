@@ -82,11 +82,15 @@ async fn attach_users(pool: &SqlitePool, items: &mut [ChatMessage]) -> Result<()
     }
     qb.push(")");
     let rows = qb.build().fetch_all(pool).await?;
+    let equipped = super::economy::equipped_map(pool, &ids)
+        .await
+        .unwrap_or_default();
     let mut map: HashMap<i64, ForumUser> = HashMap::new();
     for row in &rows {
         // row_to_user 的内部列名约定是 `{prefix}_xxx`，这里查询时已别名成 u_*。
-        let user = row_to_user(row, "u");
+        let mut user = row_to_user(row, "u");
         if user.id > 0 {
+            user.equipped = equipped.get(&user.id).cloned().unwrap_or_default();
             map.insert(user.id, user);
         }
     }
