@@ -184,6 +184,15 @@ pub struct DiscussionCard {
     pub last_user: Option<ForumUser>,
     #[serde(default)]
     pub tags: Vec<ForumTag>,
+    /// 帖子类型模板：standard / article / serial / gallery / review。
+    #[serde(default)]
+    pub post_type: String,
+    /// 帖子类型专属配置（封面、图集、连载状态等）。
+    #[serde(default)]
+    pub meta: serde_json::Value,
+    /// 关联的评价条目（游戏/影视/软硬件等），详情页内嵌评分区。
+    #[serde(default)]
+    pub review_subject_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -220,6 +229,12 @@ pub struct ForumPost {
     pub reply_to_number: Option<i64>,
     #[serde(default)]
     pub reply_to_author: String,
+    /// 楼层角色：reply 普通回复 / chapter 连载章节。
+    #[serde(default)]
+    pub post_kind: String,
+    /// 楼层类型专属信息（章节标题、作者的话等）。
+    #[serde(default)]
+    pub meta: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -894,6 +909,15 @@ impl ForumStore {
                     reply_to_post_id: None,
                     reply_to_number: None,
                     reply_to_author: String::new(),
+                    post_kind: {
+                        let k: String = row.try_get("post_kind").unwrap_or_default();
+                        if k.trim().is_empty() { "reply".to_string() } else { k }
+                    },
+                    meta: row.try_get::<String, _>("meta_json")
+                        .ok()
+                        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+                        .filter(|v| v.is_object())
+                        .unwrap_or_else(|| serde_json::json!({})),
                 }
             })
             .collect();
@@ -987,6 +1011,20 @@ impl ForumStore {
             } else {
                 Vec::new()
             },
+            post_type: {
+                let t: String = row.try_get("post_type").unwrap_or_default();
+                normalize_post_type(&t).to_string()
+            },
+            meta: row.try_get::<String, _>("meta_json")
+                .ok()
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+                .filter(|v| v.is_object())
+                .unwrap_or_else(|| serde_json::json!({})),
+            review_subject_id: row
+                .try_get::<Option<i64>, _>("review_subject_id")
+                .ok()
+                .flatten()
+                .filter(|id| *id > 0),
         })
     }
 
@@ -1155,10 +1193,63 @@ impl ForumStore {
         content: &str,
         tag_ids: &[i64],
     ) -> Result<i64, WriteError> {
+        self.create_discussion_typed(
+            user_id,
+            title,
+            content,
+            tag_ids,
+            "standard",
+            &serde_json::json!({}),
+            None,
+        )
+        .await
+    }
+
+    /// 带帖子类型模板与关联评价条目的发帖入口。
+    pub async fn create_discussion_typed(
+        &self,
+        user_id: i64,
+        title: &str,
+        content: &str,
+        tag_ids: &[i64],
+        post_type: &str,
+        meta: &serde_json::Value,
+        review_subject_id: Option<i64>,
+    ) -> Result<i64, WriteError> {
         let __pool = self.pool().await?;
         let pool = &__pool;
         let title = validate_title(title)?;
         let content = validate_content(content)?;
+        let post_type = normalize_post_type(post_type);
+        let clean_meta = sanitize_discussion_meta(post_type, meta)?;
+        let review_subject_id = match review_subject_id.filter(|id| *id > 0) {
+            Some(id) => {
+                let exists: i64 = sqlx::query("SELECT COUNT(*) AS n FROM forum_review_subjects WHERE id = ?")
+                    .bind(id)
+                    .fetch_one(pool)
+                    .await?
+                    .try_get("n")
+                    .unwrap_or(0);
+                if exists == 0 {
+                    return Err(WriteError::BadRequest("关联的评价条目不存在".into()));
+                }
+                Some(id)
+            }
+            None => None,
+        };
+        if post_type == "review" && review_subject_id.is_none() {
+            return Err(WriteError::BadRequest("评价帖需要关联一个评价条目".into()));
+        }
+        let meta_text = clean_meta.to_string();
+        let first_post_kind = if post_type == "serial" { "chapter" } else { "reply" };
+        let first_post_meta = if post_type == "serial" {
+            serde_json::json!({
+                "title": clean_meta.get("chapter_title").and_then(|v| v.as_str()).unwrap_or("第 1 章")
+            })
+            .to_string()
+        } else {
+            "{}".to_string()
+        };
         let tags = validate_leaf_tags(pool, tag_ids).await?;
         let (html, text) = markdown_to_safe_html(&content);
         let now = chrono::Utc::now();
@@ -1170,8 +1261,8 @@ impl ForumStore {
             "INSERT INTO forum_discussions
              (title, slug, excerpt, user_id, created_at, created_at_ts, last_posted_at,
               last_posted_ts, last_posted_user_id, comment_count, votes, views, is_sticky,
-              is_locked, has_best_answer, is_deleted)
-             VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, 0, 0, 0, 0)",
+              is_locked, has_best_answer, is_deleted, post_type, meta_json, review_subject_id)
+             VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, 0, 0, 0, 0, ?, ?, ?)",
         )
         .bind(&title)
         .bind(excerpt_from_text(&text))
@@ -1181,6 +1272,9 @@ impl ForumStore {
         .bind(&iso)
         .bind(ts)
         .bind(user_id)
+        .bind(post_type)
+        .bind(&meta_text)
+        .bind(review_subject_id)
         .execute(&mut *tx)
         .await?;
         let id = res.last_insert_rowid();
@@ -1192,8 +1286,8 @@ impl ForumStore {
         let post_res = sqlx::query(
             "INSERT INTO forum_posts
              (discussion_id, number, user_id, content_html, content_text, content_source, created_at,
-              created_at_ts, votes, is_first, updated_at, is_deleted)
-             VALUES (?, 1, ?, ?, ?, ?, ?, ?, 0, 1, '', 0)",
+              created_at_ts, votes, is_first, updated_at, is_deleted, post_kind, meta_json)
+             VALUES (?, 1, ?, ?, ?, ?, ?, ?, 0, 1, '', 0, ?, ?)",
         )
         .bind(id)
         .bind(user_id)
@@ -1202,6 +1296,8 @@ impl ForumStore {
         .bind(&content)
         .bind(&iso)
         .bind(ts)
+        .bind(first_post_kind)
+        .bind(&first_post_meta)
         .execute(&mut *tx)
         .await?;
         let first_post_id = post_res.last_insert_rowid();
@@ -1413,6 +1509,174 @@ impl ForumStore {
         self::economy::award_post_activity_tx(&mut tx, user_id, &iso).await?;
         tx.commit().await?;
         Ok((post_id, number))
+    }
+
+    /// 连载作品：发布一个新章节（仅作者或版主/管理员可发）。
+    pub async fn create_chapter(
+        &self,
+        discussion_id: i64,
+        actor_user_id: i64,
+        can_moderate: bool,
+        title: &str,
+        content: &str,
+        note: &str,
+    ) -> Result<(i64, i64), WriteError> {
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let row = sqlx::query(
+            "SELECT user_id, is_locked, is_deleted, title, post_type FROM forum_discussions WHERE id = ?",
+        )
+        .bind(discussion_id)
+        .fetch_optional(pool)
+        .await?;
+        let Some(row) = row else {
+            return Err(WriteError::NotFound("话题不存在".into()));
+        };
+        if row.try_get::<i64, _>("is_deleted").unwrap_or(0) != 0 {
+            return Err(WriteError::NotFound("话题不存在".into()));
+        }
+        let owner: i64 = row.try_get("user_id").unwrap_or(0);
+        if owner != actor_user_id && !can_moderate {
+            return Err(WriteError::Forbidden("只有作品作者可以发布新章节".into()));
+        }
+        if row.try_get::<i64, _>("is_locked").unwrap_or(0) != 0 && !can_moderate {
+            return Err(WriteError::Forbidden("话题已锁定，暂不能更新章节".into()));
+        }
+        let topic_title: String = row.try_get("title").unwrap_or_default();
+        let ptype: String = row.try_get("post_type").unwrap_or_default();
+        if normalize_post_type(&ptype) != "serial" {
+            return Err(WriteError::BadRequest("只有连载作品可以发布章节".into()));
+        }
+        let chapter_title = title.trim();
+        if chapter_title.is_empty() {
+            return Err(WriteError::BadRequest("请填写章节标题".into()));
+        }
+        if chapter_title.chars().count() > 100 {
+            return Err(WriteError::BadRequest("章节标题不能超过 100 个字".into()));
+        }
+        if chapter_title.chars().any(|c| c.is_control()) {
+            return Err(WriteError::BadRequest("章节标题包含不可用字符".into()));
+        }
+        let note = note.trim();
+        if note.chars().count() > 300 {
+            return Err(WriteError::BadRequest("作者的话最多 300 字".into()));
+        }
+        let content = validate_content(content)?;
+        let (html, text) = markdown_to_safe_html(&content);
+        let now = chrono::Utc::now();
+        let iso = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let ts = now.timestamp();
+        let chapter_meta = serde_json::json!({ "title": chapter_title, "note": note }).to_string();
+        let mut tx = pool.begin().await?;
+        let max_number: i64 = sqlx::query(
+            "SELECT COALESCE(MAX(number), 0) AS n FROM forum_posts WHERE discussion_id = ?",
+        )
+        .bind(discussion_id)
+        .fetch_one(&mut *tx)
+        .await?
+        .try_get("n")
+        .unwrap_or(0);
+        let number = max_number + 1;
+        let res = sqlx::query(
+            "INSERT INTO forum_posts
+             (discussion_id, number, user_id, content_html, content_text, content_source, created_at,
+              created_at_ts, votes, is_first, updated_at, is_deleted, post_kind, meta_json)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, '', 0, 'chapter', ?)",
+        )
+        .bind(discussion_id)
+        .bind(number)
+        .bind(actor_user_id)
+        .bind(&html)
+        .bind(&text)
+        .bind(&content)
+        .bind(&iso)
+        .bind(ts)
+        .bind(&chapter_meta)
+        .execute(&mut *tx)
+        .await?;
+        let post_id = res.last_insert_rowid();
+        sqlx::query(
+            "UPDATE forum_discussions
+                SET comment_count = (SELECT COUNT(*) FROM forum_posts
+                                      WHERE discussion_id = ? AND is_deleted = 0),
+                    last_posted_at = ?, last_posted_ts = ?, last_posted_user_id = ?
+              WHERE id = ?",
+        )
+        .bind(discussion_id)
+        .bind(&iso)
+        .bind(ts)
+        .bind(actor_user_id)
+        .bind(discussion_id)
+        .execute(&mut *tx)
+        .await?;
+        create_post_notifications(
+            &mut tx,
+            actor_user_id,
+            discussion_id,
+            post_id,
+            &format!("{} · {}", topic_title, chapter_title),
+            &content,
+            Some(owner),
+            &iso,
+            ts,
+        )
+        .await?;
+        self::economy::award_post_activity_tx(&mut tx, actor_user_id, &iso).await?;
+        tx.commit().await?;
+        Ok((post_id, number))
+    }
+
+    /// 更新帖子类型专属配置（如连载状态/简介/封面）；不会更改帖子类型本身。
+    pub async fn update_discussion_meta(
+        &self,
+        discussion_id: i64,
+        actor_user_id: i64,
+        can_moderate: bool,
+        meta: &serde_json::Value,
+    ) -> Result<(), WriteError> {
+        let __pool = self.pool().await?;
+        let pool = &__pool;
+        let row = sqlx::query(
+            "SELECT user_id, is_locked, is_deleted, post_type, meta_json FROM forum_discussions WHERE id = ?",
+        )
+        .bind(discussion_id)
+        .fetch_optional(pool)
+        .await?;
+        let Some(row) = row else {
+            return Err(WriteError::NotFound("话题不存在".into()));
+        };
+        if row.try_get::<i64, _>("is_deleted").unwrap_or(0) != 0 {
+            return Err(WriteError::NotFound("话题不存在".into()));
+        }
+        let owner: i64 = row.try_get("user_id").unwrap_or(0);
+        if owner != actor_user_id && !can_moderate {
+            return Err(WriteError::Forbidden("只能编辑自己的话题".into()));
+        }
+        if row.try_get::<i64, _>("is_locked").unwrap_or(0) != 0 && !can_moderate {
+            return Err(WriteError::Forbidden("话题已锁定，暂不能编辑".into()));
+        }
+        let ptype: String = row.try_get("post_type").unwrap_or_default();
+        let ptype = normalize_post_type(&ptype);
+        let old: serde_json::Value = row
+            .try_get::<String, _>("meta_json")
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_else(|| serde_json::json!({}));
+        let mut clean = sanitize_discussion_meta(ptype, meta)?;
+        if ptype == "serial" {
+            let old_title = old.get("chapter_title").and_then(|v| v.as_str()).unwrap_or("第 1 章");
+            if clean.get("chapter_title").and_then(|v| v.as_str()).unwrap_or("").is_empty() {
+                if let Some(obj) = clean.as_object_mut() {
+                    obj.insert("chapter_title".to_string(), serde_json::json!(old_title));
+                }
+            }
+        }
+        sqlx::query("UPDATE forum_discussions SET meta_json = ? WHERE id = ?")
+            .bind(clean.to_string())
+            .bind(discussion_id)
+            .execute(pool)
+            .await?;
+        Ok(())
     }
 
     /// 编辑帖子；返回所属话题 id。
@@ -2795,7 +3059,10 @@ async fn init_schema(pool: &SqlitePool) -> crate::Result<()> {
             tag_sticky INTEGER NOT NULL DEFAULT 0,
             is_locked INTEGER NOT NULL DEFAULT 0,
             has_best_answer INTEGER NOT NULL DEFAULT 0,
-            is_deleted INTEGER NOT NULL DEFAULT 0
+            is_deleted INTEGER NOT NULL DEFAULT 0,
+            post_type TEXT NOT NULL DEFAULT 'standard',
+            meta_json TEXT NOT NULL DEFAULT '{}',
+            review_subject_id INTEGER
         )",
         "CREATE TABLE IF NOT EXISTS forum_posts (
             id INTEGER PRIMARY KEY,
@@ -2812,7 +3079,9 @@ async fn init_schema(pool: &SqlitePool) -> crate::Result<()> {
             updated_at TEXT NOT NULL DEFAULT '',
             is_pinned INTEGER NOT NULL DEFAULT 0,
             pinned_at TEXT NOT NULL DEFAULT '',
-            is_deleted INTEGER NOT NULL DEFAULT 0
+            is_deleted INTEGER NOT NULL DEFAULT 0,
+            post_kind TEXT NOT NULL DEFAULT 'reply',
+            meta_json TEXT NOT NULL DEFAULT '{}'
         )",
         "CREATE TABLE IF NOT EXISTS forum_settings (
             key TEXT PRIMARY KEY,
@@ -2889,6 +3158,11 @@ async fn init_schema(pool: &SqlitePool) -> crate::Result<()> {
     ensure_column(pool, "forum_posts", "is_pinned", "INTEGER NOT NULL DEFAULT 0").await?;
     ensure_column(pool, "forum_posts", "pinned_at", "TEXT NOT NULL DEFAULT ''").await?;
     ensure_column(pool, "forum_posts", "is_deleted", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column(pool, "forum_discussions", "post_type", "TEXT NOT NULL DEFAULT 'standard'").await?;
+    ensure_column(pool, "forum_discussions", "meta_json", "TEXT NOT NULL DEFAULT '{}'").await?;
+    ensure_column(pool, "forum_discussions", "review_subject_id", "INTEGER").await?;
+    ensure_column(pool, "forum_posts", "post_kind", "TEXT NOT NULL DEFAULT 'reply'").await?;
+    ensure_column(pool, "forum_posts", "meta_json", "TEXT NOT NULL DEFAULT '{}'").await?;
     sqlx::query(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_forum_users_auth
          ON forum_users(auth_user_id) WHERE auth_user_id IS NOT NULL",
@@ -3067,6 +3341,160 @@ async fn validate_leaf_tags(pool: &SqlitePool, tag_ids: &[i64]) -> Result<Vec<i6
         }
     }
     Ok(out)
+}
+
+fn normalize_post_type(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "article" => "article",
+        "serial" => "serial",
+        "gallery" => "gallery",
+        "review" => "review",
+        _ => "standard",
+    }
+}
+
+fn clean_meta_url(raw: &str) -> String {
+    let s = raw.trim();
+    if s.is_empty() || s.len() > 500 || s.contains(char::is_whitespace) {
+        return String::new();
+    }
+    let ok = s.starts_with("https://")
+        || s.starts_with("http://")
+        || s.starts_with("/forum-images/")
+        || s.starts_with("/uploads/")
+        || s.starts_with("/collection-images/")
+        || s.starts_with("/gallery-uploads/")
+        || (s.starts_with('/') && !s.starts_with("//") && !s.contains(".."));
+    if ok { s.to_string() } else { String::new() }
+}
+
+fn meta_text(meta: &serde_json::Value, key: &str, max: usize, label: &str) -> Result<String, WriteError> {
+    let s = meta
+        .get(key)
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if s.chars().count() > max {
+        return Err(WriteError::BadRequest(format!("{label}最多 {max} 字")));
+    }
+    Ok(s)
+}
+
+fn meta_list(meta: &serde_json::Value, key: &str, max_items: usize, max_len: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let raw_items: Vec<String> = match meta.get(key) {
+        Some(serde_json::Value::Array(arr)) => arr
+            .iter()
+            .filter_map(|v| v.as_str().map(|s| s.trim().to_string()))
+            .collect(),
+        Some(serde_json::Value::String(s)) => s
+            .lines()
+            .map(|line| line.trim().trim_start_matches(['-', '*', '•']).trim().to_string())
+            .collect(),
+        _ => Vec::new(),
+    };
+    for item in raw_items {
+        if item.is_empty() {
+            continue;
+        }
+        let clipped: String = item.chars().take(max_len).collect();
+        out.push(clipped);
+        if out.len() >= max_items {
+            break;
+        }
+    }
+    out
+}
+
+/// 清洗并限制帖子类型专属配置，返回只含白名单字段的对象。
+fn sanitize_discussion_meta(
+    post_type: &str,
+    meta: &serde_json::Value,
+) -> Result<serde_json::Value, WriteError> {
+    if !meta.is_object() {
+        return Err(WriteError::BadRequest("帖子配置格式不正确".into()));
+    }
+    let clean = match post_type {
+        "article" => serde_json::json!({
+            "subtitle": meta_text(meta, "subtitle", 120, "副标题")?,
+            "summary": meta_text(meta, "summary", 500, "文章摘要")?,
+            "cover": clean_meta_url(meta.get("cover").and_then(|v| v.as_str()).unwrap_or("")),
+        }),
+        "serial" => {
+            let work_kind = match meta.get("work_kind").and_then(|v| v.as_str()).unwrap_or("article") {
+                "comic" => "comic",
+                "novel" => "novel",
+                _ => "article",
+            };
+            let status = match meta.get("status").and_then(|v| v.as_str()).unwrap_or("ongoing") {
+                "completed" => "completed",
+                "paused" => "paused",
+                _ => "ongoing",
+            };
+            let chapter_title = {
+                let s = meta_text(meta, "chapter_title", 100, "第一章标题")?;
+                if s.is_empty() { "第 1 章".to_string() } else { s }
+            };
+            serde_json::json!({
+                "work_kind": work_kind,
+                "status": status,
+                "summary": meta_text(meta, "summary", 1000, "作品简介")?,
+                "schedule": meta_text(meta, "schedule", 80, "更新节奏")?,
+                "cover": clean_meta_url(meta.get("cover").and_then(|v| v.as_str()).unwrap_or("")),
+                "chapter_title": chapter_title,
+            })
+        }
+        "gallery" => {
+            let layout = match meta.get("layout").and_then(|v| v.as_str()).unwrap_or("grid") {
+                "masonry" => "masonry",
+                "single" => "single",
+                _ => "grid",
+            };
+            let mut images: Vec<serde_json::Value> = Vec::new();
+            if let Some(arr) = meta.get("images").and_then(|v| v.as_array()) {
+                for item in arr {
+                    if images.len() >= 40 {
+                        break;
+                    }
+                    let (url_raw, caption) = if let Some(s) = item.as_str() {
+                        (s.to_string(), String::new())
+                    } else {
+                        (
+                            item.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                            item.get("caption")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .trim()
+                                .chars()
+                                .take(160)
+                                .collect::<String>(),
+                        )
+                    };
+                    let url = clean_meta_url(&url_raw);
+                    if url.is_empty() {
+                        continue;
+                    }
+                    images.push(serde_json::json!({ "url": url, "caption": caption }));
+                }
+            }
+            if images.is_empty() {
+                return Err(WriteError::BadRequest("图集至少需要上传一张图片".into()));
+            }
+            serde_json::json!({ "layout": layout, "images": images })
+        }
+        "review" => serde_json::json!({
+            "summary": meta_text(meta, "summary", 240, "一句话结论")?,
+            "pros": meta_list(meta, "pros", 8, 80),
+            "cons": meta_list(meta, "cons", 8, 80),
+            "recommend": meta_text(meta, "recommend", 120, "适合人群")?,
+        }),
+        _ => serde_json::json!({}),
+    };
+    if clean.to_string().chars().count() > 60_000 {
+        return Err(WriteError::BadRequest("帖子配置内容过多".into()));
+    }
+    Ok(clean)
 }
 
 fn excerpt_from_text(text: &str) -> String {

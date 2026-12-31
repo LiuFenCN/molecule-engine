@@ -73,6 +73,36 @@
 
   const decorState = { loaded: false, promise: null, items: [], map: {} };
 
+  // 帖子类型模板与连载/图集元信息标签
+  const POST_TYPE_CONFIG = {
+    standard: { icon: '💬', label: '讨论', desc: '普通话题与讨论' },
+    article: { icon: '📝', label: '专栏', desc: '封面 + 摘要 + 目录的长文' },
+    serial: { icon: '📚', label: '连载', desc: '漫画 / 小说 / 文章分章连载' },
+    gallery: { icon: '🖼️', label: '图集', desc: '多图网格 / 瀑布流 / 大图' },
+    review: { icon: '⭐', label: '评测', desc: '关联条目 + 评分评价区' },
+  };
+  const SERIAL_KIND_LABELS = { comic: '漫画', novel: '小说', article: '连载文章' };
+  const SERIAL_KIND_ICONS = { comic: '🖼️', novel: '📖', article: '✍️' };
+  const SERIAL_STATUS_LABELS = { ongoing: '连载中', completed: '已完结', paused: '暂停更新' };
+  const GALLERY_LAYOUT_LABELS = { grid: '网格', masonry: '瀑布流', single: '单列大图' };
+  function postTypeMeta(d) {
+    if (d && d.meta && typeof d.meta === 'object' && !Array.isArray(d.meta)) return d.meta;
+    return {};
+  }
+  function postTypeOf(d) {
+    const t = d && typeof d.post_type === 'string' ? d.post_type : '';
+    return POST_TYPE_CONFIG[t] ? t : 'standard';
+  }
+  function postTypeLabel(d) {
+    const t = postTypeOf(d);
+    const cfg = POST_TYPE_CONFIG[t];
+    if (t === 'serial') {
+      const m = postTypeMeta(d);
+      return (SERIAL_KIND_ICONS[m.work_kind] || '📚') + ' ' + (SERIAL_KIND_LABELS[m.work_kind] || '连载');
+    }
+    return cfg.icon + ' ' + cfg.label;
+  }
+
   function safeStorageGet(key) {
     try { return window.localStorage.getItem(key); } catch (e) { return null; }
   }
@@ -1884,20 +1914,298 @@
     openModal(isEdit ? '编辑版块' : '新建版块', form);
   }
 
+  /* ---------------- 帖子类型模板：图集 / 连载 / 长文 / 评价测评 ---------------- */
+  async function uploadPostImageFile(file) {
+    if (!file) throw new Error('未选择图片');
+    if (!/^image\/(jpeg|png|webp|gif)$/i.test(file.type || '')) {
+      throw new Error('仅支持 JPG / PNG / WebP / GIF 图片');
+    }
+    if (file.size > 5 * 1024 * 1024) throw new Error('单张图片不能超过 5MB');
+    const fd = new FormData();
+    fd.append('file', file, file.name || 'image.png');
+    const headers = { Accept: 'application/json' };
+    const csrf = getCookie('csrf_token');
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+    const res = await fetch('/api/forum/images/upload', {
+      method: 'POST',
+      headers: headers,
+      credentials: 'same-origin',
+      body: fd,
+    });
+    const txt = await res.text();
+    let data = null;
+    try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = null; }
+    if (!res.ok || !data || data.ok !== true) {
+      throw new Error((data && data.error) || ('图片上传失败（HTTP ' + res.status + '）'));
+    }
+    return data.url || '';
+  }
+
+  function makeImageInsertTool(textarea) {
+    const bar = el('div', 'composer-tools post-image-tools');
+    const btn = el('button', 'btn btn-ghost btn-sm', '🖼 插入图片');
+    btn.type = 'button';
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/jpeg,image/png,image/webp,image/gif';
+    input.multiple = true;
+    input.hidden = true;
+    bar.appendChild(btn);
+    bar.appendChild(input);
+    bar.appendChild(el('span', 'muted small', '可一次选多张，插入为 Markdown 图片（单张 ≤ 5MB）'));
+    btn.addEventListener('click', function () { input.click(); });
+    input.addEventListener('change', async function () {
+      const files = Array.prototype.slice.call(input.files || []);
+      input.value = '';
+      if (!files.length) return;
+      btn.disabled = true;
+      btn.textContent = '上传中…';
+      let added = 0;
+      for (let i = 0; i < files.length; i++) {
+        try {
+          const url = await uploadPostImageFile(files[i]);
+          if (url) {
+            const alt = (files[i].name || '图片').replace(/\.[^.]+$/, '').slice(0, 40);
+            const md = '\n\n![' + alt + '](' + url + ')\n\n';
+            textarea.value = (textarea.value || '').replace(/\s*$/, '') + md;
+            added++;
+          }
+        } catch (e) {
+          showToast(e.message || '图片上传失败', true);
+        }
+      }
+      if (added) showToast('已插入 ' + added + ' 张图片');
+      btn.disabled = false;
+      btn.textContent = '🖼 插入图片';
+    });
+    return bar;
+  }
+
+  function makeCoverField(initial) {
+    const row = el('div', 'cover-field-row');
+    const input = makeInput('cover', 'text', '图片地址或点击右侧上传封面', initial || '');
+    input.maxLength = 500;
+    const btn = el('button', 'btn btn-ghost btn-sm', '上传封面');
+    btn.type = 'button';
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'image/jpeg,image/png,image/webp,image/gif';
+    fileInput.hidden = true;
+    row.appendChild(input);
+    row.appendChild(btn);
+    row.appendChild(fileInput);
+    btn.addEventListener('click', function () { fileInput.click(); });
+    fileInput.addEventListener('change', async function () {
+      const file = fileInput.files && fileInput.files[0];
+      fileInput.value = '';
+      if (!file) return;
+      btn.disabled = true;
+      btn.textContent = '上传中…';
+      try {
+        input.value = await uploadPostImageFile(file);
+        showToast('封面已上传');
+      } catch (e) {
+        showToast(e.message || '封面上传失败', true);
+      }
+      btn.disabled = false;
+      btn.textContent = '上传封面';
+    });
+    return { field: makeField('封面（可选）', row, '建议横向封面图；也可直接填图片链接'), input: input };
+  }
+
+  function buildGalleryEditor() {
+    const box = el('div', 'gallery-editor');
+    const items = [];
+    const toolbar = el('div', 'gallery-editor-toolbar');
+    const addBtn = el('button', 'btn btn-ghost btn-sm', '＋ 添加图片');
+    addBtn.type = 'button';
+    const hint = el('span', 'muted small', '支持一次选多张或直接拖入图片，最多 40 张，单张 ≤ 5MB');
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/jpeg,image/png,image/webp,image/gif';
+    input.multiple = true;
+    input.hidden = true;
+    toolbar.appendChild(addBtn);
+    toolbar.appendChild(hint);
+    toolbar.appendChild(input);
+    const grid = el('div', 'gallery-editor-grid');
+    box.appendChild(toolbar);
+    box.appendChild(grid);
+
+    function render() {
+      clear(grid);
+      if (!items.length) {
+        grid.appendChild(el('div', 'gallery-empty muted small', '还没有图片，点击「添加图片」或把图片拖到这里'));
+        return;
+      }
+      items.forEach(function (it, idx) {
+        const card = el('div', 'gallery-edit-item');
+        const thumb = el('div', 'gallery-edit-thumb');
+        if (it.uploading) {
+          thumb.classList.add('is-uploading');
+          thumb.textContent = '上传中…';
+        } else {
+          const img = document.createElement('img');
+          img.src = it.url;
+          img.alt = it.caption || ('图片 ' + (idx + 1));
+          img.loading = 'lazy';
+          thumb.appendChild(img);
+        }
+        card.appendChild(thumb);
+        const cap = makeInput('caption_' + idx, 'text', '图片说明（可选）', it.caption || '');
+        cap.maxLength = 160;
+        cap.addEventListener('input', function () { it.caption = cap.value; });
+        card.appendChild(cap);
+        const ops = el('div', 'gallery-edit-ops');
+        const up = el('button', 'btn btn-ghost btn-sm', '↑');
+        up.type = 'button'; up.title = '前移'; up.disabled = idx === 0;
+        up.addEventListener('click', function () { const t = items[idx - 1]; items[idx - 1] = items[idx]; items[idx] = t; render(); });
+        const down = el('button', 'btn btn-ghost btn-sm', '↓');
+        down.type = 'button'; down.title = '后移'; down.disabled = idx === items.length - 1;
+        down.addEventListener('click', function () { const t = items[idx + 1]; items[idx + 1] = items[idx]; items[idx] = t; render(); });
+        const del = el('button', 'btn btn-ghost btn-sm', '删除');
+        del.type = 'button'; del.disabled = !!it.uploading;
+        del.addEventListener('click', function () { items.splice(idx, 1); render(); });
+        ops.appendChild(up); ops.appendChild(down); ops.appendChild(del);
+        card.appendChild(ops);
+        grid.appendChild(card);
+      });
+    }
+
+    async function addFiles(fileList) {
+      const files = Array.prototype.slice.call(fileList || []);
+      if (!files.length) return;
+      const room = 40 - items.length;
+      if (room <= 0) { showToast('图集最多 40 张图片', true); return; }
+      if (files.length > room) {
+        showToast('图集最多 40 张图片，已忽略超出的图片', true);
+        files.length = room;
+      }
+      for (let i = 0; i < files.length; i++) {
+        const item = { url: '', caption: '', uploading: true, name: files[i].name || '' };
+        items.push(item);
+        render();
+        try {
+          item.url = await uploadPostImageFile(files[i]);
+          item.uploading = false;
+        } catch (e) {
+          const pos = items.indexOf(item);
+          if (pos >= 0) items.splice(pos, 1);
+          showToast(e.message || '图片上传失败', true);
+        }
+        render();
+      }
+    }
+
+    addBtn.addEventListener('click', function () { input.click(); });
+    input.addEventListener('change', function () {
+      const files = Array.prototype.slice.call(input.files || []);
+      input.value = '';
+      addFiles(files);
+    });
+    box.addEventListener('dragover', function (ev) { ev.preventDefault(); box.classList.add('is-dragover'); });
+    box.addEventListener('dragleave', function () { box.classList.remove('is-dragover'); });
+    box.addEventListener('drop', function (ev) {
+      ev.preventDefault();
+      box.classList.remove('is-dragover');
+      if (ev.dataTransfer && ev.dataTransfer.files) addFiles(ev.dataTransfer.files);
+    });
+    render();
+    return {
+      node: box,
+      getImages: function () { return items.filter(function (x) { return !!x.url; }).map(function (x) { return { url: x.url, caption: (x.caption || '').trim() }; }); },
+      isUploading: function () { return items.some(function (x) { return !!x.uploading; }); },
+    };
+  }
+
+  function buildSubjectPicker() {
+    const wrap = el('div', 'subject-picker');
+    const select = document.createElement('select');
+    select.className = 'form-input';
+    select.name = 'review_subject_id';
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = '不关联（普通话题）';
+    select.appendChild(none);
+    const hint = el('span', 'form-hint', '正在加载评价条目…');
+    wrap.appendChild(select);
+    wrap.appendChild(hint);
+    let loaded = false;
+    async function load() {
+      if (loaded) return;
+      try {
+        const res = await api('/api/forum/reviews/subjects?sort=count');
+        const items = res.items || [];
+        (REVIEW_TYPE_KEYS || []).forEach(function (key) {
+          const list = items.filter(function (s) { return s.type === key; });
+          if (!list.length) return;
+          const cfg = REVIEW_TYPE_CONFIG[key];
+          const group = document.createElement('optgroup');
+          group.label = (cfg.icon || '') + ' ' + (cfg.label || key);
+          list.forEach(function (s) {
+            const opt = document.createElement('option');
+            opt.value = String(s.id);
+            opt.textContent = (s.title || '未命名条目') + (Number(s.score) > 0 ? '（' + Number(s.score).toFixed(1) + ' 分 · ' + (s.rating_count || 0) + ' 条评价）' : '（暂无评分）');
+            group.appendChild(opt);
+          });
+          select.appendChild(group);
+        });
+        hint.textContent = items.length
+          ? '已载入 ' + items.length + ' 个评价条目；选中后话题页内嵌该条目的评分与评价区'
+          : '评价中心还没有条目，可以先发布普通话题';
+        loaded = true;
+      } catch (e) {
+        hint.textContent = '评价条目加载失败：' + (e.message || '请稍后重试');
+      }
+    }
+    load();
+    return { node: wrap, getValue: function () { return Number(select.value) || 0; }, load: load };
+  }
+
   function openComposerModal(preTagId) {
-    const form = el('form', 'modal-form');
+    const form = el('form', 'modal-form composer-form');
     const err = el('div', 'form-error');
     err.hidden = true;
     form.appendChild(err);
     const titleInput = makeInput('title', 'text', '一句话说清你想聊什么');
     titleInput.maxLength = 100;
     form.appendChild(makeField('标题', titleInput));
+
+    // 帖子类型模板选择器
+    const typeWrap = el('div', 'post-type-picker');
+    const typeButtons = {};
+    let currentType = 'standard';
+    Object.keys(POST_TYPE_CONFIG).forEach(function (key) {
+      const cfg = POST_TYPE_CONFIG[key];
+      const b = el('button', 'post-type-option' + (key === 'standard' ? ' is-active' : ''));
+      b.type = 'button';
+      b.dataset.type = key;
+      b.appendChild(el('span', 'post-type-icon', cfg.icon));
+      const txt = el('span', 'post-type-text');
+      txt.appendChild(el('strong', '', cfg.label));
+      txt.appendChild(el('span', '', cfg.desc));
+      b.appendChild(txt);
+      b.addEventListener('click', function () { selectType(key); });
+      typeButtons[key] = b;
+      typeWrap.appendChild(b);
+    });
+    form.appendChild(makeField('帖子类型', typeWrap, '不同类型使用不同模板：普通讨论、长文专栏、连载作品、图集、评价测评'));
+
+    const typeFields = el('div', 'composer-type-fields');
+    form.appendChild(typeFields);
+
+    const subjectPicker = buildSubjectPicker();
+    form.appendChild(makeField('关联评价条目（可选）', subjectPicker.node, '例如相关游戏话题可以关联到该游戏，话题页内嵌评分与评价区；评价测评帖必选'));
+
     const picker = buildTagPicker(preTagId ? [preTagId] : []);
     form.appendChild(makeField('发布到版块（必选 1–5 个）', picker.node));
     const quickRow = makeQuickTagCreateRow(picker);
     if (quickRow) form.appendChild(quickRow);
+
     const contentArea = makeTextarea('content', '写下正文… 支持 Markdown：**加粗**、列表、链接、代码块', '', 10);
-    form.appendChild(makeField('正文', contentArea, 'Markdown 语法；原始 HTML 不会被执行'));
+    const contentField = makeField('正文', contentArea, 'Markdown 语法；原始 HTML 不会被执行');
+    form.appendChild(contentField);
+    form.appendChild(makeImageInsertTool(contentArea));
 
     // P2-5：在正文里插入内嵌投票 [poll=ID]
     const pollTools = el('div', 'composer-tools');
@@ -1941,6 +2249,97 @@
       pollCreateBtn.textContent = '创建并插入正文';
     });
 
+    const typeState = {};
+    function reselectStyle(select) {
+      if (select) select.className = 'form-input';
+      return select;
+    }
+    function makeTypeSelect(options) {
+      const s = document.createElement('select');
+      s.className = 'form-input';
+      options.forEach(function (pair) {
+        const o = document.createElement('option');
+        o.value = pair[0];
+        o.textContent = pair[1];
+        s.appendChild(o);
+      });
+      return s;
+    }
+
+    function selectType(key) {
+      if (!POST_TYPE_CONFIG[key]) key = 'standard';
+      currentType = key;
+      Object.keys(typeButtons).forEach(function (k) { typeButtons[k].classList.toggle('is-active', k === key); });
+      clear(typeFields);
+      typeState.cover = null;
+      typeState.gallery = null;
+      typeState.subjectRequired = key === 'review';
+      const labelEl = contentField.querySelector('.form-label');
+      const hintEl = contentField.querySelector('.form-hint');
+      if (key === 'article') {
+        labelEl.textContent = '文章正文';
+        hintEl.textContent = '支持 Markdown 标题、引用、代码块；系统会自动根据二级/三级标题生成目录';
+        typeState.subtitle = makeInput('subtitle', 'text', '副标题（可选）');
+        typeState.subtitle.maxLength = 120;
+        typeFields.appendChild(makeField('副标题（可选）', typeState.subtitle));
+        typeState.summary = makeTextarea('summary', '用一两句话概括这篇文章（可选）', '', 2);
+        typeState.summary.maxLength = 500;
+        typeFields.appendChild(makeField('文章摘要（可选）', typeState.summary, '显示在标题下方，方便读者快速了解内容'));
+        const cover = makeCoverField('');
+        typeState.cover = cover.input;
+        typeFields.appendChild(cover.field);
+      } else if (key === 'serial') {
+        labelEl.textContent = '第一章正文 / 漫画页';
+        hintEl.textContent = '支持 Markdown 与多图上传；发布后作者可在作品页继续发布新章节';
+        const row = el('div', 'form-grid-2');
+        typeState.workKind = makeTypeSelect([['article', '连载文章'], ['comic', '连载漫画'], ['novel', '小说 / 轻小说']]);
+        row.appendChild(makeField('作品形态', typeState.workKind));
+        typeState.status = makeTypeSelect([['ongoing', '连载中'], ['completed', '已完结'], ['paused', '暂停更新']]);
+        row.appendChild(makeField('连载状态', typeState.status));
+        typeFields.appendChild(row);
+        typeState.chapterTitle = makeInput('chapter_title', 'text', '第一章标题，例如：第 1 话 相遇', '第 1 章');
+        typeState.chapterTitle.maxLength = 100;
+        typeFields.appendChild(makeField('第一章标题', typeState.chapterTitle));
+        typeState.schedule = makeInput('schedule', 'text', '更新节奏，例如：每周三、周五更新');
+        typeState.schedule.maxLength = 80;
+        typeFields.appendChild(makeField('更新节奏（可选）', typeState.schedule));
+        typeState.summary = makeTextarea('summary', '介绍这部作品的题材、看点与阅读提示（可选）', '', 3);
+        typeState.summary.maxLength = 1000;
+        typeFields.appendChild(makeField('作品简介（可选）', typeState.summary));
+        const cover = makeCoverField('');
+        typeState.cover = cover.input;
+        typeFields.appendChild(cover.field);
+        typeFields.appendChild(el('p', 'composer-type-tip muted small', '漫画章节：可在正文里用「🖼 插入图片」批量上传画页，Reader 会按顺序展示。'));
+      } else if (key === 'gallery') {
+        labelEl.textContent = '前言 / 说明（可选）';
+        hintEl.textContent = '可写拍摄地点、设备、创作说明；图片在下方单独管理，会以图集布局展示';
+        typeState.gallery = buildGalleryEditor();
+        typeFields.appendChild(makeField('图集图片（必选）', typeState.gallery.node, '支持拖拽上传与排序，点击图片可在话题页全屏查看'));
+        typeState.layout = makeTypeSelect([['grid', '网格（等宽缩略图）'], ['masonry', '瀑布流（保留不同比例）'], ['single', '单列大图（沉浸浏览）']]);
+        typeFields.appendChild(makeField('展示布局', typeState.layout));
+      } else if (key === 'review') {
+        labelEl.textContent = '评测正文';
+        hintEl.textContent = '支持 Markdown；读者可以在话题页直接看到评分区并写评价';
+        typeState.summary = makeInput('summary', 'text', '一句话结论，例如：美术惊艳，但后期节奏偏慢');
+        typeState.summary.maxLength = 240;
+        typeFields.appendChild(makeField('一句话结论（可选）', typeState.summary));
+        const row = el('div', 'form-grid-2');
+        typeState.pros = makeTextarea('pros', '优点，每行一条（可选）', '', 3);
+        row.appendChild(makeField('优点（可选）', typeState.pros));
+        typeState.cons = makeTextarea('cons', '缺点，每行一条（可选）', '', 3);
+        row.appendChild(makeField('缺点（可选）', typeState.cons));
+        typeFields.appendChild(row);
+        typeState.recommend = makeInput('recommend', 'text', '适合谁玩 / 谁适合买（可选）');
+        typeState.recommend.maxLength = 120;
+        typeFields.appendChild(makeField('适合人群（可选）', typeState.recommend));
+        typeFields.appendChild(el('p', 'composer-type-tip muted small', '请在上方「关联评价条目」里选择对应的游戏/影视/硬件等条目，话题页会内嵌该条目的综合评分、维度均分与评价列表。'));
+      } else {
+        labelEl.textContent = '正文';
+        hintEl.textContent = 'Markdown 语法；原始 HTML 不会被执行';
+      }
+    }
+    selectType('standard');
+
     const submit = modalFormButtons(form, '发布话题');
 
     form.addEventListener('submit', async function (ev) {
@@ -1949,13 +2348,56 @@
       const title = titleInput.value.trim();
       const content = contentArea.value.trim();
       const tagIds = picker.selected();
+      const subjectId = subjectPicker.getValue();
       if (title.length < 2) { formError(form, '标题至少需要 2 个字'); return; }
-      if (!content) { formError(form, '正文不能为空'); return; }
       if (!tagIds.length) { formError(form, '请至少选择一个版块'); return; }
+      if (currentType === 'review' && !subjectId) { formError(form, '评价测评帖需要关联一个评价条目'); return; }
+      let meta = {};
+      let finalContent = content;
+      if (currentType === 'article') {
+        meta = {
+          subtitle: (typeState.subtitle && typeState.subtitle.value.trim()) || '',
+          summary: (typeState.summary && typeState.summary.value.trim()) || '',
+          cover: (typeState.cover && typeState.cover.value.trim()) || '',
+        };
+      } else if (currentType === 'serial') {
+        meta = {
+          work_kind: (typeState.workKind && typeState.workKind.value) || 'article',
+          status: (typeState.status && typeState.status.value) || 'ongoing',
+          chapter_title: (typeState.chapterTitle && typeState.chapterTitle.value.trim()) || '第 1 章',
+          schedule: (typeState.schedule && typeState.schedule.value.trim()) || '',
+          summary: (typeState.summary && typeState.summary.value.trim()) || '',
+          cover: (typeState.cover && typeState.cover.value.trim()) || '',
+        };
+      } else if (currentType === 'gallery') {
+        if (!typeState.gallery) { formError(form, '图集配置初始化失败'); return; }
+        if (typeState.gallery.isUploading()) { formError(form, '图片还在上传中，请稍候再发布'); return; }
+        const images = typeState.gallery.getImages();
+        if (!images.length) { formError(form, '图集至少需要上传一张图片'); return; }
+        meta = { layout: (typeState.layout && typeState.layout.value) || 'grid', images: images };
+        if (!finalContent) finalContent = '共 ' + images.length + ' 张图片';
+      } else if (currentType === 'review') {
+        const splitLines = function (v) { return String(v || '').split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 8); };
+        meta = {
+          summary: (typeState.summary && typeState.summary.value.trim()) || '',
+          pros: splitLines(typeState.pros && typeState.pros.value),
+          cons: splitLines(typeState.cons && typeState.cons.value),
+          recommend: (typeState.recommend && typeState.recommend.value.trim()) || '',
+        };
+      }
+      if (!finalContent) { formError(form, '正文不能为空'); return; }
       submit.disabled = true;
       submit.textContent = '发布中…';
       try {
-        const res = await apiRequest('POST', '/api/forum/discussions', { title: title, content: content, tag_ids: tagIds });
+        const payload = {
+          title: title,
+          content: finalContent,
+          tag_ids: tagIds,
+          post_type: currentType,
+          meta: meta,
+          review_subject_id: subjectId || null,
+        };
+        const res = await apiRequest('POST', '/api/forum/discussions', payload);
         closeModal();
         showToast('话题已发布');
         location.href = '/d/' + res.id;
@@ -2293,6 +2735,17 @@
     top.appendChild(author);
 
     const tags = el('div', 'feed-tags');
+    const ptype = postTypeOf(d);
+    if (ptype !== 'standard') {
+      const ptBadge = el('span', 'post-type-badge pt-' + ptype, postTypeLabel(d));
+      tags.appendChild(ptBadge);
+      const pm = postTypeMeta(d);
+      if (ptype === 'serial') {
+        tags.appendChild(el('span', 'post-type-sub', SERIAL_STATUS_LABELS[pm.status] || '连载中'));
+      } else if (ptype === 'gallery' && Array.isArray(pm.images)) {
+        tags.appendChild(el('span', 'post-type-sub', pm.images.length + ' 图'));
+      }
+    }
     if (d.is_sticky) tags.appendChild(el('span', 'badge badge-pin', '置顶'));
     if (d.tag_sticky) tags.appendChild(el('span', 'badge badge-sub-pin', '版内置顶'));
     if (d.is_locked) tags.appendChild(el('span', 'badge badge-lock', '已锁定'));
@@ -3162,6 +3615,702 @@
     replyBoxEl.appendChild(card);
   }
 
+  /* ---------------- 帖子类型模板渲染：专栏 / 图集 / 连载 / 内嵌评价 ---------------- */
+
+  function articleReadingMinutes(p) {
+    const raw = (p && (p.content_source || p.content_html || '')) || '';
+    const text = String(raw).replace(/<[^>]*>/g, '').replace(/\s+/g, '');
+    return Math.max(1, Math.round(text.length / 350));
+  }
+
+  function renderArticleHeroInto(parent, d, pm, firstPost) {
+    const hero = el('section', 'article-hero');
+    if (pm.cover) {
+      const cover = el('div', 'article-cover');
+      const img = document.createElement('img');
+      img.src = pm.cover;
+      img.alt = d.title || '文章封面';
+      img.loading = 'eager';
+      cover.appendChild(img);
+      hero.appendChild(cover);
+    }
+    const body = el('div', 'article-hero-body');
+    const badges = el('div', 'article-hero-badges');
+    badges.appendChild(el('span', 'post-type-badge pt-article', '📝 专栏文章'));
+    badges.appendChild(el('span', 'article-read-time', '预计阅读 ' + articleReadingMinutes(firstPost) + ' 分钟'));
+    body.appendChild(badges);
+    if (pm.subtitle) body.appendChild(el('p', 'article-subtitle', pm.subtitle));
+    if (pm.summary) body.appendChild(el('p', 'article-summary', pm.summary));
+    hero.appendChild(body);
+    parent.appendChild(hero);
+  }
+
+  function decorateArticleBody(parent, mainBody) {
+    if (!mainBody) return;
+    mainBody.classList.add('article-prose');
+    const headings = Array.prototype.slice.call(mainBody.querySelectorAll('h2, h3')).filter(function (h) {
+      return (h.textContent || '').trim().length > 0;
+    });
+    if (headings.length < 2) return;
+    const toc = el('nav', 'article-toc');
+    toc.setAttribute('aria-label', '文章目录');
+    const titleRow = el('div', 'article-toc-head');
+    titleRow.appendChild(el('strong', '', '目录'));
+    titleRow.appendChild(el('span', 'muted small', headings.length + ' 个章节'));
+    toc.appendChild(titleRow);
+    const list = el('div', 'article-toc-list');
+    headings.forEach(function (h, idx) {
+      if (!h.id) h.id = 'article-heading-' + idx;
+      const b = el('button', 'article-toc-item toc-' + h.tagName.toLowerCase());
+      b.type = 'button';
+      b.textContent = h.textContent.trim();
+      b.addEventListener('click', function () {
+        const target = document.getElementById(h.id);
+        if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      list.appendChild(b);
+    });
+    toc.appendChild(list);
+    parent.insertBefore(toc, mainBody);
+  }
+
+  function renderReviewDigestInto(parent, d, pm) {
+    const hasAny = pm.summary || (Array.isArray(pm.pros) && pm.pros.length) || (Array.isArray(pm.cons) && pm.cons.length) || pm.recommend;
+    if (!hasAny) return;
+    const box = el('section', 'review-digest');
+    box.appendChild(el('div', 'review-digest-kicker', '⭐ 评测结论卡'));
+    if (pm.summary) {
+      box.appendChild(el('p', 'review-verdict', pm.summary));
+    }
+    const grid = el('div', 'review-digest-grid');
+    if (Array.isArray(pm.pros) && pm.pros.length) {
+      const col = el('div', 'review-digest-col is-pros');
+      col.appendChild(el('strong', '', '👍 优点'));
+      const ul = el('ul', '');
+      pm.pros.forEach(function (x) { ul.appendChild(el('li', '', x)); });
+      col.appendChild(ul);
+      grid.appendChild(col);
+    }
+    if (Array.isArray(pm.cons) && pm.cons.length) {
+      const col = el('div', 'review-digest-col is-cons');
+      col.appendChild(el('strong', '', '👎 缺点'));
+      const ul = el('ul', '');
+      pm.cons.forEach(function (x) { ul.appendChild(el('li', '', x)); });
+      col.appendChild(ul);
+      grid.appendChild(col);
+    }
+    if (grid.childNodes.length) box.appendChild(grid);
+    if (pm.recommend) {
+      box.appendChild(el('p', 'review-recommend', '🎯 适合人群：' + pm.recommend));
+    }
+    parent.appendChild(box);
+  }
+
+  function openGalleryLightbox(images, startIndex) {
+    if (!images || !images.length) return;
+    let idx = Math.max(0, Math.min(images.length - 1, Number(startIndex) || 0));
+    const overlay = el('div', 'gallery-lightbox');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', '图集查看');
+    const top = el('div', 'lightbox-top');
+    const counter = el('span', 'lightbox-counter', '');
+    const closeBtn = el('button', 'lightbox-close', '✕');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', '关闭');
+    top.appendChild(counter);
+    top.appendChild(closeBtn);
+    const stage = el('div', 'lightbox-stage');
+    const prevBtn = el('button', 'lightbox-nav lightbox-prev', '‹');
+    prevBtn.type = 'button'; prevBtn.setAttribute('aria-label', '上一张');
+    const nextBtn = el('button', 'lightbox-nav lightbox-next', '›');
+    nextBtn.type = 'button'; nextBtn.setAttribute('aria-label', '下一张');
+    const img = document.createElement('img');
+    img.className = 'lightbox-img';
+    img.alt = '';
+    const caption = el('div', 'lightbox-caption', '');
+    stage.appendChild(prevBtn);
+    stage.appendChild(img);
+    stage.appendChild(nextBtn);
+    overlay.appendChild(top);
+    overlay.appendChild(stage);
+    overlay.appendChild(caption);
+    document.body.appendChild(overlay);
+    document.body.classList.add('lightbox-open');
+
+    function paint() {
+      const it = images[idx];
+      img.src = it.url;
+      img.alt = it.caption || ('图片 ' + (idx + 1));
+      caption.textContent = it.caption || '';
+      caption.hidden = !it.caption;
+      counter.textContent = (idx + 1) + ' / ' + images.length;
+      const multi = images.length > 1;
+      prevBtn.hidden = !multi;
+      nextBtn.hidden = !multi;
+    }
+    function step(delta) {
+      if (images.length <= 1) return;
+      idx = (idx + delta + images.length) % images.length;
+      paint();
+    }
+    function onKey(ev) {
+      if (ev.key === 'Escape') close();
+      else if (ev.key === 'ArrowLeft') step(-1);
+      else if (ev.key === 'ArrowRight') step(1);
+    }
+    function close() {
+      document.removeEventListener('keydown', onKey);
+      document.body.classList.remove('lightbox-open');
+      overlay.remove();
+    }
+    closeBtn.addEventListener('click', close);
+    prevBtn.addEventListener('click', function (ev) { ev.stopPropagation(); step(-1); });
+    nextBtn.addEventListener('click', function (ev) { ev.stopPropagation(); step(1); });
+    overlay.addEventListener('click', function (ev) { if (ev.target === overlay || ev.target === stage) close(); });
+    document.addEventListener('keydown', onKey);
+    paint();
+  }
+
+  function renderGalleryBlockInto(parent, d, pm) {
+    const images = Array.isArray(pm.images) ? pm.images.filter(function (x) { return x && x.url; }) : [];
+    if (!images.length) return;
+    const layout = (pm.layout === 'masonry' || pm.layout === 'single') ? pm.layout : 'grid';
+    const sec = el('section', 'gallery-block gallery-layout-' + layout);
+    const head = el('div', 'gallery-block-head');
+    head.appendChild(el('strong', '', '🖼️ 图集 · ' + images.length + ' 张'));
+    head.appendChild(el('span', 'muted small', '点击任意图片可全屏查看，支持方向键切换'));
+    sec.appendChild(head);
+    const grid = el('div', 'gallery-grid');
+    images.forEach(function (it, i) {
+      const btn = el('button', 'gallery-item');
+      btn.type = 'button';
+      btn.setAttribute('aria-label', '查看第 ' + (i + 1) + ' 张图片' + (it.caption ? '：' + it.caption : ''));
+      const img = document.createElement('img');
+      img.src = it.url;
+      img.alt = it.caption || ('图片 ' + (i + 1));
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      btn.appendChild(img);
+      if (it.caption) {
+        const cap = el('span', 'gallery-caption', it.caption);
+        btn.appendChild(cap);
+      }
+      btn.addEventListener('click', function () { openGalleryLightbox(images, i); });
+      grid.appendChild(btn);
+    });
+    sec.appendChild(grid);
+    parent.appendChild(sec);
+  }
+
+  /* ----- 话题内嵌评价打分区域 ----- */
+  async function mountTopicReview(sectionEl, subjectId) {
+    if (!sectionEl) return;
+    clear(sectionEl);
+    sectionEl.appendChild(el('div', 'state small', '正在加载评价区…'));
+    let detail = null;
+    try {
+      detail = await api('/api/forum/reviews/subjects/' + encodeURIComponent(String(subjectId)));
+    } catch (e) {
+      clear(sectionEl);
+      sectionEl.appendChild(el('div', 'topic-review-error muted small', '评价区加载失败：' + (e.message || '请稍后刷新重试')));
+      return;
+    }
+    renderTopicReviewWidget(sectionEl, detail, subjectId);
+  }
+
+  function renderTopicReviewWidget(sectionEl, detail, subjectId) {
+    clear(sectionEl);
+    const s = detail.subject || {};
+    const cfg = REVIEW_TYPE_CONFIG[s.type] || { label: s.type || '评价', icon: '⭐', desc: '', dimensions: {} };
+    const ratings = detail.ratings || [];
+    const wrap = el('div', 'topic-review-box');
+
+    const head = el('div', 'topic-review-head');
+    const cover = el('div', 'topic-review-cover');
+    if (s.cover) {
+      const img = document.createElement('img');
+      img.src = s.cover;
+      img.alt = s.title || '';
+      img.style.objectPosition = reviewSubjectCoverPos(s);
+      cover.appendChild(img);
+    } else {
+      cover.classList.add('is-placeholder');
+      cover.textContent = cfg.icon;
+    }
+    head.appendChild(cover);
+    const titleBox = el('div', 'topic-review-title');
+    titleBox.appendChild(el('span', 'review-type-badge inline', cfg.icon + ' ' + cfg.label));
+    titleBox.appendChild(el('h2', '', (s.title || '未命名条目') + ' · 评价与打分'));
+    if (s.subtitle) titleBox.appendChild(el('p', 'review-subtitle', s.subtitle));
+    head.appendChild(titleBox);
+    const fullLink = el('a', 'topic-review-more', '完整评价页 →');
+    fullLink.href = '/reviews/' + encodeURIComponent(s.type || 'item') + '/' + encodeURIComponent(s.slug || s.id || subjectId);
+    fullLink.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      go('/reviews/' + encodeURIComponent(s.type || 'item') + '/' + encodeURIComponent(s.slug || s.id || subjectId));
+    });
+    head.appendChild(fullLink);
+    wrap.appendChild(head);
+
+    // 总评 + 分布 + 维度均分
+    const summary = el('div', 'topic-review-summary');
+    const scoreBox = el('div', 'topic-review-score');
+    if (Number(s.rating_count) > 0) {
+      scoreBox.appendChild(el('strong', '', Number(s.score || 0).toFixed(1)));
+      scoreBox.appendChild(el('span', 'muted small', '/10'));
+      scoreBox.appendChild(el('span', 'muted small', (s.rating_count || ratings.length) + ' 人已评分'));
+    } else {
+      scoreBox.appendChild(el('span', 'muted small', '还没有人评分'));
+    }
+    summary.appendChild(scoreBox);
+
+    const distBox = el('div', 'topic-review-dist');
+    const dist = new Array(10).fill(0);
+    let distTotal = 0;
+    ratings.forEach(function (r) {
+      const v = Math.round(Number(r.overall) || 0);
+      if (v >= 1 && v <= 10) { dist[v - 1]++; distTotal++; }
+    });
+    for (let scoreVal = 10; scoreVal >= 1; scoreVal--) {
+      const row = el('div', 'topic-review-dist-row');
+      row.appendChild(el('span', 'dist-label', String(scoreVal)));
+      const track = el('span', 'dist-track');
+      const fill = el('span', 'dist-fill');
+      fill.style.width = distTotal > 0 ? Math.round((dist[scoreVal - 1] * 100) / distTotal) + '%' : '0%';
+      track.appendChild(fill);
+      row.appendChild(track);
+      row.appendChild(el('span', 'dist-count', String(dist[scoreVal - 1])));
+      distBox.appendChild(row);
+    }
+    summary.appendChild(distBox);
+
+    const dimBox = el('div', 'topic-review-dims');
+    Object.keys(cfg.dimensions || {}).forEach(function (k) {
+      let sum = 0, cnt = 0;
+      ratings.forEach(function (r) {
+        const v = Number(r.scores && r.scores[k]);
+        if (v > 0) { sum += v; cnt++; }
+      });
+      const avg = cnt ? (sum / cnt) : 0;
+      const row = el('div', 'topic-review-dim-row');
+      row.appendChild(el('span', 'dim-name', cfg.dimensions[k]));
+      const bar = el('span', 'dim-bar');
+      const bf = el('span', 'dim-bar-fill');
+      bf.style.width = cnt ? Math.max(0, Math.min(100, avg * 10)) + '%' : '0%';
+      bar.appendChild(bf);
+      row.appendChild(bar);
+      row.appendChild(el('strong', 'dim-val', cnt ? avg.toFixed(1) : '—'));
+      dimBox.appendChild(row);
+    });
+    if (dimBox.childNodes.length) summary.appendChild(dimBox);
+    wrap.appendChild(summary);
+    if (s.meta && s.meta.disclaimer) wrap.appendChild(el('p', 'review-disclaimer', 'ℹ️ ' + s.meta.disclaimer));
+
+    // 评价列表（默认显示 3 条，可展开全部）
+    const listSec = el('div', 'topic-review-list');
+    let showAll = false;
+    const listHead = el('div', 'topic-review-list-head');
+    listHead.appendChild(el('strong', '', '大家怎么说（' + ratings.length + '）'));
+    listSec.appendChild(listHead);
+    const listBody = el('div', 'topic-review-items');
+    listSec.appendChild(listBody);
+    function paintList() {
+      clear(listBody);
+      if (!ratings.length) {
+        listBody.appendChild(el('p', 'muted small topic-review-empty', '还没有评价，欢迎写下第一条真实体验。'));
+        return;
+      }
+      const shown = showAll ? ratings : ratings.slice(0, 3);
+      shown.forEach(function (r) {
+        const card = el('article', 'review-item topic-review-item');
+        const rhead = el('div', 'review-item-head');
+        rhead.appendChild(makeAvatar(r.user, 'avatar-sm'));
+        const who = el('div', 'review-item-who');
+        const nrow = el('div', 'review-name-row');
+        const nameEl = el('strong', 'author-link', (r.user && (r.user.display_name || r.user.username)) || '同好');
+        if (r.user && r.user.id) nameEl.addEventListener('click', function () { openUserProfileModal(r.user.id); });
+        nrow.appendChild(nameEl);
+        if (r.created_at) nrow.appendChild(el('span', 'muted small', formatRelative(r.created_at)));
+        who.appendChild(nrow);
+        rhead.appendChild(who);
+        const score = el('div', 'review-item-score');
+        score.appendChild(el('strong', '', String(r.overall || '-')));
+        score.appendChild(el('span', 'muted small', '/10'));
+        rhead.appendChild(score);
+        card.appendChild(rhead);
+        const dims = Object.keys(cfg.dimensions || {}).filter(function (k) { return r.scores && r.scores[k]; });
+        if (dims.length) {
+          const dimRow = el('div', 'review-dims');
+          dims.forEach(function (k) {
+            const chip = el('span', 'review-dim-chip');
+            chip.appendChild(el('span', 'muted small', cfg.dimensions[k]));
+            chip.appendChild(el('strong', '', String(r.scores[k])));
+            dimRow.appendChild(chip);
+          });
+          card.appendChild(dimRow);
+        }
+        if (r.content) {
+          const content = el('div', 'topic-review-item-text', r.content);
+          card.appendChild(content);
+        }
+        listBody.appendChild(card);
+      });
+      if (ratings.length > 3) {
+        const toggle = el('button', 'btn btn-ghost btn-sm topic-review-toggle', showAll ? '收起评价' : '查看全部 ' + ratings.length + ' 条评价');
+        toggle.type = 'button';
+        toggle.addEventListener('click', function () { showAll = !showAll; paintList(); });
+        listBody.appendChild(toggle);
+      }
+    }
+    paintList();
+    wrap.appendChild(listSec);
+
+    // 写 / 改评价
+    const formCard = el('div', 'topic-review-form-card');
+    formCard.appendChild(el('strong', '', detail.my_rating ? '修改我的评价' : '给「' + (s.title || '这个条目') + '」打分'));
+    if (!isAuthed()) {
+      formCard.appendChild(el('p', 'muted small', '登录后可以直接在这里打分、写评价；每个条目每人保留一份评价，可随时修改。'));
+      const login = el('button', 'btn btn-primary btn-sm', '登录后写评价');
+      login.type = 'button';
+      login.addEventListener('click', function () { openAuthModal('login', '登录后即可给条目打分和写评价'); });
+      formCard.appendChild(login);
+    } else {
+      const form = el('form', 'review-form topic-review-form');
+      const err = el('div', 'form-error');
+      err.hidden = true;
+      form.appendChild(err);
+      const mine = detail.my_rating || {};
+      const myScores = mine.scores || {};
+      function scoreField(label, name, initial) {
+        const field = el('div', 'score-field');
+        const top = el('div', 'score-field-top');
+        top.appendChild(el('span', 'score-field-label', label));
+        const val = el('strong', 'score-field-val', String(initial || 7));
+        top.appendChild(val);
+        field.appendChild(top);
+        const input = document.createElement('input');
+        input.type = 'range'; input.min = '1'; input.max = '10'; input.step = '1';
+        input.name = name; input.value = String(initial || 7);
+        input.addEventListener('input', function () { val.textContent = input.value; });
+        field.appendChild(input);
+        return { field: field, input: input };
+      }
+      const overall = scoreField('总评（1-10）', 'overall', Number(mine.overall) || 7);
+      overall.field.classList.add('score-field-overall');
+      form.appendChild(overall.field);
+      const dimGrid = el('div', 'score-grid');
+      const dimInputs = {};
+      Object.keys(cfg.dimensions || {}).forEach(function (k) {
+        const f = scoreField(cfg.dimensions[k], 'dim_' + k, Number(myScores[k]) || 7);
+        dimInputs[k] = f.input;
+        dimGrid.appendChild(f.field);
+      });
+      if (Object.keys(dimInputs).length) form.appendChild(dimGrid);
+      const ta = document.createElement('textarea');
+      ta.rows = 3; ta.maxLength = 2000; ta.name = 'content';
+      ta.placeholder = '写写你的真实体验（可选，最多 2000 字）';
+      ta.value = mine.content || '';
+      form.appendChild(makeField('评价内容', ta));
+      const actions = el('div', 'form-actions');
+      const submit = el('button', 'btn btn-primary btn-sm', detail.my_rating ? '保存修改' : '发布评价');
+      submit.type = 'submit';
+      actions.appendChild(submit);
+      form.appendChild(actions);
+      form.addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        formError(form, '');
+        const scores = {};
+        Object.keys(dimInputs).forEach(function (k) { scores[k] = Number(dimInputs[k].value) || 1; });
+        submit.disabled = true; submit.textContent = '提交中…';
+        try {
+          await apiRequest('POST', '/api/forum/reviews/subjects/' + encodeURIComponent(String(s.id || subjectId)) + '/rating', {
+            overall: Number(overall.input.value) || 1,
+            scores: scores,
+            content: ta.value.trim(),
+            region: mine.region || '',
+            age_band: mine.age_band || '',
+            gender: mine.gender || '',
+          });
+          showToast('评价已保存');
+          await mountTopicReview(sectionEl, subjectId);
+        } catch (e2) {
+          formError(form, e2.message || '评价保存失败');
+          submit.disabled = false; submit.textContent = detail.my_rating ? '保存修改' : '发布评价';
+        }
+      });
+      formCard.appendChild(form);
+    }
+    wrap.appendChild(formCard);
+    sectionEl.appendChild(wrap);
+  }
+
+  function openChapterModal(d) {
+    if (!isAuthed()) { showToast('请先登录', true); openAuthModal('login'); return; }
+    const posts = (state.currentDetail && state.currentDetail.posts) || [];
+    const chapterCount = posts.filter(function (p) { return p && (p.is_first || p.number === 1 || p.post_kind === 'chapter'); }).length;
+    const form = el('form', 'modal-form chapter-form');
+    const err = el('div', 'form-error');
+    err.hidden = true;
+    form.appendChild(err);
+    form.appendChild(el('p', 'composer-type-tip muted small', '正在为《' + (d.title || '连载作品') + '》发布第 ' + (chapterCount + 1) + ' 章。'));
+    const titleInput = makeInput('chapter_title', 'text', '章节标题，例如：第 ' + (chapterCount + 1) + ' 章 新标题');
+    titleInput.maxLength = 100;
+    form.appendChild(makeField('章节标题', titleInput));
+    const noteInput = makeInput('note', 'text', '作者的话 / 更新说明（可选）');
+    noteInput.maxLength = 300;
+    form.appendChild(makeField('作者的话（可选）', noteInput));
+    const contentArea = makeTextarea('content', '章节正文；漫画章节可以用下方「插入图片」批量上传画页', '', 14);
+    form.appendChild(makeField('章节内容', contentArea));
+    form.appendChild(makeImageInsertTool(contentArea));
+    const submit = modalFormButtons(form, '发布章节');
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      formError(form, '');
+      const title = titleInput.value.trim();
+      const content = contentArea.value.trim();
+      if (!title) { formError(form, '请填写章节标题'); return; }
+      if (!content) { formError(form, '章节内容不能为空'); return; }
+      submit.disabled = true; submit.textContent = '发布中…';
+      try {
+        const res = await apiRequest('POST', '/api/forum/discussions/' + d.id + '/chapters', {
+          title: title, content: content, note: noteInput.value.trim(),
+        });
+        closeModal();
+        showToast('第 ' + (res.number ? (chapterCount + 1) : (chapterCount + 1)) + ' 章已发布');
+        history.replaceState(null, '', '/d/' + d.id + '?chapter=' + res.post_id);
+        await loadDetail(d.id);
+        const reader = document.getElementById('serial-reader');
+        if (reader && reader.scrollIntoView) reader.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch (e2) {
+        formError(form, e2.message || '章节发布失败');
+        submit.disabled = false; submit.textContent = '发布章节';
+      }
+    });
+    openModal('发布新章节', form);
+  }
+
+  function openSerialSettingsModal(d) {
+    if (!isAuthed()) { showToast('请先登录', true); openAuthModal('login'); return; }
+    const pm = postTypeMeta(d);
+    const form = el('form', 'modal-form serial-settings-form');
+    const err = el('div', 'form-error');
+    err.hidden = true;
+    form.appendChild(err);
+    function selectOf(options, current) {
+      const s = document.createElement('select');
+      s.className = 'form-input';
+      options.forEach(function (pair) {
+        const o = document.createElement('option');
+        o.value = pair[0]; o.textContent = pair[1];
+        if (pair[0] === current) o.selected = true;
+        s.appendChild(o);
+      });
+      return s;
+    }
+    const row = el('div', 'form-grid-2');
+    const kindSel = selectOf([['article', '连载文章'], ['comic', '连载漫画'], ['novel', '小说 / 轻小说']], pm.work_kind || 'article');
+    row.appendChild(makeField('作品形态', kindSel));
+    const statusSel = selectOf([['ongoing', '连载中'], ['completed', '已完结'], ['paused', '暂停更新']], pm.status || 'ongoing');
+    row.appendChild(makeField('连载状态', statusSel));
+    form.appendChild(row);
+    const chapterTitle = makeInput('chapter_title_keep', 'text', '第一章标题', pm.chapter_title || '第 1 章');
+    chapterTitle.maxLength = 100;
+    form.appendChild(makeField('第一章标题', chapterTitle));
+    const schedule = makeInput('schedule', 'text', '更新节奏，例如：每周三、周五更新', pm.schedule || '');
+    schedule.maxLength = 80;
+    form.appendChild(makeField('更新节奏（可选）', schedule));
+    const summary = makeTextarea('summary', '作品简介', pm.summary || '', 4);
+    summary.maxLength = 1000;
+    form.appendChild(makeField('作品简介（可选）', summary));
+    const cover = makeCoverField(pm.cover || '');
+    form.appendChild(cover.field);
+    const submit = modalFormButtons(form, '保存作品信息');
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      formError(form, '');
+      submit.disabled = true; submit.textContent = '保存中…';
+      try {
+        await apiRequest('PATCH', '/api/forum/discussions/' + d.id, {
+          meta: {
+            work_kind: kindSel.value,
+            status: statusSel.value,
+            chapter_title: chapterTitle.value.trim() || '第 1 章',
+            schedule: schedule.value.trim(),
+            summary: summary.value.trim(),
+            cover: cover.input.value.trim(),
+          },
+        });
+        closeModal();
+        showToast('作品信息已更新');
+        await loadDetail(d.id);
+      } catch (e2) {
+        formError(form, e2.message || '保存失败');
+        submit.disabled = false; submit.textContent = '保存作品信息';
+      }
+    });
+    openModal('作品设置', form);
+  }
+
+  function renderSerialTopicInto(parent, d, posts, firstPost, authorId) {
+    const pm = postTypeMeta(d);
+    const chapters = posts.filter(function (p) {
+      return p && (p.is_first || p.number === 1 || p.post_kind === 'chapter');
+    }).slice().sort(function (a, b) { return (a.number || 0) - (b.number || 0); });
+    if (!chapters.length && firstPost) chapters.push(firstPost);
+    if (!chapters.length) return;
+    chapters.forEach(function (p, i) {
+      if (!p.meta || typeof p.meta !== 'object') p.meta = {};
+      if (i === 0) {
+        p.meta.title = pm.chapter_title || p.meta.title || '第 1 章';
+      } else if (!p.meta.title) {
+        p.meta.title = '第 ' + (i + 1) + ' 章';
+      }
+    });
+    const kindLabel = SERIAL_KIND_LABELS[pm.work_kind] || '连载';
+    const kindIcon = SERIAL_KIND_ICONS[pm.work_kind] || '📚';
+    const statusLabel = SERIAL_STATUS_LABELS[pm.status] || '连载中';
+
+    const hero = el('section', 'serial-hero');
+    const coverBox = el('div', 'serial-cover');
+    if (pm.cover) {
+      const img = document.createElement('img');
+      img.src = pm.cover; img.alt = d.title || '作品封面';
+      coverBox.appendChild(img);
+    } else {
+      coverBox.classList.add('is-placeholder');
+      coverBox.textContent = kindIcon;
+    }
+    hero.appendChild(coverBox);
+    const info = el('div', 'serial-info');
+    const badges = el('div', 'serial-badges');
+    badges.appendChild(el('span', 'serial-kind-badge', kindIcon + ' ' + kindLabel));
+    badges.appendChild(el('span', 'serial-status-badge status-' + (pm.status || 'ongoing'), statusLabel));
+    badges.appendChild(el('span', 'serial-stat', '共 ' + chapters.length + ' 章'));
+    info.appendChild(badges);
+    info.appendChild(el('p', 'serial-summary', pm.summary || '作者还没有填写作品简介。'));
+    const facts = el('div', 'serial-facts');
+    if (pm.schedule) facts.appendChild(el('span', '', '🗓️ ' + pm.schedule));
+    if (d.created_at) facts.appendChild(el('span', '', '开始于 ' + formatRelative(d.created_at)));
+    if (facts.childNodes.length) info.appendChild(facts);
+    const actions = el('div', 'serial-actions');
+    const meId = currentForumUserId();
+    const isOwner = !!(meId && d.user && Number(d.user.id) === Number(meId));
+    const canManage = isOwner || canModerate();
+    const savedId = Number(safeStorageGet('forum_serial_chapter_' + d.id)) || 0;
+    const savedIdx = chapters.findIndex(function (p) { return Number(p.id) === savedId; });
+    const startBtn = el('button', 'btn btn-primary btn-sm', savedIdx > 0 ? '继续阅读 · 第 ' + (savedIdx + 1) + ' 章' : '开始阅读');
+    startBtn.type = 'button';
+    startBtn.addEventListener('click', function () {
+      const targetIdx = savedIdx > 0 ? savedIdx : 0;
+      selectChapter(targetIdx, true);
+    });
+    actions.appendChild(startBtn);
+    if (canManage) {
+      const addBtn = el('button', 'btn btn-ghost btn-sm', '＋ 发布新章节');
+      addBtn.type = 'button';
+      addBtn.addEventListener('click', function () {
+        if (!safeStorageGet('forum_serial_chapter_' + d.id)) {
+          // 保持在当前章节，方便发完后继续阅读
+        }
+        openChapterModal(d);
+      });
+      actions.appendChild(addBtn);
+      const setBtn = el('button', 'btn btn-ghost btn-sm', '作品设置');
+      setBtn.type = 'button';
+      setBtn.addEventListener('click', function () { openSerialSettingsModal(d); });
+      actions.appendChild(setBtn);
+    }
+    info.appendChild(actions);
+    hero.appendChild(info);
+    parent.appendChild(hero);
+
+    const listSec = el('section', 'serial-chapters');
+    const lhead = el('div', 'serial-chapters-head');
+    lhead.appendChild(el('strong', '', '章节列表'));
+    lhead.appendChild(el('span', 'muted small', '共 ' + chapters.length + ' 章 · 点击章节切换阅读'));
+    listSec.appendChild(lhead);
+    const listGrid = el('div', 'serial-chapter-grid');
+    const listButtons = [];
+    chapters.forEach(function (p, idx) {
+      const b = el('button', 'serial-chapter-btn');
+      b.type = 'button';
+      b.appendChild(el('span', 'chapter-no', '#' + (idx + 1)));
+      const txt = el('span', 'chapter-txt');
+      txt.appendChild(el('strong', '', p.meta.title || ('第 ' + (idx + 1) + ' 章')));
+      txt.appendChild(el('span', 'muted small', formatRelative(p.created_at)));
+      b.appendChild(txt);
+      b.addEventListener('click', function () { selectChapter(idx, true); });
+      listButtons.push(b);
+      listGrid.appendChild(b);
+    });
+    listSec.appendChild(listGrid);
+    parent.appendChild(listSec);
+
+    const reader = el('section', 'serial-reader');
+    reader.id = 'serial-reader';
+    parent.appendChild(reader);
+
+    let currentIdx = 0;
+    const urlChapter = Number(new URLSearchParams(location.search).get('chapter') || 0);
+    if (urlChapter) {
+      const found = chapters.findIndex(function (p) { return Number(p.id) === urlChapter; });
+      if (found >= 0) currentIdx = found;
+    } else if (savedIdx >= 0) {
+      currentIdx = savedIdx;
+    }
+
+    function selectChapter(idx, scrollIntoView) {
+      currentIdx = Math.max(0, Math.min(chapters.length - 1, idx));
+      const p = chapters[currentIdx];
+      listButtons.forEach(function (b, i) { b.classList.toggle('is-active', i === currentIdx); });
+      try { window.localStorage.setItem('forum_serial_chapter_' + d.id, String(p.id)); } catch (e) {}
+      if (p.id) {
+        const nextUrl = '/d/' + d.id + (currentIdx > 0 ? '?chapter=' + p.id : '');
+        try { history.replaceState(null, '', nextUrl); } catch (e) {}
+      }
+      clear(reader);
+      const head = el('div', 'chapter-reader-head');
+      const chapterNo = el('span', 'chapter-reader-no', '第 ' + (currentIdx + 1) + ' 章');
+      head.appendChild(chapterNo);
+      head.appendChild(el('h2', 'chapter-reader-title', p.meta.title || ('第 ' + (currentIdx + 1) + ' 章')));
+      const sub = el('div', 'chapter-reader-meta muted small');
+      const who = (p.user && (p.user.display_name || p.user.username)) || (d.user && (d.user.display_name || d.user.username)) || '作者';
+      sub.appendChild(el('span', '', who));
+      if (p.created_at) sub.appendChild(el('span', '', formatFull(p.created_at) || formatRelative(p.created_at)));
+      head.appendChild(sub);
+      reader.appendChild(head);
+      const body = el('div', 'post-body topic-body chapter-reader-body');
+      if (p.id) body.id = 'post-' + p.id;
+      if (!fillPostBody(body, p)) body.appendChild(el('p', 'muted', '（本章没有可显示的正文）'));
+      reader.appendChild(body);
+      if (p.meta.note) {
+        const note = el('div', 'chapter-author-note');
+        note.appendChild(el('strong', '', '作者的话'));
+        note.appendChild(el('p', '', p.meta.note));
+        reader.appendChild(note);
+      }
+      const foot = buildPostFoot(p, currentIdx, authorId, {});
+      if (foot) reader.appendChild(foot);
+      const nav = el('div', 'chapter-reader-nav');
+      const prev = el('button', 'btn btn-ghost btn-sm', '← 上一章');
+      prev.type = 'button'; prev.disabled = currentIdx === 0;
+      prev.addEventListener('click', function () { selectChapter(currentIdx - 1, true); });
+      const topBtn = el('button', 'btn btn-ghost btn-sm', '章节目录');
+      topBtn.type = 'button';
+      topBtn.addEventListener('click', function () { if (listSec.scrollIntoView) listSec.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+      const next = el('button', 'btn btn-primary btn-sm', currentIdx >= chapters.length - 1 ? '已是最新一章' : '下一章 →');
+      next.type = 'button'; next.disabled = currentIdx >= chapters.length - 1;
+      next.addEventListener('click', function () { selectChapter(currentIdx + 1, true); });
+      nav.appendChild(prev); nav.appendChild(topBtn); nav.appendChild(next);
+      reader.appendChild(nav);
+      const startBtnEl = actions.querySelector('button');
+      if (startBtnEl) startBtnEl.textContent = currentIdx > 0 ? '继续阅读 · 第 ' + (currentIdx + 1) + ' 章' : '开始阅读';
+      if (scrollIntoView && reader.scrollIntoView) reader.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    selectChapter(currentIdx, false);
+  }
+
   async function loadDetail(id) {
     state.currentDetailId = String(id);
     state.economyPage = '';
@@ -3201,15 +4350,35 @@
       }
       const d = data.discussion || {};
       const posts = data.posts || [];
+      const ptype = postTypeOf(d);
+      const pm = postTypeMeta(d);
       const firstPost = posts.find(function (p) { return p && p.is_first; })
         || posts.find(function (p) { return p && p.number === 1; })
         || posts[0] || null;
-      const replies = firstPost ? posts.filter(function (p) { return p !== firstPost; }) : [];
+      const replies = posts.filter(function (p) {
+        if (!p || p === firstPost) return false;
+        if (p.is_first || p.number === 1) return false;
+        if (p.post_kind === 'chapter') return false;
+        return true;
+      });
       state.currentDetail = { discussion: d, posts: posts };
       document.title = (d.title || '话题') + ' · ' + siteTitle;
 
       clear(topicCardEl);
       const chips = el('div', 'topic-chips');
+      if (ptype !== 'standard') {
+        chips.appendChild(el('span', 'post-type-badge pt-' + ptype, postTypeLabel(d)));
+      }
+      if (d.review_subject_id) {
+        const reviewChip = el('button', 'tag-chip review-jump-chip', '⭐ 评价区');
+        reviewChip.type = 'button';
+        reviewChip.title = '跳到该条目的评分与评价区';
+        reviewChip.addEventListener('click', function () {
+          const target = document.getElementById('topic-review');
+          if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+        chips.appendChild(reviewChip);
+      }
       if (d.is_sticky) chips.appendChild(el('span', 'badge badge-pin', '置顶'));
       if (d.tag_sticky) chips.appendChild(el('span', 'badge badge-sub-pin', '版内置顶'));
       if (d.is_locked) chips.appendChild(el('span', 'badge badge-lock', '已锁定'));
@@ -3229,7 +4398,9 @@
       appendIdentityChips(meta, d.user);
       if (d.user && d.user.id) meta.appendChild(createFollowButton(d.user.id));
       meta.appendChild(timeEl(d.created_at, '发布于 '));
-      const replyCount = typeof d.reply_count === 'number' ? d.reply_count : replies.length;
+      const replyCount = ptype === 'serial'
+        ? replies.length
+        : (typeof d.reply_count === 'number' ? d.reply_count : replies.length);
       if (replyCount) meta.appendChild(el('span', '', '· ' + replyCount + ' 条回复'));
       const topicVoteBtn = el('button', 'vote-btn' + (d.voted ? ' is-voted' : ''), (d.voted ? '♥ 已赞 ' : '♡ 赞 ') + (Number(d.votes) || 0));
       topicVoteBtn.type = 'button';
@@ -3263,6 +4434,11 @@
       detailShareBtn.addEventListener('click', function () { shareDiscussion(d); });
       meta.appendChild(detailShareBtn);
       topicCardEl.appendChild(meta);
+      if (ptype === 'article') {
+        renderArticleHeroInto(topicCardEl, d, pm, firstPost);
+      } else if (ptype === 'review') {
+        renderReviewDigestInto(topicCardEl, d, pm);
+      }
       const tipBox = el('div', 'tip-bar');
       tipBox.hidden = true;
       topicCardEl.appendChild(tipBox);
@@ -3270,19 +4446,33 @@
 
       const authorId = d.user && d.user.id ? d.user.id : 0;
       let mainPostShown = false;
-      if (firstPost) {
+      if (ptype === 'serial') {
+        renderSerialTopicInto(topicCardEl, d, posts, firstPost, authorId);
+        mainPostShown = true;
+      } else if (firstPost) {
         const mainBody = el('div', 'post-body topic-body');
+        if (ptype === 'article') mainBody.classList.add('article-prose');
         if (firstPost.id) mainBody.id = 'post-' + firstPost.id;
         if (fillPostBody(mainBody, firstPost)) {
           topicCardEl.appendChild(mainBody);
           mainPostShown = true;
           const mainFoot = buildPostFoot(firstPost, 0, authorId, { isMain: true });
           if (mainFoot) topicCardEl.appendChild(mainFoot);
+          if (ptype === 'article') decorateArticleBody(topicCardEl, mainBody);
         }
       }
       if (!mainPostShown && d.excerpt) {
         const ex = cleanExcerpt(d.excerpt);
         if (ex) topicCardEl.appendChild(el('p', 'topic-excerpt', ex));
+      }
+      if (ptype === 'gallery') {
+        renderGalleryBlockInto(topicCardEl, d, pm);
+      }
+      if (d.review_subject_id) {
+        const reviewSection = el('section', 'topic-review');
+        reviewSection.id = 'topic-review';
+        topicCardEl.appendChild(reviewSection);
+        mountTopicReview(reviewSection, d.review_subject_id);
       }
 
       clear(postListEl);
@@ -3293,7 +4483,7 @@
         postListEl.appendChild(box);
       } else if (replies.length) {
         const heading = el('div', 'posts-title');
-        heading.appendChild(el('h2', '', '全部回复（' + replies.length + '）'));
+        heading.appendChild(el('h2', '', (ptype === 'serial' ? '读者讨论（' : '全部回复（') + replies.length + '）'));
         heading.appendChild(el('span', 'muted small', '按楼层顺序'));
         postListEl.appendChild(heading);
         replies.forEach(function (p, idx) { postListEl.appendChild(buildPostCard(p, idx, authorId)); });

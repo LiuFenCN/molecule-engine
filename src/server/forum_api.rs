@@ -812,11 +812,72 @@ pub(super) async fn handle_forum_create_discussion(
         .and_then(|v| v.as_str())
         .or_else(|| body.get("content_md").and_then(|v| v.as_str()))
         .unwrap_or("");
+    let post_type = body
+        .get("post_type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("standard");
+    let meta = body
+        .get("meta")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    let review_subject_id = body_i64(&body, "review_subject_id").filter(|id| *id > 0);
     match store
-        .create_discussion(actor.forum_user.id, body_str(&body, "title"), content, &tag_ids)
+        .create_discussion_typed(
+            actor.forum_user.id,
+            body_str(&body, "title"),
+            content,
+            &tag_ids,
+            post_type,
+            &meta,
+            review_subject_id,
+        )
         .await
     {
         Ok(id) => Json(serde_json::json!({ "ok": true, "id": id, "discussion_id": id })).into_response(),
+        Err(e) => write_error(e),
+    }
+}
+
+/// 连载作品：发布新章节。
+pub(super) async fn handle_forum_create_chapter(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Ok(discussion_id) = raw_id.parse::<i64>() else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid discussion id");
+    };
+    let host = host_of(&headers);
+    let store = state.forum_store(&host);
+    let title = body_str(&body, "title");
+    let content = body
+        .get("content")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let note = body.get("note").and_then(|v| v.as_str()).unwrap_or("");
+    match store
+        .create_chapter(
+            discussion_id,
+            actor.forum_user.id,
+            actor.role.can_moderate(),
+            title,
+            content,
+            note,
+        )
+        .await
+    {
+        Ok((post_id, number)) => Json(serde_json::json!({
+            "ok": true,
+            "post_id": post_id,
+            "number": number,
+            "chapter_id": post_id,
+        }))
+        .into_response(),
         Err(e) => write_error(e),
     }
 }
@@ -936,24 +997,40 @@ pub(super) async fn handle_forum_edit_discussion(
     } else {
         None
     };
-    if title.is_none() && tag_ids.is_none() {
+    let meta_update = body.get("meta").filter(|v| v.is_object());
+    if title.is_none() && tag_ids.is_none() && meta_update.is_none() {
         return json_error(StatusCode::BAD_REQUEST, "没有需要更新的内容");
     }
     let host = host_of(&headers);
     let store = state.forum_store(&host);
-    match store
-        .edit_discussion(
-            discussion_id,
-            actor.forum_user.id,
-            actor.role.can_moderate(),
-            title,
-            tag_ids.as_deref(),
-        )
-        .await
-    {
-        Ok(()) => Json(serde_json::json!({ "ok": true, "discussion_id": discussion_id })).into_response(),
-        Err(e) => write_error(e),
+    if title.is_some() || tag_ids.is_some() {
+        if let Err(e) = store
+            .edit_discussion(
+                discussion_id,
+                actor.forum_user.id,
+                actor.role.can_moderate(),
+                title,
+                tag_ids.as_deref(),
+            )
+            .await
+        {
+            return write_error(e);
+        }
     }
+    if let Some(meta) = meta_update {
+        if let Err(e) = store
+            .update_discussion_meta(
+                discussion_id,
+                actor.forum_user.id,
+                actor.role.can_moderate(),
+                meta,
+            )
+            .await
+        {
+            return write_error(e);
+        }
+    }
+    Json(serde_json::json!({ "ok": true, "discussion_id": discussion_id })).into_response()
 }
 
 pub(super) async fn handle_forum_delete_discussion(
@@ -2890,6 +2967,101 @@ pub(super) async fn handle_forum_chat_image_file(
         return StatusCode::NOT_FOUND.into_response();
     }
     let base = state.forum_chat_images_dir(&host_of(&headers));
+    let base_str = base.to_string_lossy().into_owned();
+    let Some(file_path) = crate::fs_util::safe_join(&base_str, &path) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    if let Ok(content) = tokio::fs::read(&file_path).await {
+        let mime = mime_guess::from_path(&file_path).first_or_octet_stream();
+        return axum::response::Response::builder()
+            .header(header::CONTENT_TYPE, mime.as_ref())
+            .header(axum::http::header::CACHE_CONTROL, "public, max-age=31536000, immutable")
+            .header(axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .body(axum::body::Body::from(content))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
+    StatusCode::NOT_FOUND.into_response()
+}
+
+/// 帖子图片上传（图集 / 长文封面 / 连载章节配图）。
+pub(super) async fn handle_forum_image_upload(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    mut multipart: axum::extract::Multipart,
+) -> axum::response::Response {
+    let _actor = match require_actor(&state, &headers, true).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let mut bytes: Option<Vec<u8>> = None;
+    loop {
+        match multipart.next_field().await {
+            Ok(Some(field)) => {
+                let field_name = field.name().unwrap_or("").to_string();
+                if field_name != "file" && field.file_name().is_none() {
+                    continue;
+                }
+                match field.bytes().await {
+                    Ok(data) => {
+                        if data.len() > crate::forum::chat::MAX_CHAT_IMAGE_BYTES {
+                            return json_error(StatusCode::PAYLOAD_TOO_LARGE, "图片不能超过 5MB");
+                        }
+                        bytes = Some(data.to_vec());
+                        break;
+                    }
+                    Err(_) => return json_error(StatusCode::BAD_REQUEST, "图片上传失败：文件过大或内容不完整"),
+                }
+            }
+            Ok(None) => break,
+            Err(_) => return json_error(StatusCode::BAD_REQUEST, "上传内容解析失败"),
+        }
+    }
+    let Some(data) = bytes else {
+        return json_error(StatusCode::BAD_REQUEST, "请选择要上传的图片");
+    };
+    let (ext, hash) = match crate::forum::chat::validate_chat_image(&data) {
+        Ok(v) => v,
+        Err(msg) => return json_error(StatusCode::BAD_REQUEST, msg),
+    };
+    let host = host_of(&headers);
+    let dir = state.forum_post_images_dir(&host);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("帖子图片目录创建失败: {e}"));
+    }
+    let path = dir.join(format!("{hash}.{ext}"));
+    if !path.exists() {
+        if let Err(e) = std::fs::write(&path, &data) {
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("帖子图片写入失败: {e}"));
+        }
+    }
+    Json(serde_json::json!({
+        "ok": true,
+        "url": format!("/forum-images/{hash}.{ext}"),
+    }))
+    .into_response()
+}
+
+pub(super) async fn handle_forum_image_file(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(path): Path<String>,
+) -> axum::response::Response {
+    if path.is_empty()
+        || path.contains('/')
+        || path.contains('\\')
+        || path.contains("..")
+        || !path
+            .rsplit_once('.')
+            .map(|(h, ext)| {
+                h.len() == 64
+                    && h.chars().all(|c| c.is_ascii_hexdigit())
+                    && matches!(ext, "png" | "jpg" | "gif" | "webp")
+            })
+            .unwrap_or(false)
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let base = state.forum_post_images_dir(&host_of(&headers));
     let base_str = base.to_string_lossy().into_owned();
     let Some(file_path) = crate::fs_util::safe_join(&base_str, &path) else {
         return StatusCode::FORBIDDEN.into_response();

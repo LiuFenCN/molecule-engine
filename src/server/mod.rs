@@ -545,6 +545,13 @@ impl Server {
             .route("/api/forum/discussions", get(handle_forum_discussions).post(handle_forum_create_discussion))
             .route("/api/forum/discussions/{id}", get(handle_forum_discussion).patch(handle_forum_edit_discussion).delete(handle_forum_delete_discussion))
             .route("/api/forum/discussions/{id}/replies", post(handle_forum_reply))
+            .route("/api/forum/discussions/{id}/chapters", post(handle_forum_create_chapter))
+            .route(
+                "/api/forum/images/upload",
+                post(handle_forum_image_upload)
+                    .layer(axum::extract::DefaultBodyLimit::max(6 * 1024 * 1024)),
+            )
+            .route("/forum-images/{*path}", get(handle_forum_image_file))
             .route("/api/forum/discussions/{id}/moderation", patch(handle_forum_moderate))
             .route("/api/forum/discussions/{id}/vote", post(handle_forum_vote_discussion))
             .route("/api/forum/posts/{id}", patch(handle_forum_edit_post).delete(handle_forum_delete_post))
@@ -1052,6 +1059,9 @@ impl AppState {
     }
     pub fn forum_chat_images_dir(&self, host: &str) -> std::path::PathBuf {
         site_data_dir(self.resolve_site(host)).join("forum-chat-images")
+    }
+    pub fn forum_post_images_dir(&self, host: &str) -> std::path::PathBuf {
+        site_data_dir(self.resolve_site(host)).join("forum-images")
     }
 }
 
