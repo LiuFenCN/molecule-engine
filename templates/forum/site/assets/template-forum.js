@@ -112,6 +112,18 @@
     safeStorageSet('forum_theme', next);
     applyTheme(next);
   }
+  // 通知开屏加载动画：首次路由（首页/详情/功能页）渲染完成后再撤掉遮罩
+  function markBootReady() {
+    document.documentElement.setAttribute('data-cathi-ready', '1');
+  }
+  function settleBoot(result) {
+    if (result && typeof result.then === 'function') {
+      result.then(markBootReady, markBootReady);
+    } else {
+      markBootReady();
+    }
+    return result;
+  }
 
   /* ---------------- 节日 / 二十四节气氛围装饰（自研，?festival=key 预览 / off 关闭） ---------------- */
   const FESTIVALS = {
@@ -6071,37 +6083,38 @@ function renderPlainText(container, text) {
     const path = location.pathname;
     const m = path.match(/^\/d\/(\d+)(?:[-_].*)?\/?$/);
     if (m) {
-      loadDetail(m[1]);
+      settleBoot(loadDetail(m[1]));
     } else if (/^\/d\//.test(path)) {
       homeView.hidden = true;
       detailView.hidden = true;
       if (economyView) economyView.hidden = true;
       notFoundView.hidden = false;
+      markBootReady();
     } else if (/^\/quests\/?$/.test(path)) {
-      loadEconomyPage('quests');
+      settleBoot(loadEconomyPage('quests'));
     } else if (/^\/dress\/?$/.test(path)) {
-      loadEconomyPage('dress');
+      settleBoot(loadEconomyPage('dress'));
     } else if (/^\/shop\/?$/.test(path)) {
-      loadEconomyPage('shop');
+      settleBoot(loadEconomyPage('shop'));
     } else if (/^\/orders\/?$/.test(path)) {
-      loadEconomyPage('orders');
+      settleBoot(loadEconomyPage('orders'));
     } else if (/^\/admin\/orders\/?$/.test(path)) {
-      loadEconomyPage('admin-orders');
+      settleBoot(loadEconomyPage('admin-orders'));
     } else if (/^\/favorites\/?$/.test(path)) {
-      loadEconomyPage('favorites');
+      settleBoot(loadEconomyPage('favorites'));
     } else if (/^\/learn\/?$/.test(path)) {
-      loadEconomyPage('learn');
+      settleBoot(loadEconomyPage('learn'));
     } else if (/^\/learn\/(\d+)\/?$/.test(path)) {
-      loadLearnTutorial(path.match(/^\/learn\/(\d+)\/?$/)[1]);
+      settleBoot(loadLearnTutorial(path.match(/^\/learn\/(\d+)\/?$/)[1]));
     } else if (/^\/reviews\/?$/.test(path)) {
-      loadEconomyPage('reviews');
+      settleBoot(loadEconomyPage('reviews'));
     } else if (/^\/reviews\/([^/]+)\/?$/.test(path)) {
-      openReviewsRoute(decodeURIComponent(path.match(/^\/reviews\/([^/]+)\/?$/)[1]), '');
+      settleBoot(openReviewsRoute(decodeURIComponent(path.match(/^\/reviews\/([^/]+)\/?$/)[1]), ''));
     } else if (/^\/reviews\/([^/]+)\/([^/]+)\/?$/.test(path)) {
       const rm = path.match(/^\/reviews\/([^/]+)\/([^/]+)\/?$/);
-      openReviewsRoute(decodeURIComponent(rm[1]), decodeURIComponent(rm[2]));
+      settleBoot(openReviewsRoute(decodeURIComponent(rm[1]), decodeURIComponent(rm[2])));
     } else {
-      loadHome();
+      settleBoot(loadHome());
     }
   }
 
